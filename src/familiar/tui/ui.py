@@ -91,7 +91,8 @@ class TuiUi:
         self.app = app
         self.stop = threading.Event()
         self.direct = False  # no terminal for the programs: their output always comes to output
-        self.output = None  # the output tabs come with the runs (T4)
+        self.stop_key = "s"
+        self.output = None  # the TabOutput of the run going on, None between runs
 
     def _ask(self, screen):
         """Show screen on the app thread and wait for its result; None if the app closes meanwhile."""
@@ -101,7 +102,7 @@ class TuiUi:
             result.append(value)
             done.set()
 
-        self.app.call_from_thread(self.app.push_screen, screen, answered)
+        self.app.from_thread(self.app.push_screen, screen, answered)
         while not done.wait(WAIT_S):
             if not self.app.is_running:
                 return None
@@ -119,4 +120,7 @@ class TuiUi:
         return index
 
     def notice(self, text):
-        self.app.call_from_thread(self.app.notify, text)
+        """A notification, and a line in the tab of the run going on, if there is one."""
+        if self.output is not None:
+            self.output.note(f"familiar: {text}")
+        self.app.from_thread(self.app.notify, text)

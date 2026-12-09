@@ -15,6 +15,7 @@ from . import ask
 class Ui(Protocol):
     stop: threading.Event  # set by the view to stop a running program or monitor (as Ctrl+C does)
     direct: bool  # programs may write to the terminal themselves when nothing is saved (False: always to output)
+    stop_key: str  # how the user stops a run in this view, for messages: "Ctrl+C", or the key of the TUI
 
     @property
     def output(self) -> BinaryIO:
@@ -36,6 +37,7 @@ class TerminalUi:
     def __init__(self):
         self.stop = threading.Event()
         self.direct = True  # colours and questions of the programs work as in the terminal
+        self.stop_key = "Ctrl+C"
 
     @property
     def output(self):

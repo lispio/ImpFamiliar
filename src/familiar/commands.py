@@ -181,6 +181,10 @@ def output_remove(ctx, args):
 # --- boards -----------------------------------------------------------------------------------------------------
 
 def _port_line(row):
+    return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "")
+
+
+def _port_text(row):
     where = f"{row['port']}:"
     if row["board"]:
         role = f", role {row['role']}" if row["role"] else ""

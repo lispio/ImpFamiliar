@@ -315,6 +315,14 @@ def test_an_unknown_board_that_presents_itself_is_listed_with_its_id_to_add_it(o
         ("/dev/ttyACM0", None, ["esp32c6-usb"], ESP_ID), ("/dev/ttyUSB0", None, ["ch340"], None)]
 
 
+def test_a_port_in_use_says_by_what(open_ctx, connected, monkeypatch):
+    connected.extend([ESP, CH])
+    held = {"/dev/ttyACM0": [ports.Holder(123, "picocom", False), ports.Holder(77, "familiar", True)]}
+    monkeypatch.setattr(ports, "holders", lambda device: held.get(device, []))
+    rows = actions.board.list_all(open_ctx())
+    assert [r["in_use"] for r in rows] == [["picocom", "familiar monitor"], []]
+
+
 def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connected):
     connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
     ctx = open_ctx()
@@ -720,3 +728,12 @@ def test_a_run_stopped_from_the_view_is_interrupted_and_told(open_ctx, lab):
     result = actions.run.run(ctx, actions.run.plan(ctx, "long"))
     assert result.status == "interrupted" and ctx.ui.notices[-1].startswith("long: stopped")
     assert "run: long: stopped by the user" in _log(ctx)
+
+
+def test_the_stop_is_told_with_the_key_of_the_view(open_ctx, lab):
+    (lab / "familiar.toml").write_text(RUN_PROJECT + '\n[[commands]]\nname = "long"\nrun = ["sleep", "30"]\n')
+    ctx = open_ctx(True)
+    ctx.ui.stop_key = "s"
+    ctx.ui.stop.set()
+    actions.run.run(ctx, actions.run.plan(ctx, "long"))
+    assert ctx.ui.notices[-1] == "long: stopped (s)" and "run: long: stopped by the user (s)" in _log(ctx)

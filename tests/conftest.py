@@ -30,6 +30,7 @@ class FakeUi:
         self.notices = []
         self.stop = threading.Event()
         self.direct = False  # as in the TUI: the output of programs comes to output, through the pipe
+        self.stop_key = "Ctrl+C"
         self.output = io.BytesIO()
 
     def confirm(self, question, details=(), yes=False):

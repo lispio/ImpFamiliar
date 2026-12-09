@@ -28,7 +28,7 @@ def warn_long_save(ctx, path, duration, endless):
     if duration is not None and duration > ctx.warn_after:
         why = "it may run for a long time (--duration is longer than [save] warn_after)"
     elif duration is None and endless:
-        why = "it never ends by itself and has no --duration: the file grows until you stop it (Ctrl+C)"
+        why = f"it never ends by itself and has no --duration: the file grows until you stop it ({ctx.ui.stop_key})"
     else:
         return
     free = shutil.disk_usage(path.parent).free
@@ -61,7 +61,8 @@ def finish(ctx, kind, label, result, total, duration_text):
         ctx.log.info("%s: %s: stopped after %s (--duration), step %d of %d", kind, label, duration_text, result.step,
                      total)
     elif result.status == "interrupted":
-        ctx.ui.notice(f"{label}: stopped (Ctrl+C)")
-        ctx.log.info("%s: %s: stopped by the user (Ctrl+C), step %d of %d", kind, label, result.step, total)
+        ctx.ui.notice(f"{label}: stopped ({ctx.ui.stop_key})")
+        ctx.log.info("%s: %s: stopped by the user (%s), step %d of %d", kind, label, ctx.ui.stop_key, result.step,
+                     total)
     else:
         ctx.log.info("%s: %s: done", kind, label)

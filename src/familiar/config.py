@@ -34,6 +34,7 @@ SCHEMAS = {
         "familiar": {"format": str, "default_profile": str, "mode": str},
         "log": {"max_kib": int, "backups": int},
         "save": {"warn_after": str},
+        "tui": {"boards_refresh": str},
     },
     "profile": {
         "familiar": {"format": str},

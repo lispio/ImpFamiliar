@@ -18,11 +18,17 @@ def role_of(ctx, name):
     return profiles.roles(ctx.profile).get(name)
 
 
+def in_use(device):
+    """The programs that have the port open now (not this familiar), e.g. ["picocom", "familiar monitor"]."""
+    return ["familiar monitor" if h.familiar_monitor else h.name for h in ports.holders(device)]
+
+
 def _port_row(ctx, port, collection, known_types):
     board = boards.board_of(port, collection)
     matching = boards.types_of(port, known_types)
     row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None,
-           "type": None, "types": [t.name for t in matching], "id": None, "candidates": None}
+           "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
+           "in_use": in_use(port.device)}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), type=board.type)
         return row
@@ -34,8 +40,8 @@ def _port_row(ctx, port, collection, known_types):
 
 
 def list_all(ctx, all_=False):
-    """The connected ports, each with its board if it is known; all_: also the boards that are not connected
-    (port None)."""
+    """The connected ports, each with its board if it is known and the programs that use it; all_: also the boards
+    that are not connected (port None)."""
     collection, known_types = boards.load(), types(ctx)
     rows = [_port_row(ctx, port, collection, known_types) for port in boards.scan()]
     if all_:
@@ -44,7 +50,7 @@ def list_all(ctx, all_=False):
             if board.name not in connected:
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
                              "role": role_of(ctx, board.name), "type": board.type, "types": [], "id": None,
-                             "candidates": None})
+                             "candidates": None, "in_use": []})
     return rows
 
 

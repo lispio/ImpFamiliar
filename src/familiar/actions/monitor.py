@@ -9,7 +9,7 @@ from . import board, running
 
 def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, save=None, duration=None,
           duration_text=None, yes=False):
-    """Show what the board writes, to ctx.ui.output, until the time is up ("stopped"), Ctrl+C ("interrupted") or
+    """Show what the board writes, to ctx.ui.output, until the time is up ("stopped"), a stop ("interrupted") or
     the board goes away ("disconnected"). reset: restart it on purpose with the reset of its type, after a yes;
     save: the file of --save ("" for a new one, None without)."""
     if baud < 1:
@@ -35,7 +35,7 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     if how == "rts":
         serial_monitor.reset_rts(opened)
     save_file = running.open_save(ctx, ("monitor", name), save, duration, True)
-    ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; Ctrl+C ends it")
+    ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; {ctx.ui.stop_key} ends it")
     ctx.log.info("monitor: %s", chosen.describe())
     try:
         status = serial_monitor.run(opened, ctx.ui.output, save_file, duration, ctx.ui.stop)
@@ -50,5 +50,5 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
         ctx.ui.notice(f"monitor: stopped after {duration_text} (--duration)")
         ctx.log.info("monitor: %s: stopped after %s (--duration)", chosen.describe(), duration_text)
     else:
-        ctx.log.info("monitor: %s: ended (Ctrl+C)", chosen.describe())
+        ctx.log.info("monitor: %s: ended (%s)", chosen.describe(), ctx.ui.stop_key)
     return status

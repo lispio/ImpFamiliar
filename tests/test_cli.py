@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from familiar import __version__, log, paths, tui
+from familiar import __version__, boards, log, paths, ports, tui
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
 
@@ -149,3 +149,24 @@ def test_config_check_shows_the_mode(capsys):
     user_config('mode = "tui"\n')
     assert "mode:           tui (a bare familiar opens it)" in run(capsys, "config", "check")[1]
     assert json.loads(run(capsys, "--json", "config", "check")[1])["mode"] == "tui"
+
+
+def test_board_list_says_what_uses_a_port(capsys, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", None, "Espressif")])
+    monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "picocom", False)])
+    code, out, err = run(capsys, "board", "list")
+    assert code == EXIT_OK and out.strip().endswith(", in use by picocom")
+    assert json.loads(run(capsys, "--json", "board", "list")[1])[0]["in_use"] == ["picocom"]
+
+
+def test_boards_refresh_is_2s_or_what_the_user_configuration_says(open_ctx):
+    assert open_ctx().boards_refresh == 2
+    user_config('[tui]\nboards_refresh = "1m"\n')
+    assert open_ctx().boards_refresh == 60
+
+
+@pytest.mark.parametrize("value", ['"0s"', '"fast"', '"2"'])
+def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
+    user_config(f"[tui]\nboards_refresh = {value}\n")
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err

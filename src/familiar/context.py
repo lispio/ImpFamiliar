@@ -11,6 +11,7 @@ from .errors import ConfigError, UsageError
 
 USER_FILE = "config.toml"
 WARN_AFTER = "24h"
+BOARDS_REFRESH = "2s"
 MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 
 
@@ -41,6 +42,7 @@ class Context:
     cwd: Path = None
     ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
     mode: str = MODES[0]  # [familiar] mode of the user configuration
+    boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -102,6 +104,17 @@ def _warn_after(user, user_path):
         raise ConfigError(f'{user_path}: [save] warn_after must be a time like 24h or 2d, or "off"') from None
 
 
+def _boards_refresh(user, user_path):
+    text = user.get("tui", {}).get("boards_refresh", BOARDS_REFRESH)
+    try:
+        seconds = runner.parse_duration(text)
+    except UsageError:
+        seconds = 0
+    if seconds < 1:
+        raise ConfigError(f"{user_path}: [tui] boards_refresh must be a time of at least 1s, like 2s or 1m")
+    return seconds
+
+
 def parse_path_flags(flags):
     """--path NAME=DIR (given any number of times): {name: dir}."""
     found = {}
@@ -127,6 +140,7 @@ def open_context(options, environ=None, cwd=None):
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
+    boards_refresh = _boards_refresh(user, user_path)
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
-                   options.debug, warn_after, flag_paths, cwd, mode=mode)
+                   options.debug, warn_after, flag_paths, cwd, mode=mode, boards_refresh=boards_refresh)
