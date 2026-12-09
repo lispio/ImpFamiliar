@@ -67,7 +67,15 @@ def main(argv=None):
     args = parser.parse_args(argv)
     args.extra = extra
     command = getattr(args, "_command", None)
-    if command is None:
+    if command is None and getattr(args, "_group", None) is None:
+        try:
+            mode, _ = context.user_mode()  # a bare `familiar` opens what the user configuration says
+        except FamiliarError as e:
+            print(f"familiar: {e}", file=sys.stderr)
+            return e.exit_code
+        if mode == "tui":
+            command, args.from_mode = commands.TUI, True
+    if command is None or command.name == "cli":  # `familiar cli`: the command line, also with mode = "tui"
         (getattr(args, "_group", None) or parser).print_help(sys.stderr)
         return EXIT_USAGE
     if extra is not None and not command.extra:

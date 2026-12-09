@@ -11,6 +11,7 @@ from .errors import ConfigError, UsageError
 
 USER_FILE = "config.toml"
 WARN_AFTER = "24h"
+MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,7 @@ class Context:
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
     cwd: Path = None
     ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
+    mode: str = MODES[0]  # [familiar] mode of the user configuration
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -66,6 +68,19 @@ def _project_path(flag, profile_data, cwd):
             raise ConfigError(f"{path}: no such file (config in the profile)")
         return path
     return config.find_project_file(cwd)
+
+
+def _mode(user, user_path):
+    mode = user.get("familiar", {}).get("mode", MODES[0])
+    if mode not in MODES:
+        raise ConfigError(f'{user_path}: [familiar] mode must be "cli" or "tui"')
+    return mode
+
+
+def user_mode():
+    """(mode, the user configuration file or None): what a bare `familiar` opens, before a run is opened."""
+    user, user_path = _user_config()
+    return _mode(user, user_path), user_path
 
 
 def _log_settings(user, user_path):
@@ -102,6 +117,7 @@ def open_context(options, environ=None, cwd=None):
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else Path(cwd)
     user, user_path = _user_config()
+    mode = _mode(user, user_path)
     profiles.ensure_default()
     name, chosen_by = profiles.select(options.profile, environ, cwd, user)
     profile_data = profiles.load(name)
@@ -113,4 +129,4 @@ def open_context(options, environ=None, cwd=None):
     warn_after = _warn_after(user, user_path)
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
-                   options.debug, warn_after, flag_paths, cwd)
+                   options.debug, warn_after, flag_paths, cwd, mode=mode)

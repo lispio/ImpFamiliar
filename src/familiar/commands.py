@@ -49,6 +49,7 @@ def config_check(ctx, args):
         f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
         f"profile file:   {data['profile_file']}",
         f"user config:    {data['user_config'] or 'none, defaults used'}",
+        f"mode:           {data['mode']} (a bare familiar opens it)",
         f"project config: {data['project_config'] or 'none found (familiar.toml here or above, or --config FILE)'}",
     ]
     if data["project_config"]:
@@ -257,6 +258,21 @@ def board_monitor(ctx, args):
     return _MONITOR_EXIT_CODES[status]
 
 
+def tui_command(ctx, args):
+    try:
+        import textual  # noqa: F401  (only to know whether it is installed)
+    except ImportError:
+        hint = f', or set mode = "cli" in {ctx.user_path}' if getattr(args, "from_mode", False) else ""
+        raise UsageError(f'the TUI needs Textual, which is not installed: pip install "imp-familiar[tui]"{hint}'
+                         ) from None
+    from . import tui
+    return tui.main(ctx)
+
+
+TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in the user configuration)",
+              tui_command)
+
+
 def _board_params():
     return (
         Param("--board", "the board, by its name in the collection", metavar="NAME"),
@@ -266,6 +282,9 @@ def _board_params():
 
 
 COMMANDS = (
+    TUI,
+    Command("cli", "the help of the command line, also with mode = \"tui\" (a command given runs in it always)",
+            lambda ctx, args: None),
     Command("profile list", "list the profiles; * marks the one this run uses", profile_list),
     Command("profile create", "create a profile", profile_create, (
         Param("name", "the name: letters, digits, - and _"),

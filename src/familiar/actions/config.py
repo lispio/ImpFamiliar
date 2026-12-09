@@ -13,6 +13,7 @@ def check(ctx):
         "chosen_by": ctx.chosen_by,
         "profile_file": str(profiles.path_of(ctx.profile)),
         "user_config": str(ctx.user_path) if ctx.user_path else None,
+        "mode": ctx.mode,
         "project_config": str(ctx.project_path) if ctx.project_path else None,
         "project_trusted": trusted_files.is_trusted(ctx.profile, ctx.project_path) if ctx.project_path else None,
         "paths": {name: {"path": str(folder), "from": proj.paths_from[name]} for name, folder in proj.paths.items()}
