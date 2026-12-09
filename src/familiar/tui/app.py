@@ -21,17 +21,18 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, OptionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
-from .. import __version__, actions, boards, log, project
+from .. import __version__, actions, boards, context, log, project
 from ..errors import FamiliarError
 from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import Panel, board_rows, variant_rows
-from .ui import ConfirmScreen, TuiUi
+from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
-    ("profile", "Profile", (("profile", "Show the profile"), ("trust", "Trust the configuration"))),
+    ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
+                            ("trust", "Trust the configuration"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
@@ -40,6 +41,7 @@ KEYS = (
     "q            quit",
     "F1           this list",
     "F5           refresh the boards, the commands and the variants",
+    "p            switch the profile, in this TUI only (not while an action runs)",
     "             (the boards also by themselves: [tui] boards_refresh, 2s if not set)",
     "Up, Down     the row before, the next row in a panel",
     "r            run the highlighted command: its highlighted variant, on the highlighted board",
@@ -141,12 +143,14 @@ class FamiliarApp(App):
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
-                ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles")]
+                ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
+                ("p", "switch_profile", "Profile")]
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
         ctx.ui = TuiUi(self, "familiar")  # what the app reads itself; every action has its own TuiUi
+        self.started_log = ctx.log  # p switches self.ctx; this log stays the command line's to close
         self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
         self.running = []  # the TuiUi of every action that runs now
         self.dialog_lock = threading.Lock()  # one dialog of an action at a time
@@ -473,6 +477,40 @@ class FamiliarApp(App):
             f"project configuration:  {ctx.project_path or 'none found'}",
             f"log:                    {log.path_of(ctx.profile)}",
         )))
+
+    def action_switch_profile(self):
+        """Another profile for this TUI only (a profile is never switched for other runs): its project, its roles,
+        its log. Not while an action runs: it works with the profile it started with."""
+        if self.running:
+            self.notify(f"{self.busy} is running: switch the profile when it ends", severity="warning")
+            return
+        names = [row["name"] for row in actions.profile.list_all(self.ctx)]
+        shown = [f"{name}  (in use)" if name == self.ctx.profile else name for name in names]
+
+        def answered(index):
+            if index is not None and names[index] != self.ctx.profile:
+                self._switch_to(names[index])
+
+        self.push_screen(ChooseScreen("Switch to the profile:", shown), answered)
+
+    def _switch_to(self, name):
+        old = self.ctx
+        try:
+            new = context.open_context(context.Options(profile=name, debug=old.debug), cwd=old.cwd)
+        except FamiliarError as e:
+            self._failed("profile switch", e)
+            self.notify(f"profile {name}: {e}", severity="error", timeout=10)
+            return
+        new = dataclasses.replace(new, chosen_by="switched in the TUI")
+        new.ui = TuiUi(self, "familiar")
+        old.log.info("tui: profile switched to %s", name)
+        new.log.info("tui: profile switched from %s", old.profile)
+        if old.log is not self.started_log:  # the log of the start is closed by the command line
+            log.close(old.log)
+        self.ctx, self.boards_error = new, None
+        self.query_one("#where", Static).update(f"profile {name}")
+        self.refresh_panels()
+        self.notify(f"profile {name}" + ("" if new.project_path else ": no project configuration found"))
 
     def action_trust(self):
         def done(result):

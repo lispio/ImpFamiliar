@@ -10,7 +10,7 @@ pytest.importorskip("textual")
 
 import serial  # noqa: E402
 
-from familiar import __version__, boards, ports, profiles, trust  # noqa: E402
+from familiar import __version__, boards, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
@@ -194,11 +194,11 @@ def test_choose_gives_the_index_and_esc_is_no_answer(open_ctx):
 
 
 def trust_from_the_menu(app, pilot):
-    """Profile, then its second item: Trust the configuration."""
+    """Profile, then its third item: Trust the configuration."""
     async def go():
         await pilot.click("#menu-profile")
         await pilot.pause()
-        await pilot.press("down", "enter")
+        await pilot.press("down", "down", "enter")
     return go()
 
 
@@ -1070,5 +1070,58 @@ def test_delete_on_an_unknown_board_removes_nothing(open_ctx, lab):
         await pilot.press("delete")
         await pilot.pause()
         assert len(app.screen_stack) == 1 and "no board of your collection is highlighted" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+# --- switching the profile ------------------------------------------------------------------------------------------
+
+def test_p_switches_the_profile_of_this_tui_with_its_roles_and_its_log(open_ctx, lab):
+    profiles.create("other")
+    profiles.set_role("other", "desk", "node")
+
+    async def scenario(app, pilot):
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == ["default  (in use)", "other"]
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: app.ctx.profile == "other")
+        assert app.query_one("#where").content == "profile other"
+        assert app.ctx.chosen_by == "switched in the TUI"
+        desk = [row for row in panel(app, "boards").rows() if row[0] == "desk"][0]
+        assert desk[2] == "node"
+        assert "tui: profile switched to other" in log.path_of("default").read_text()
+        assert "tui: profile switched from default" in log.path_of("other").read_text()
+
+    drive(open_ctx(), scenario)
+
+
+def test_esc_or_the_same_profile_switches_nothing(open_ctx, lab):
+    profiles.create("other")
+
+    async def scenario(app, pilot):
+        ctx = app.ctx
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("escape")
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("enter")  # default, the one in use
+        await pilot.pause()
+        assert app.ctx is ctx and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_no_switch_while_an_action_runs(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("p")
+        assert "run long is running: switch the profile when it ends" in app.notified
+        assert not isinstance(app.screen, ChooseScreen)
+        await pilot.press("s")
+        await ended(pilot, app)
 
     drive(open_ctx(), scenario)

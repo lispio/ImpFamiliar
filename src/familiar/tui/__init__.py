@@ -11,6 +11,12 @@ def main(ctx):
     """Open the TUI for the run ctx; its exit code, when it is closed."""
     from .app import FamiliarApp
 
+    from .. import log
+
     app = FamiliarApp(ctx)
-    app.run()
+    try:
+        app.run()
+    finally:
+        if app.ctx.log is not ctx.log:  # the log of the profile switched to (p)
+            log.close(app.ctx.log)
     return app.return_code or EXIT_OK  # not 0 when the app ended with an error (a bug)
