@@ -5,7 +5,7 @@ The identifier of a board (MAC, USB serial number) never goes to a message or to
 are named by your name for them, their port or their maker.
 """
 
-from .. import boards, profiles
+from .. import boards, pick, ports, profiles
 from ..errors import FamiliarError, UsageError
 
 
@@ -170,3 +170,37 @@ def set_role(ctx, name, role=None, clear=False):
     else:
         ctx.log.info("role set: %s = %s", name, role)
     return {"name": name, "role": role}
+
+
+def target(ctx, command=None, board=None, role=None, port=None):
+    """The board a run works on (pick.Target): for a command with board = true, or the monitor (command None).
+    None for a command that does not work on a board; then --board, --role and --port are an error."""
+    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port)) if v]
+    if command is not None and not command.board:
+        if given:
+            raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
+        return None
+    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui)
+
+
+def before_board(ctx, chosen, what, warnings, yes=False):
+    """Before something touches a board: its port must be free (a familiar monitor on it is stopped, after a yes);
+    every warning is shown and asked about, and a no does nothing."""
+    holders = ports.holders(chosen.port.device)
+    others = [h for h in holders if not h.familiar_monitor]
+    if others:
+        users = ", ".join(f"{h.name} (PID {h.pid})" for h in others)
+        raise FamiliarError(f"port {chosen.port.device} is in use by {users}: close it first")
+    if holders:
+        pids = ", ".join(str(h.pid) for h in holders)
+        warnings = warnings + [f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
+                               "(its saved output stays)."]
+    if warnings:
+        details = [f"familiar: {chosen.describe()}: {warning}" for warning in warnings]
+        if not ctx.ui.confirm(f"{what} on {chosen.describe()}?", details, yes):
+            ctx.log.info("not done: %s on %s (the user said no)", what, chosen.describe())
+            raise FamiliarError("nothing was done")
+    for holder in holders:
+        if not ports.stop(holder):
+            raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
+        ctx.log.info("user action: familiar monitor of %s stopped", chosen.describe())

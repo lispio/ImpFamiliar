@@ -2,12 +2,11 @@
 """The built-in commands: profiles, the configuration, the doctor, running the project's commands and boards."""
 
 import dataclasses
-import os
 from pathlib import Path
 
-from . import actions, boards, monitor, pick, ports, project, runner
+from . import actions, boards, monitor, project, runner
 from .spec import Command, Param
-from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, ConfigError, FamiliarError, UsageError
+from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, FamiliarError, UsageError
 
 GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
@@ -76,117 +75,6 @@ def config_trust(ctx, args):
     ctx.emit(data, f"{data['file']} is trusted {'already' if already else 'now'}")
 
 
-def _list_outputs(ctx, proj, command, built_only):
-    """The variants of a command with an output, with the state of each: built (time, size) or not."""
-    rows = []
-    for variant in proj.variants[command.variant].values():
-        path = project.output_path(proj, command, variant)
-        built = os.path.lexists(path)
-        if built_only and not built:
-            continue
-        rows.append({"name": variant.name, "help": variant.help,
-                     "built": actions.output.time_text(path.lstat().st_mtime) if built else None,
-                     "size": actions.output.size(path) if built else None})
-    states = [f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-" for r in rows]
-    width = max((len(r["name"]) for r in rows), default=0)
-    state_width = max((len(s) for s in states), default=0)
-    text = "\n".join(f"{r['name']:<{width}}  {s:<{state_width}}  {r['help']}".rstrip() for r, s in zip(rows, states))
-    ctx.emit(rows, text or f"nothing built for '{command.name}'")
-
-
-def _list(ctx, proj, name, built_only=False):
-    if name is None:
-        rows = [{"name": c.name, "help": c.help, "variant": c.variant} for c in proj.commands.values()]
-        width = max((len(r["name"]) for r in rows), default=0)
-        text = "\n".join(f"{r['name']:<{width}}  {r['help']}" for r in rows) or "no commands"
-        ctx.emit(rows, text)
-        return
-    command = actions.output.command_of(proj, name)
-    if built_only and command.output is None:
-        raise UsageError(f"command '{name}' has no output, so nothing is built by it (--built)")
-    if command.variant is None:
-        ctx.emit([], f"command '{name}' takes no variant")
-        return
-    if command.output is not None and command.needs is None:
-        _list_outputs(ctx, proj, command, built_only)
-        return
-    if command.needs is not None:
-        rows = [{"name": v.name, "help": v.help, "made": actions.output.time_text(made)}
-                for v, made in project.ready(proj, command)]
-        width = max((len(r["name"]) for r in rows), default=0)
-        text = "\n".join(f"{r['name']:<{width}}  made {r['made']}  {r['help']}".rstrip() for r in rows)
-        ctx.emit(rows, text or f"nothing ready for '{name}': it needs {command.needs}")
-        return
-    rows = [{"name": v.name, "help": v.help} for v in proj.variants[command.variant].values()]
-    width = max(len(r["name"]) for r in rows)
-    ctx.emit(rows, "\n".join(f"{r['name']:<{width}}  {r['help']}" for r in rows))
-
-
-def _maker_hint(proj, path):
-    """The command whose output holds this path, as a hint how to make it."""
-    for command in proj.commands.values():
-        variants = proj.variants[command.variant].values() if command.variant else (None,)
-        for variant in variants:
-            output = project.output_path(proj, command, variant)
-            if output is not None and (output == path or output in path.parents):
-                return f"; make it with: familiar run {command.name}{' ' + variant.name if variant else ''}"
-    return ""
-
-
-def _variant_for(ctx, proj, command, name):
-    """The variant of a run; for a command with needs and no variant given: the only one ready, or a choice."""
-    if name or command.variant is None or command.needs is None:
-        return project.choose_variant(proj, command, name)
-    found = project.ready(proj, command)
-    if not found:
-        raise UsageError(f"nothing ready for '{command.name}': it needs {command.needs}")
-    if len(found) == 1:
-        ctx.ui.notice(f"{command.name}: {found[0][0].name} (the only one ready)")
-        return found[0][0]
-    options = [f"{v.name}  made {actions.output.time_text(made)}" for v, made in found]
-    index = ctx.ui.choose(f"Which one for '{command.name}'?", options,
-                       f"give it: familiar run {command.name} VARIANT")
-    return found[index][0]
-
-
-def _check_needs(proj, command, variant):
-    path = project.needs_path(proj, command, variant)
-    if path is not None and not path.is_file():
-        raise UsageError(f"{actions.output.shown(proj, path)} does not exist{_maker_hint(proj, path)}")
-
-
-def _target(ctx, args, command=None):
-    """The board of a run: for a command with board = true, or familiar board monitor."""
-    given = [o for o, v in (("--board", args.board), ("--role", args.role), ("--port", args.port)) if v]
-    if command is not None and not command.board:
-        if given:
-            raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
-        return None
-    return pick.pick(ctx.profile, ctx.project, args.board, args.role, args.port, ctx.ui)
-
-
-def _before_board(ctx, target, what, warnings, yes):
-    """Before something touches a board: the port must be free; warnings are shown and asked about."""
-    holders = ports.holders(target.port.device)
-    others = [h for h in holders if not h.familiar_monitor]
-    if others:
-        users = ", ".join(f"{h.name} (PID {h.pid})" for h in others)
-        raise FamiliarError(f"port {target.port.device} is in use by {users}: close it first")
-    if holders:
-        pids = ", ".join(str(h.pid) for h in holders)
-        warnings = warnings + [f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
-                               "(its saved output stays)."]
-    if warnings:
-        details = [f"familiar: {target.describe()}: {warning}" for warning in warnings]
-        if not ctx.ui.confirm(f"{what} on {target.describe()}?", details, yes):
-            ctx.log.info("not done: %s on %s (the user said no)", what, target.describe())
-            raise FamiliarError("nothing was done")
-    for holder in holders:
-        if not ports.stop(holder):
-            raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
-        ctx.log.info("user action: familiar monitor of %s stopped", target.describe())
-
-
 _EXIT_CODES = {"failed": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
@@ -195,52 +83,49 @@ def _exit_code(result):
     return _EXIT_CODES.get(result.status)
 
 
+def _columns(rows, *parts, strip=True):
+    """Lines of rows: the name, padded to the longest, then the other parts (each a function of the row)."""
+    width = max((len(r["name"]) for r in rows), default=0)
+    lines = ("  ".join([f"{r['name']:<{width}}"] + [part(r) for part in parts]) for r in rows)
+    return "\n".join(line.rstrip() if strip else line for line in lines)
+
+
+def _list(ctx, name, built_only=False):
+    if name is None:
+        rows = actions.run.commands(ctx)
+        ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False) or "no commands")
+        return
+    command, kind, rows = actions.run.variants(ctx, name, built_only)
+    if kind == "none":
+        ctx.emit(rows, f"command '{name}' takes no variant")
+    elif kind == "built":
+        states = {r["name"]: f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-"
+                  for r in rows}
+        state_width = max((len(s) for s in states.values()), default=0)
+        text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", lambda r: r["help"])
+        ctx.emit(rows, text or f"nothing built for '{command.name}'")
+    elif kind == "ready":
+        text = _columns(rows, lambda r: f"made {r['made']}", lambda r: r["help"])
+        ctx.emit(rows, text or f"nothing ready for '{name}': it needs {command.needs}")
+    else:
+        ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False))
+
+
 def run(ctx, args):
-    proj = actions.config.need_project(ctx)
+    actions.config.need_project(ctx)
     if args.built and args.name is None:
         raise UsageError("--built needs a command: familiar run COMMAND --built")
     if args.list or args.built or args.name is None:
-        _list(ctx, proj, args.name, args.built)
+        _list(ctx, args.name, args.built)
         return
-    command = actions.output.command_of(proj, args.name)
-    variant = _variant_for(ctx, proj, command, args.variant)
-    target = _target(ctx, args, command)
-    if args.extra is not None and not command.args:
-        raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
-    steps = project.resolve(proj, command, variant, target.values() if target else None, args.extra)
-    label = " ".join(p for p in (command.name, variant.name if variant else None) if p)
+    planned = actions.run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.extra)
     if args.dry_run:
-        ctx.log.info("dry run: %s", label)
-        board = f" (board: {target.describe()})" if target else ""
-        ctx.emit({"command": command.name, "variant": variant.name if variant else None, "workdir": str(proj.workdir),
-                  "shell": command.shell, "steps": steps, "board": target.describe() if target else None},
-                 "\n".join([f"in {proj.workdir}{board}:"] + [f"  {project.show(s)}" for s in steps]))
+        data = actions.run.dry_run(ctx, planned)
+        board = f" (board: {data['board']})" if data["board"] else ""
+        ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {project.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    if not proj.workdir.is_dir():
-        raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
-    _check_needs(proj, command, variant)
-    actions.config.ensure_trusted(ctx, proj, args.yes)
-    if target is not None:
-        warnings = [command.interrupts] if command.interrupts else []
-        build_role = variant.values.get("role") if variant else None
-        if build_role and target.role and build_role != target.role:
-            warnings.append(f"The build {variant.name} is for {build_role}, this board is {target.role}.")
-        _before_board(ctx, target, label, warnings, args.yes)
-        ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", label, target.describe())
-        if target.board is not None:
-            ctx.log.debug("board %s: id %s", target.board.name, target.board.id)
-    board_name = (target.board.name if target.board else target.port.device.rsplit("/", 1)[-1]) if target else None
-    save = actions.running.open_save(ctx, (command.name, variant.name if variant else None, board_name), args.save,
-                                     duration, command.endless)
-    ctx.log.info("run: %s (%d step%s)", label, len(steps), "" if len(steps) == 1 else "s")
-    try:
-        result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save, duration)
-    finally:
-        if save is not None:
-            save.close()
-    actions.running.finish(ctx, "run", label, result, len(steps), args.duration)
-    return _exit_code(result)
+    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes))
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
@@ -381,7 +266,7 @@ def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     if args.baud < 1:
         raise UsageError("--baud must be a positive number, e.g. 115200")
-    target = _target(ctx, args)
+    target = actions.board.target(ctx, None, args.board, args.role, args.port)
     reset = _reset_of(ctx, target) if args.reset else None
     warnings = []
     if reset == "rts":
@@ -390,7 +275,7 @@ def board_monitor(ctx, args):
     elif reset is not None:
         warnings.append(f"--reset: familiar restarts the board with {project.show(list(reset))} before it opens "
                         "the port: what runs on the board stops (the first lines of its start may be missed).")
-    _before_board(ctx, target, "Monitor with a reset" if reset else "Monitor", warnings, args.yes)
+    actions.board.before_board(ctx, target, "Monitor with a reset" if reset else "Monitor", warnings, args.yes)
     name = target.board.name if target.board else target.port.device.rsplit("/", 1)[-1]
     if reset is not None:
         ctx.log.info("user action: reset of %s for the monitor", target.describe())

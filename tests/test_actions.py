@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from familiar import actions, boards, log, trust
+from familiar import actions, boards, log, ports, profiles, trust
 from familiar.errors import ConfigError, FamiliarError, UsageError
 
 PROJECT = '''[familiar]
@@ -392,3 +392,194 @@ def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connecte
     with pytest.raises(UsageError, match="no board type for USB 0403:6001"):
         actions.board.type_for(known, boards.Port("/dev/ttyUSB1", "0403", "6001", "X", None), None)
     assert [r["name"] for r in actions.board.type_rows(open_ctx())] == ["esp32c6-usb", "ch340"]
+
+
+# --- run -----------------------------------------------------------------------------------------------------------
+
+RUN_PROJECT = '''[familiar]
+format = "v1"
+
+[[variants.app]]
+name = "small"
+help = "the small one"
+role = "nexus"
+
+[[variants.app]]
+name = "big"
+role = "node"
+
+[[commands]]
+name = "build"
+variant = "app"
+output = "{builds}/{app.name}"
+run = ["true"]
+
+[[commands]]
+name = "flash"
+variant = "app"
+needs = "{builds}/{app.name}/image.bin"
+board = true
+interrupts = "The board restarts."
+run = ["sh", "-c", 'echo "flashed $0" > flashed.txt', "{port}"]
+
+[[commands]]
+name = "hello"
+run = ["sh", "-c", "echo hello > hello.txt"]
+
+[[commands]]
+name = "two"
+steps = [["true"], ["false"]]
+
+[[commands]]
+name = "say"
+args = true
+run = ["echo"]
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+
+[[roles]]
+name = "nexus"
+
+[[roles]]
+name = "node"
+'''
+
+
+@pytest.fixture
+def lab(monkeypatch, home):
+    """The project above, with the board desk (role nexus) connected on a free port; nothing is built yet."""
+    (home / "work" / "familiar.toml").write_text(RUN_PROJECT)
+    monkeypatch.setattr(boards, "scan", lambda: [ESP])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    profiles.set_role("default", "desk", "nexus")
+    return home / "work"
+
+
+def _built(work, *names):
+    for name in names:
+        (work / "build" / name).mkdir(parents=True)
+        (work / "build" / name / "image.bin").write_bytes(b"image")
+
+
+def test_the_commands_and_the_kinds_of_their_variants(open_ctx, lab):
+    ctx = open_ctx()
+    assert [r["name"] for r in actions.run.commands(ctx)] == ["build", "flash", "hello", "two", "say"]
+    _built(lab, "small")
+    assert actions.run.variants(ctx, "hello")[1:] == ("none", [])
+    kind, rows = actions.run.variants(ctx, "build")[1:]
+    assert kind == "built" and [(r["name"], r["size"]) for r in rows] == [("small", 5), ("big", None)]
+    assert [r["name"] for r in actions.run.variants(ctx, "build", built_only=True)[2]] == ["small"]
+    assert [r["name"] for r in actions.run.variants(ctx, "flash")[2]] == ["small"]  # ready: small only
+    with pytest.raises(UsageError, match="command 'hello' has no output"):
+        actions.run.variants(ctx, "hello", built_only=True)
+
+
+def test_the_only_ready_variant_is_taken_and_told(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx()
+    planned = actions.run.plan(ctx, "flash")
+    assert planned.variant.name == "small" and planned.label == "flash small"
+    assert ctx.ui.notices == ["flash: small (the only one ready)"]
+    assert planned.steps == [["sh", "-c", 'echo "flashed $0" > flashed.txt', "/dev/ttyACM0"]]
+
+
+def test_with_several_ready_the_user_chooses(open_ctx, lab):
+    _built(lab, "small", "big")
+    ctx = open_ctx(1)
+    assert actions.run.plan(ctx, "flash", role="nexus").variant.name == "big"
+    question, options = ctx.ui.asked[0]
+    assert question == "Which one for 'flash'?" and [o.split()[0] for o in options] == ["small", "big"]
+
+
+@pytest.mark.parametrize("kwargs, error", [
+    ({"name": "flash"}, "nothing ready for 'flash': it needs"),
+    ({"name": "build"}, "command 'build' needs a variant of 'app'"),
+    ({"name": "hello", "board_name": "desk"}, "command 'hello' does not work on a board \\(--board\\)"),
+    ({"name": "hello", "extra": ["x"]}, "command 'hello' takes no arguments after --"),
+    ({"name": "nope"}, "no command 'nope'"),
+])
+def test_a_plan_says_what_is_wrong(open_ctx, lab, kwargs, error):
+    with pytest.raises(UsageError, match=error):
+        actions.run.plan(open_ctx(), **kwargs)
+
+
+def test_a_dry_run_runs_nothing(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx()
+    data = actions.run.dry_run(ctx, actions.run.plan(ctx, "flash", "small"))
+    assert data["board"] == "desk (role nexus)" and data["workdir"] == str(lab.resolve())
+    assert not (lab / "flashed.txt").exists() and "dry run: flash small" in _log(ctx)
+
+
+def test_a_missing_file_says_how_to_make_it(open_ctx, lab):
+    ctx = open_ctx()
+    planned = actions.run.plan(ctx, "flash", "small")
+    with pytest.raises(UsageError, match="build/small/image.bin does not exist; "
+                                         "make it with: familiar run build small"):
+        actions.run.run(ctx, planned)
+
+
+def test_an_untrusted_project_runs_nothing(open_ctx, lab):
+    ctx = open_ctx(False)
+    with pytest.raises(FamiliarError, match="not trusted: nothing was run"):
+        actions.run.run(ctx, actions.run.plan(ctx, "hello"))
+    assert not (lab / "hello.txt").exists()
+
+
+def test_a_trusted_run_runs_and_is_logged(open_ctx, lab):
+    ctx = open_ctx(True)
+    result = actions.run.run(ctx, actions.run.plan(ctx, "hello"))
+    assert result.status == "ok" and (lab / "hello.txt").read_text() == "hello\n"
+    assert "run: hello (1 step)" in _log(ctx) and "run: hello: done" in _log(ctx)
+
+
+def test_the_step_that_failed_is_told(open_ctx, lab):
+    ctx = open_ctx(True)
+    result = actions.run.run(ctx, actions.run.plan(ctx, "two"))
+    assert (result.status, result.step) == ("failed", 2)
+    assert ctx.ui.notices == ["two: step 2 of 2 failed with exit code 1"]
+
+
+def test_arguments_after_dashes_go_to_the_last_step(open_ctx, lab):
+    assert actions.run.plan(open_ctx(), "say", extra=["a", "b"]).steps == [["echo", "a", "b"]]
+
+
+def test_a_board_action_is_said_and_a_no_does_nothing(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx(True, False)  # trust the project, then no to the board
+    with pytest.raises(FamiliarError, match="nothing was done"):
+        actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
+    question, details = ctx.ui.asked[1]
+    assert question == "flash small on desk (role nexus)?"
+    assert details == ["familiar: desk (role nexus): The board restarts."]
+    assert not (lab / "flashed.txt").exists()
+    assert "not done: flash small on desk (role nexus) (the user said no)" in _log(ctx)
+
+
+def test_a_board_action_after_a_yes_runs_and_is_logged_as_a_user_action(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx(True, True)
+    assert actions.run.run(ctx, actions.run.plan(ctx, "flash", "small")).status == "ok"
+    assert (lab / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
+    assert "user action: flash small on desk (role nexus)" in _log(ctx) and ESP_ID not in _log(ctx)
+
+
+def test_a_build_for_another_role_is_warned_about(open_ctx, lab):
+    _built(lab, "big")
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "big"))
+    assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The build big is for node, this board is nexus."
+
+
+def test_a_port_used_by_another_program_is_refused(open_ctx, lab, monkeypatch):
+    _built(lab, "small")
+    monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "screen", False)])
+    ctx = open_ctx(True)
+    with pytest.raises(FamiliarError, match="port /dev/ttyACM0 is in use by screen \\(PID 123\\): close it first"):
+        actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
+    assert not (lab / "flashed.txt").exists()

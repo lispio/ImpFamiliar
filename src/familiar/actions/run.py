@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: Apache-2.0
+"""familiar run: the commands of the project configuration, with their variants, builds and boards."""
+
+import os
+from dataclasses import dataclass
+
+from .. import project, runner
+from ..errors import ConfigError, UsageError
+from . import board, config, output, running
+
+
+def commands(ctx):
+    """The commands of the project: name, help, the set of variants it needs."""
+    proj = config.need_project(ctx)
+    return [{"name": c.name, "help": c.help, "variant": c.variant} for c in proj.commands.values()]
+
+
+def _built_rows(proj, command, built_only):
+    rows = []
+    for variant in proj.variants[command.variant].values():
+        path = project.output_path(proj, command, variant)
+        built = os.path.lexists(path)
+        if built_only and not built:
+            continue
+        rows.append({"name": variant.name, "help": variant.help,
+                     "built": output.time_text(path.lstat().st_mtime) if built else None,
+                     "size": output.size(path) if built else None})
+    return rows
+
+
+def variants(ctx, name, built_only=False):
+    """The variants of a command, as (command, kind, rows). kind: "none" (it takes no variant), "built" (it makes
+    an output: built time and size, or None), "ready" (it needs a file: the variants where it is there) or "all"."""
+    proj = config.need_project(ctx)
+    command = output.command_of(proj, name)
+    if built_only and command.output is None:
+        raise UsageError(f"command '{name}' has no output, so nothing is built by it (--built)")
+    if command.variant is None:
+        return command, "none", []
+    if command.output is not None and command.needs is None:
+        return command, "built", _built_rows(proj, command, built_only)
+    if command.needs is not None:
+        return command, "ready", [{"name": v.name, "help": v.help, "made": output.time_text(made)}
+                                  for v, made in project.ready(proj, command)]
+    return command, "all", [{"name": v.name, "help": v.help} for v in proj.variants[command.variant].values()]
+
+
+@dataclass(frozen=True)
+class Planned:
+    """One run of a command: what runs, in which variant, on which board (None: not a board command)."""
+
+    command: project.CommandDef
+    variant: project.Variant | None
+    target: object  # pick.Target or None
+    steps: list
+    label: str  # the command and its variant, for messages and the log
+
+
+def _variant_for(ctx, proj, command, name):
+    """The variant of a run; for a command with needs and no variant given: the only one ready, or a choice."""
+    if name or command.variant is None or command.needs is None:
+        return project.choose_variant(proj, command, name)
+    found = project.ready(proj, command)
+    if not found:
+        raise UsageError(f"nothing ready for '{command.name}': it needs {command.needs}")
+    if len(found) == 1:
+        ctx.ui.notice(f"{command.name}: {found[0][0].name} (the only one ready)")
+        return found[0][0]
+    options = [f"{v.name}  made {output.time_text(made)}" for v, made in found]
+    index = ctx.ui.choose(f"Which one for '{command.name}'?", options, f"give it: familiar run {command.name} VARIANT")
+    return found[index][0]
+
+
+def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None):
+    """What a run of the command would run: the variant (asked for when several are ready), the board, every value
+    filled in; extra: the arguments after -- (None: there was no --). Nothing runs yet."""
+    proj = config.need_project(ctx)
+    command = output.command_of(proj, name)
+    chosen = _variant_for(ctx, proj, command, variant)
+    on_board = board.target(ctx, command, board_name, role, port)
+    if extra is not None and not command.args:
+        raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
+    steps = project.resolve(proj, command, chosen, on_board.values() if on_board else None, extra)
+    label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
+    return Planned(command, chosen, on_board, steps, label)
+
+
+def dry_run(ctx, planned):
+    """What would run, as data; nothing runs."""
+    ctx.log.info("dry run: %s", planned.label)
+    on_board = planned.target
+    return {"command": planned.command.name, "variant": planned.variant.name if planned.variant else None,
+            "workdir": str(ctx.project.workdir), "shell": planned.command.shell, "steps": planned.steps,
+            "board": on_board.describe() if on_board else None}
+
+
+def _maker_hint(proj, path):
+    """The command whose output holds this path, as a hint how to make it."""
+    for command in proj.commands.values():
+        variants_of = proj.variants[command.variant].values() if command.variant else (None,)
+        for variant in variants_of:
+            made = project.output_path(proj, command, variant)
+            if made is not None and (made == path or made in path.parents):
+                return f"; make it with: familiar run {command.name}{' ' + variant.name if variant else ''}"
+    return ""
+
+
+def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
+    """Run a planned command: the file it needs must be there, the project trusted, and what it does to a board
+    said and agreed to first; save: the file of --save ("" for a new one, None without). The runner.Result."""
+    proj = config.need_project(ctx)
+    command, variant, on_board = planned.command, planned.variant, planned.target
+    if not proj.workdir.is_dir():
+        raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
+    needed = project.needs_path(proj, command, variant)
+    if needed is not None and not needed.is_file():
+        raise UsageError(f"{output.shown(proj, needed)} does not exist{_maker_hint(proj, needed)}")
+    config.ensure_trusted(ctx, proj, yes)
+    if on_board is not None:
+        warnings = [command.interrupts] if command.interrupts else []
+        build_role = variant.values.get("role") if variant else None
+        if build_role and on_board.role and build_role != on_board.role:
+            warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.role}.")
+        board.before_board(ctx, on_board, planned.label, warnings, yes)
+        ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", planned.label,
+                     on_board.describe())
+        if on_board.board is not None:
+            ctx.log.debug("board %s: id %s", on_board.board.name, on_board.board.id)
+    board_name = None
+    if on_board is not None:
+        board_name = on_board.board.name if on_board.board else on_board.port.device.rsplit("/", 1)[-1]
+    save_file = running.open_save(ctx, (command.name, variant.name if variant else None, board_name), save, duration,
+                                  command.endless)
+    steps = planned.steps
+    ctx.log.info("run: %s (%d step%s)", planned.label, len(steps), "" if len(steps) == 1 else "s")
+    try:
+        result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save_file, duration)
+    finally:
+        if save_file is not None:
+            save_file.close()
+    running.finish(ctx, "run", planned.label, result, len(steps), duration_text)
+    return result
