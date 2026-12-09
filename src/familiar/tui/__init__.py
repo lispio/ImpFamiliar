@@ -4,9 +4,12 @@
 Textual is an optional dependency (pip install "imp-familiar[tui]"): nothing here is imported by the command line.
 """
 
-from ..errors import FamiliarError
+from ..errors import EXIT_OK
 
 
 def main(ctx):
-    """Open the TUI for the run ctx; its exit code."""
-    raise FamiliarError("the TUI is not built yet")
+    """Open the TUI for the run ctx; its exit code, when it is closed."""
+    from .app import FamiliarApp
+
+    FamiliarApp(ctx).run()
+    return EXIT_OK
