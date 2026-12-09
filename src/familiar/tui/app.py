@@ -1,0 +1,814 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The TUI application: the menu bar and its menus, the panels (boards, commands, variants), the tabs with the
+output of the runs, the dialogs that show information, and the actions it runs.
+
+Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
+Every action runs in its own worker thread, several at once (not the same one twice): its questions come as dialogs
+(TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
+monitor gives its port to another action after a yes.
+A run works on what is highlighted: the command, its variant, and the board (for a command with board = true).
+The outputs are tabs, or tiles in two columns (v); s and x work on the tab or tile chosen.
+"""
+
+import dataclasses
+import threading
+import time
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Grid, Horizontal, Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Button, Footer, Input, OptionList, Static, TabbedContent
+from textual.widgets.option_list import Option
+
+from .. import __version__, actions, boards, context, log, profiles, project
+from ..errors import FamiliarError
+from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
+from .output import Output, OutputPane, TabOutput, Tile
+from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
+from .ui import ChooseScreen, ConfirmScreen, TuiUi
+
+# (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
+MENUS = (
+    ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
+    ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
+                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"))),
+    ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
+    ("help", "Help", (("keys", "Keys"),)),
+)
+
+KEYS = (
+    "q            quit",
+    "F1           this list",
+    "F5           refresh the boards, the commands and the variants",
+    "             (the boards also by themselves: [tui] boards_refresh, 2s if not set)",
+    "p            switch the profile, in this TUI only (not while an action runs)",
+    "Up, Down     the row before, the next row in a panel",
+    "r            run the highlighted command: its highlighted variant, on the highlighted board",
+    "d            dry run: what would run, in a new tab; nothing runs",
+    "s            stop the action of the tab or tile chosen",
+    "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
+    "M            the monitor with a restart of the board first (asks; Shift+m)",
+    "a            add the highlighted unknown board to your collection, with a role",
+    "Delete       remove the highlighted board from your collection (asks first)",
+    "x            close the tab or tile chosen (not while it runs)",
+    "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
+    "Tab          the next item (Shift+Tab: the one before)",
+    "Enter        open a menu, choose an item; on a board: its details and its note;",
+    "             on a command: what it runs, where its scripts and builds are",
+    "             (a double click on a board or a command too)",
+    "Esc          close a menu or a dialog",
+    "Mouse        click the menu bar, the items and the keys at the bottom",
+)
+
+TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
+WAIT_S = 0.05
+
+
+class MenuScreen(ModalScreen):
+    """One open menu, under its title in the menu bar: dismissed with the chosen action, or None."""
+
+    BINDINGS = [("escape", "dismiss", "Close")]
+    DEFAULT_CSS = """
+    MenuScreen { align: left top; }
+    MenuScreen OptionList { width: 30; height: auto; max-height: 12; border: round $accent; }
+    """
+
+    def __init__(self, items, x):
+        super().__init__()
+        self.items, self.x = items, x
+
+    def compose(self) -> ComposeResult:
+        yield OptionList(*(Option(label, id=action) for action, label in self.items))
+
+    def on_mount(self):
+        menu = self.query_one(OptionList)
+        menu.styles.offset = (self.x, 1)
+        menu.highlighted = 0
+        menu.focus()
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(event.option.id)
+
+    def on_click(self, event):
+        """A click outside the menu closes it, as Esc does."""
+        if not self.query_one(OptionList).region.contains(event.screen_x, event.screen_y):
+            self.dismiss(None)
+
+
+class InfoScreen(ModalScreen):
+    """A dialog with a title and lines of text, closed with Close, Esc or Enter."""
+
+    BINDINGS = [("escape", "dismiss", "Close")]
+    DEFAULT_CSS = """
+    InfoScreen { align: center middle; }
+    InfoScreen > Vertical { width: 72; max-width: 90%; height: auto; border: round $accent; padding: 1 2;
+                            background: $surface; }
+    InfoScreen .title { text-style: bold; margin-bottom: 1; }
+    InfoScreen Button { margin-top: 1; }
+    """
+
+    def __init__(self, title, lines):
+        super().__init__()
+        self.title_text, self.lines = title, list(lines)
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(self.title_text, classes="title", markup=False)
+            yield Static("\n".join(self.lines), markup=False)  # paths may hold [ ]: no markup
+            yield Button("Close")
+
+    def on_mount(self):
+        self.query_one(Button).focus()
+
+    def on_button_pressed(self, event):
+        self.dismiss(None)
+
+
+class PathScreen(ModalScreen):
+    """A folder of [paths] in the profile: its name (e.g. scripts) and the folder; dismissed with (name, folder)
+    (Enter in the folder, Save; an empty folder takes the path away), or None (Esc, Cancel)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    PathScreen { align: center middle; }
+    PathScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                            background: $surface; }
+    PathScreen .title { text-style: bold; margin-bottom: 1; }
+    PathScreen Horizontal { height: auto; margin-top: 1; }
+    PathScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, profile, folders):
+        super().__init__()
+        self.profile, self.folders = profile, dict(folders)
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"a folder of profile {self.profile}: over the one of the project, e.g. {{scripts}} in "
+                         "its commands; an empty folder takes the path away", classes="title", markup=False)
+            yield Input("scripts", placeholder="the name, e.g. scripts", id="name")
+            yield Input(self.folders.get("scripts", ""), placeholder="the folder, e.g. ~/dev/scripts", id="folder")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one("#name", Input).focus()
+
+    def on_input_changed(self, event):
+        """The folder of the name typed, if the profile has it already."""
+        if event.input.id == "name" and event.value in self.folders:
+            self.query_one("#folder", Input).value = self.folders[event.value]
+
+    def on_input_submitted(self, event):
+        if event.input.id == "name":
+            self.query_one("#folder", Input).focus()
+        else:
+            self._done()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "save":
+            self._done()
+        else:
+            self.dismiss(None)
+
+    def _done(self):
+        self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
+
+
+class FamiliarApp(App):
+    """The TUI of one run: ctx is its Context, as for a command of the command line."""
+
+    TITLE = "familiar"
+    CSS = """
+    #menubar { dock: top; height: 1; background: $panel; }
+    #menubar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
+    #menubar Button:hover, #menubar Button:focus { background: $accent; }
+    #menubar .spacer { width: 1fr; }
+    #where { width: auto; padding: 0 1; color: $text-muted; }
+    #panels { height: 1fr; }
+    #boards, #right { width: 1fr; }
+    #outputs { height: 1fr; display: none; }
+    #tabs { height: 1fr; }
+    #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
+    """
+    BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
+                ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
+                ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
+                ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
+                ("p", "switch_profile", "Profile")]
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        ctx.ui = TuiUi(self, "familiar")  # what the app reads itself; every action has its own TuiUi
+        self.started_log = ctx.log  # p switches self.ctx; this log stays the command line's to close
+        self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
+        self.running = []  # the TuiUi of every action that runs now
+        self.dialog_lock = threading.Lock()  # one dialog of an action at a time
+        self.port_lock = threading.Lock()
+        self.taken = {}  # port -> the TuiUi of the action that uses it: ports.holders never names this process
+        self.outputs = []  # every Output, in the order they came
+        self.outputs_made = 0
+        self.selected = None  # the Output of the tab or tile chosen
+        self.view = "tabs"  # or "tiles"
+
+    @property
+    def busy(self):
+        """The names of the actions that run now, or None."""
+        return ", ".join(ui.name for ui in self.running) or None
+
+    def compose(self) -> ComposeResult:
+        with Horizontal(id="menubar"):
+            for key, title, _ in MENUS:
+                yield Button(title, id=f"menu-{key}")
+            yield Static(classes="spacer")
+            yield Static(f"profile {self.ctx.profile}", id="where", markup=False)
+        with Horizontal(id="panels"):
+            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note"), id="boards")
+            with Vertical(id="right"):
+                yield Panel("Commands", ("Command", "Help"), id="commands")
+                yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
+        with Vertical(id="outputs"):
+            yield TabbedContent(id="tabs")
+        yield Footer()
+
+    def on_mount(self):
+        self.refresh_panels()
+        self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
+
+    def _failed(self, name, error):
+        """As in the command line: the kind of the error in the log, its text (paths) only with --debug."""
+        self.ctx.log.error("tui: %s failed (%s)", name, type(error).__name__)
+        self.ctx.log.debug("error: %s", error)
+
+    def refresh_boards(self):
+        """Read the boards again: which are connected, which busy."""
+        panel = self.query_one("#boards", Panel)
+        try:
+            rows = actions.board.list_all(self.ctx, all_=True)
+        except FamiliarError as e:
+            if str(e) != self.boards_error:
+                self._failed("boards", e)
+            self.boards_error = str(e)
+            panel.show([], str(e))
+            return
+        self.boards_error = None
+        with self.port_lock:
+            taken = dict(self.taken)
+        for row in rows:
+            ui = taken.get(row["port"])
+            if ui is not None:
+                row["in_use"] = row["in_use"] + [f"{ui.here} here"]
+        panel.show(board_rows(rows), "" if any(r["port"] for r in rows) else "no USB serial port connected")
+
+    def refresh_panels(self):
+        """Read the boards and the commands again; the highlighted rows stay where they were."""
+        self.refresh_boards()
+        panel = self.query_one("#commands", Panel)
+        try:
+            rows = actions.run.commands(self.ctx)
+        except FamiliarError as e:
+            self._failed("commands", e)
+            panel.show([], str(e))
+        else:
+            panel.show(command_rows(rows), "" if rows else "no commands")
+        self.show_variants(panel.current())
+
+    def show_variants(self, name):
+        """The variants of the command name (None: no command), with what is built or ready."""
+        panel = self.query_one("#variants", Panel)
+        panel.border_title = f"Variants of {name}" if name else "Variants"
+        if name is None:
+            panel.show([], "")
+            return
+        try:
+            command, kind, rows = actions.run.variants(self.ctx, name)
+        except FamiliarError as e:
+            self._failed("variants", e)
+            panel.show([], str(e))
+            return
+        panel.show(*variant_rows(command, kind, rows))
+
+    def on_data_table_row_highlighted(self, event):
+        if event.data_table.parent.id == "commands":  # a heading never comes here: the panel stops it
+            self.show_variants(event.data_table.parent.current())
+
+    def action_refresh(self):
+        self.refresh_panels()
+
+    # --- the details of a board, its note --------------------------------------------------------------------------
+
+    def on_panel_opened(self, event):
+        if event.panel.id == "boards":
+            self.show_board(event.key)
+        elif event.panel.id == "commands":
+            self.show_command(event.key)
+
+    def show_command(self, name):
+        """What the command runs and where the paths it uses are (its scripts, its builds)."""
+        try:
+            data = actions.run.command(self.ctx, name)
+        except FamiliarError as e:
+            self._failed("command details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.push_screen(InfoScreen(f"command {name}", command_lines(data)))
+
+    def show_board(self, key):
+        """The details of the board key (a name, or the port of an unknown board): Set role and Edit note for a
+        board of the collection, Add board for an unknown one that presents itself."""
+        try:
+            data = actions.board.details(self.ctx, key)
+        except FamiliarError as e:
+            self._failed("board details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        name = data["board"]
+
+        def answered(choice):
+            if choice == "edit":
+                self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
+            elif choice == "role":
+                self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
+            elif choice == "add":
+                self._add_board(data["port"])
+            elif choice == "remove":
+                self._remove_board(name)
+
+        def reveal():
+            try:
+                shown = actions.board.details(self.ctx, key, show_id=True)
+            except FamiliarError as e:
+                self._failed("board id", e)
+                self.notify(str(e), severity="error", timeout=10)
+                return None
+            return board_lines(shown, self.ctx.profile)
+
+        title = f"board {name}" if name else f"board on {data['port']}"
+        can_show = data["has_id"] and data["id"] is None
+        if name:
+            buttons = [("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
+        else:
+            buttons = [("add", "Add board")] if presents_itself(data) else []
+        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), buttons,
+                                     reveal if can_show else None), answered)
+
+    def _roles(self):
+        """The roles of the project, {name: what it means}; empty: any name."""
+        return self.ctx.project.roles if self.ctx.project else {}
+
+    def action_add_board(self):
+        key = self.query_one("#boards", Panel).current()
+        if key is None:
+            self.notify("no board to add", severity="warning")
+            return
+        if not key.startswith("/"):
+            self.notify(f"board '{key}' is in your collection already", severity="warning")
+            return
+        try:
+            data = actions.board.details(self.ctx, key)
+        except FamiliarError as e:
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        if not presents_itself(data):
+            self.notify(f"the board on {key} does not present itself: add it in the command line, "
+                        f"familiar board add NAME --port {key} --id ID", severity="warning", timeout=10)
+            return
+        self._add_board(key)
+
+    def _add_board(self, port):
+        def answered(found):
+            if found is None:  # Esc, Cancel
+                return
+            name, role = found
+
+            def action(ctx):
+                if role:
+                    boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
+                data = actions.board.add(ctx, name, port=port)
+                if role:
+                    actions.board.set_role(ctx, name, role)
+                return data
+
+            def done(data):
+                self.notify(f"board '{data['name']}' added ({data['type']})" + (f", role {role}" if role else ""))
+                self.refresh_boards()
+
+            self.work("board add", action, done)
+
+        self.push_screen(AddBoardScreen(port, self._roles()), answered)
+
+    def action_remove_board(self):
+        key = self.query_one("#boards", Panel).current()
+        if key is None or key.startswith("/"):
+            self.notify("no board of your collection is highlighted", severity="warning")
+            return
+        self._remove_board(key)
+
+    def _remove_board(self, name):
+        """Remove a board from the collection: the core asks first (No has the focus)."""
+        def done(data):
+            self.notify(f"board '{data['name']}' removed")
+            self.refresh_boards()
+
+        self.work("board remove", lambda ctx: actions.board.remove(ctx, name), done)
+
+    def _set_role(self, name, role):
+        if role is None:  # Esc: the role stays as it was
+            return
+
+        def done(data):
+            self.notify(f"board '{name}' " + (f"is {data['role']}" if data["role"] else "has no role") +
+                        f" in profile {self.ctx.profile}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board role", lambda ctx: actions.board.set_role(ctx, name, role or None, clear=not role), done)
+
+    def _save_note(self, name, text):
+        if text is None:  # Esc, Cancel: the note stays as it was
+            return
+        text = text.strip()
+
+        def done(data):
+            self.notify(f"board '{name}' {'has a new note' if data['note'] else 'has no note'}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board note", lambda ctx: actions.board.set_note(ctx, name, text or None, clear=not text), done)
+
+    def on_button_pressed(self, event):
+        key = (event.button.id or "").removeprefix("menu-")
+        for name, _, items in MENUS:
+            if name == key:
+                self.push_screen(MenuScreen(items, event.button.region.x), self._chosen)
+
+    def _chosen(self, action):
+        if action:
+            self.call_later(self.run_action, action)
+
+    def work(self, name, action, done, here=None, stoppable=False):
+        """Run action(ctx) in a worker thread, with its own TuiUi (name; here and stoppable: see TuiUi); done(result)
+        on the app thread. Several actions at once, but not the same one twice."""
+        if any(ui.name == name for ui in self.running):
+            self.notify(f"{name} is running: wait until it ends", severity="warning")
+            return
+        ui = TuiUi(self, name, here, stoppable)
+        ctx = dataclasses.replace(self.ctx, ui=ui)
+        self.running.append(ui)
+        self.ctx.log.info("tui: %s", name)
+
+        def job():
+            error = None
+            try:
+                result = action(ctx)
+            except FamiliarError as e:
+                self._failed(name, e)
+                error = e
+            finally:
+                self._release(ui)
+            if error is not None:
+                self.from_thread(self._ended, ui, None, (str(error), "error"))
+            else:
+                self.from_thread(self._ended, ui, lambda: done(result), None)
+
+        self.run_worker(job, thread=True)  # anything but a FamiliarError is a bug: the app ends and shows it
+
+    def from_thread(self, callback, *args):
+        """call_from_thread, unless the app has closed meanwhile (then nothing is shown any more)."""
+        try:
+            return self.call_from_thread(callback, *args)
+        except RuntimeError:
+            return None
+
+    def _ended(self, ui, then, error):
+        if ui in self.running:
+            self.running.remove(ui)
+        if error:
+            self.notify(error[0], severity=error[1], timeout=10)
+        if then:
+            then()
+        self.refresh_boards()  # its port is free now
+
+    # --- the ports of the actions of this TUI ----------------------------------------------------------------------
+
+    def port_users(self, device, ui):
+        """[(name, stoppable)] of the action of this TUI that uses device, if it is not ui."""
+        with self.port_lock:
+            other = self.taken.get(device)
+        return [] if other is None or other is ui else [(other.name, other.stoppable)]
+
+    def take_port(self, device, ui, stop):
+        """device is used by ui from now on; the action that uses it is stopped first if its name is in stop (the user
+        said yes), and waited for. Called from the worker of ui. The names stopped."""
+        stopped, deadline = [], time.monotonic() + TAKE_WAIT_S
+        while True:
+            with self.port_lock:
+                other = self.taken.get(device)
+                if other is None or other is ui:
+                    self.taken[device] = ui
+                    break
+                if other.name not in stop:
+                    raise FamiliarError(f"port {device} is in use here by {other.name}: wait until it ends")
+                other.stop.set()
+                if other.name not in stopped:
+                    stopped.append(other.name)
+            if time.monotonic() > deadline:
+                raise FamiliarError(f"port {device}: {other.name} did not stop: nothing was done")
+            time.sleep(WAIT_S)
+        self.from_thread(self.refresh_boards)
+        return stopped
+
+    def _release(self, ui):
+        with self.port_lock:
+            for device in [d for d, user in self.taken.items() if user is ui]:
+                del self.taken[device]
+
+    def action_about(self):
+        self.push_screen(InfoScreen("familiar", (
+            f"version {__version__}",
+            "A local, configurable interface over the tools of your lab.",
+            "Apache-2.0 · https://github.com/lispio/ImpFamiliar",
+        )))
+
+    def action_profile(self):
+        ctx, data = self.ctx, actions.profile.show(self.ctx)
+        self.push_screen(InfoScreen(f"profile {data['name']}", (
+            f"chosen by:              {ctx.chosen_by}",
+            f"profile file:           {data['file']}",
+            f"project folder:         {data['project'] or '-'}",
+            f"project configuration:  {ctx.project_path or 'none found'}",
+            f"log:                    {log.path_of(ctx.profile)}",
+        ) + tuple(f"{'path ' + name + ':':<24}{folder}" for name, folder in data["paths"].items())))
+
+    def action_profile_path(self):
+        """A folder of [paths] in the profile of this TUI; the commands use it at once."""
+        def answered(found):
+            if found is None:  # Esc, Cancel
+                return
+            name, folder = found
+
+            def done(data):
+                self._reload_project()
+                self.notify(f"profile {data['profile']}: " +
+                            (f"{data['name']} = {data['path']}" if data["path"] else f"no path {data['name']}"))
+
+            self.work("profile path", lambda ctx: actions.profile.set_path(ctx, name, folder or None,
+                                                                           clear=not folder), done)
+
+        self.push_screen(PathScreen(self.ctx.profile, self.ctx.profile_data.get("paths", {})), answered)
+
+    def _reload_project(self):
+        """The project configuration again, with the [paths] of the profile as they are now (the --config and the
+        --path of the start stay)."""
+        ctx = self.ctx
+        try:
+            data = profiles.load(ctx.profile)
+            proj = (project.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
+                    else None)
+        except FamiliarError as e:
+            self._failed("project reload", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.ctx = dataclasses.replace(ctx, profile_data=data, project=proj)
+        self.refresh_panels()
+
+    def action_switch_profile(self):
+        """Another profile for this TUI only (a profile is never switched for other runs): its project, its roles,
+        its log. Not while an action runs: it works with the profile it started with."""
+        if self.running:
+            self.notify(f"{self.busy} is running: switch the profile when it ends", severity="warning")
+            return
+        names = [row["name"] for row in actions.profile.list_all(self.ctx)]
+        shown = [f"{name}  (in use)" if name == self.ctx.profile else name for name in names]
+
+        def answered(index):
+            if index is not None and names[index] != self.ctx.profile:
+                self._switch_to(names[index])
+
+        self.push_screen(ChooseScreen("Switch to the profile:", shown), answered)
+
+    def _switch_to(self, name):
+        old = self.ctx
+        try:
+            new = context.open_context(context.Options(profile=name, debug=old.debug), cwd=old.cwd)
+        except FamiliarError as e:
+            self._failed("profile switch", e)
+            self.notify(f"profile {name}: {e}", severity="error", timeout=10)
+            return
+        new = dataclasses.replace(new, chosen_by="switched in the TUI")
+        new.ui = TuiUi(self, "familiar")
+        old.log.info("tui: profile switched to %s", name)
+        new.log.info("tui: profile switched from %s", old.profile)
+        if old.log is not self.started_log:  # the log of the start is closed by the command line
+            log.close(old.log)
+        self.ctx, self.boards_error = new, None
+        self.query_one("#where", Static).update(f"profile {name}")
+        self.refresh_panels()
+        self.notify(f"profile {name}" + ("" if new.project_path else ": no project configuration found"))
+
+    def action_trust(self):
+        def done(result):
+            data, already = result
+            self.notify(f"{data['file']} is trusted {'already' if already else 'now'}")
+
+        self.work("trust", actions.config.trust, done)
+
+    def action_keys(self):
+        self.push_screen(InfoScreen("keys", KEYS))
+
+    # --- the outputs: tabs or tiles -------------------------------------------------------------------------------
+
+    async def _new_output(self, ui, title):
+        """A new Output of the action of ui, shown and chosen at once; its TabOutput (ui.output too)."""
+        self.outputs_made += 1
+        output = Output(self.outputs_made, title, ui)
+        self.outputs.append(output)
+        self.query_one("#outputs").display = True
+        if self.view == "tabs":
+            await self.query_one("#tabs", TabbedContent).add_pane(OutputPane(output))
+        else:
+            await self.query_one("#tiles", Grid).mount(Tile(output))
+        self.select_output(output)
+        ui.output = TabOutput(self, output)
+        return ui.output
+
+    def _mark(self, output, state):
+        output.state = state
+        for pane in self.query(OutputPane):
+            if pane.output is output:
+                self.query_one("#tabs", TabbedContent).get_tab(pane.id).label = output.mark
+        for tile in self.query(Tile):
+            if tile.output is output:
+                tile.border_title = output.mark
+
+    def select_output(self, output):
+        """The tab or tile of output is the one chosen: s and x work on it."""
+        self.selected = output
+        for tile in self.query(Tile):
+            tile.set_class(tile.output is output, "chosen")
+        for tabs in self.query("#tabs").results(TabbedContent):
+            if tabs.active != output.id:
+                tabs.active = output.id
+
+    def on_tabbed_content_tab_activated(self, event):
+        output = getattr(event.pane, "output", None)
+        if output is not None:
+            self.selected = output
+
+    async def _show_outputs(self):
+        """Show every Output again, in the view of the moment (their lines stay)."""
+        box = self.query_one("#outputs")
+        await box.remove_children()
+        if self.view == "tabs":
+            tabs = TabbedContent(id="tabs")
+            await box.mount(tabs)
+            for output in self.outputs:
+                await tabs.add_pane(OutputPane(output))
+        else:
+            await box.mount(Grid(*(Tile(output) for output in self.outputs), id="tiles"))
+        box.display = bool(self.outputs)
+        if self.selected is not None:
+            self.select_output(self.selected)
+
+    async def action_view_toggle(self):
+        self.view = "tiles" if self.view == "tabs" else "tabs"
+        await self._show_outputs()
+        self.notify(f"the outputs as {self.view}")
+
+    # --- runs ------------------------------------------------------------------------------------------------------
+
+    def _highlighted(self):
+        """(command, variant, board, port) as highlighted; the board only for a command that works on one."""
+        command = self.query_one("#commands", Panel).current()
+        if command is None:
+            return None
+        variant = self.query_one("#variants", Panel).current()
+        board = port = None
+        if self.ctx.project.commands[command].board:
+            key = self.query_one("#boards", Panel).current()
+            board, port = (None, key) if key and key.startswith("/") else (key, None)
+        return command, variant, board, port
+
+    def _start(self, dry):
+        found = self._highlighted()
+        if found is None:
+            self.notify("no command to run", severity="warning")
+            return
+        command, variant, board, port = found
+        name = " ".join(x for x in ("dry run" if dry else "run", command, variant) if x)
+        if board or port:
+            name += f" on {board or port}"
+
+        def action(ctx):
+            planned = actions.run.plan(ctx, command, variant, board, None, port)
+            title = planned.label + (f" · {planned.target.describe()}" if planned.target else "")
+            if dry:
+                data = actions.run.dry_run(ctx, planned)
+                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
+                where = f" (board: {data['board']})" if data["board"] else ""
+                for line in [f"in {data['workdir']}{where}:"] + [f"  {project.show(s)}" for s in data["steps"]]:
+                    out.line(line)
+                return out, "ok"
+            out = self.from_thread(self._new_output, ctx.ui, title)
+            try:
+                result = actions.run.run(ctx, planned)
+            except FamiliarError as e:
+                out.note(f"familiar: {e}")
+                self.from_thread(self._mark, out.output, "error")
+                raise
+            if result.status == "ok":
+                out.note(f"familiar: {planned.label}: done")
+            return out, result.status
+
+        def done(result):
+            out, state = result
+            self._mark(out.output, state)
+            self.refresh_panels()  # what is built now
+
+        self.work(name, action, done, here=command)
+
+    def action_run(self):
+        self._start(dry=False)
+
+    def action_dry_run(self):
+        self._start(dry=True)
+
+    def _monitor(self, reset):
+        key = self.query_one("#boards", Panel).current()
+        if key is None:
+            self.notify("no board to monitor", severity="warning")
+            return
+        board, port = (None, key) if key.startswith("/") else (key, None)
+
+        def action(ctx):
+            out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")
+            try:
+                status = actions.monitor.watch(ctx, board, None, port, reset=reset)
+            except FamiliarError as e:
+                out.note(f"familiar: {e}")
+                self.from_thread(self._mark, out.output, "error")
+                raise
+            finally:
+                out.close()
+            if status == "interrupted":
+                out.note(f"familiar: monitor ended ({ctx.ui.stop_key})")
+            return out, status
+
+        def done(result):
+            out, state = result
+            self._mark(out.output, state)
+
+        self.work(f"monitor {key}", action, done, here="monitor", stoppable=True)
+
+    def action_monitor(self):
+        self._monitor(reset=False)
+
+    def action_monitor_reset(self):
+        self._monitor(reset=True)
+
+    def action_stop(self):
+        output = self.selected
+        if output is None or output.state != "running":
+            self.notify("nothing runs in the tab or tile chosen", severity="warning")
+            return
+        output.ui.stop.set()
+        self.notify(f"stopping {output.ui.name}")
+
+    async def action_close_tab(self):
+        output = self.selected
+        if output is None:
+            return
+        if output.state == "running":
+            self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
+            return
+        self.outputs.remove(output)
+        self.selected = None
+        if self.view == "tabs":
+            await self.query_one("#tabs", TabbedContent).remove_pane(output.id)
+        else:
+            await self.query_one(f"#tile-{output.id}", Tile).remove()
+        if self.outputs:
+            self.select_output(self.outputs[-1])
+        else:
+            self.query_one("#outputs").display = False
+
+    async def action_quit(self):
+        names = [ui.name for ui in self.running]
+        if not names:
+            self.exit()
+            return
+
+        def answered(yes):
+            if yes:
+                for ui in self.running:
+                    ui.stop.set()
+                self.exit()
+
+        if len(names) == 1:
+            question = f"{names[0]} is running. Stop it and quit?"
+        else:
+            question = f"{len(names)} actions are running ({', '.join(names)}). Stop them and quit?"
+        self.push_screen(ConfirmScreen(question), answered)

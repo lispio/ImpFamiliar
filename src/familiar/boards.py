@@ -19,12 +19,13 @@ the same name in both is an error.
                                     # the RTS line, as esptool does), or a command: ["picotool", "reboot", "-f"]
 
 The collection is the user's boards, one list for every project: ~/.config/familiar/boards.toml, written by
-familiar (familiar board add, rename, remove), readable only by the user:
+familiar (familiar board add, rename, remove, note), readable only by the user:
 
     [[boards]]
     name = "nexus-desk"             # the name the user gives; the logs use only this name
     type = "esp32c6-usb"
     id = "..."                      # the identifier: a USB serial number, a MAC address, ...
+    note = "loose USB socket"       # optional: the user's short note (one line); never in the log
 
 The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.profiles.
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
@@ -45,7 +46,8 @@ TYPES_FILE = "board-types.toml"
 BOARDS_FILE = "boards.toml"
 _TYPE_KEYS = {"name": str, "help": str, "vid": str, "pid": str, "id": str, "id_hint": str, "read_id": list,
               "read_id_resets": bool, "reset": (str, list)}
-_BOARD_KEYS = ("name", "type", "id")
+_BOARD_KEYS = ("name", "type", "id")  # required; note is optional
+NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
 
@@ -69,6 +71,16 @@ class Board:
     name: str
     type: str
     id: str
+    note: str = ""  # the user's short note, "" without one
+
+
+def check_note(note):
+    """A note of a board: one line, at most NOTE_MAX characters; the error says what is wrong, not the note."""
+    if any(ord(c) < 32 or ord(c) == 127 for c in note):  # new lines, tabs, escapes: they would break the file
+        return "a note is one line of text, without control characters (tabs, new lines)"
+    if len(note) > NOTE_MAX:
+        return f"a note has at most {NOTE_MAX} characters (this one: {len(note)})"
+    return None
 
 
 @dataclass(frozen=True)
@@ -198,8 +210,13 @@ def load():
             if not isinstance(entry.get(key), str) or not entry[key]:
                 _fail(path, f"boards entry {number}", f"{key} is required (a string)")
         for key in entry:
-            if key not in _BOARD_KEYS:
-                _fail(path, f"board '{entry['name']}'", f"unknown key '{key}' (allowed: id, name, type)")
+            if key not in _BOARD_KEYS + ("note",):
+                _fail(path, f"board '{entry['name']}'", f"unknown key '{key}' (allowed: id, name, note, type)")
+        note = entry.get("note", "")
+        if not isinstance(note, str):
+            _fail(path, f"board '{entry['name']}'", "note must be a string")
+        if check_note(note):
+            _fail(path, f"board '{entry['name']}'", check_note(note))
         if not NAME.fullmatch(entry["name"]):
             _fail(path, f"boards entry {number}", "name: letters, digits, - and _")
         if entry["name"] in collection:
@@ -207,17 +224,19 @@ def load():
         if entry["id"].casefold() in ids:
             _fail(path, f"board '{entry['name']}'", "its id is used by another board too")
         ids.add(entry["id"].casefold())
-        collection[entry["name"]] = Board(entry["name"], entry["type"], entry["id"])
+        collection[entry["name"]] = Board(entry["name"], entry["type"], entry["id"], note)
     return collection
 
 
 def save(collection):
-    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove).",
+    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note).",
              "# Changes by hand are kept, comments are not.", "", "[familiar]",
              f"format = {json.dumps(config.FORMAT_TEXT)}"]
     for board in collection.values():
         lines += ["", "[[boards]]", f"name = {json.dumps(board.name)}", f"type = {json.dumps(board.type)}",
                   f"id = {json.dumps(board.id)}"]
+        if board.note:  # a JSON string is a TOML string too; the note keeps its letters (ensure_ascii=False)
+            lines.append(f"note = {json.dumps(board.note, ensure_ascii=False)}")
     paths.write_private(boards_path(), "\n".join(lines) + "\n")
 
 

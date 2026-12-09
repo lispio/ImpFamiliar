@@ -1,0 +1,1195 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
+
+import asyncio
+import time
+
+import pytest
+
+pytest.importorskip("textual")
+
+import serial  # noqa: E402
+
+from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
+from familiar import monitor as serial_monitor  # noqa: E402
+from familiar.errors import UsageError  # noqa: E402
+from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
+from familiar.tui.output import Tile  # noqa: E402
+from familiar.tui.panels import Panel  # noqa: E402
+from textual.widgets import DataTable, TabbedContent  # noqa: E402
+from familiar.tui.board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen  # noqa: E402
+from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
+from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
+
+PROJECT = '''[familiar]
+format = "v1"
+
+[[commands]]
+name = "hello"
+help = "say hello"
+run = ["echo", "hello"]
+'''
+
+
+def drive(ctx, scenario):
+    """Open the app for ctx and run scenario(app, pilot) in it; app.notified: the texts of its notifications."""
+    app = FamiliarApp(ctx)
+    app.notified, notify = [], app.notify
+
+    def recorded(message, **kwargs):
+        app.notified.append(message)
+        notify(message, **kwargs)
+
+    app.notify = recorded
+
+    async def go():
+        async with app.run_test() as pilot:
+            await pilot.pause()
+            await scenario(app, pilot)
+
+    asyncio.run(go())
+
+
+async def until(pilot, condition, tries=100):
+    """Wait (a few seconds at most) until condition() holds: a worker thread answers in its own time."""
+    for _ in range(tries):
+        if condition():
+            return
+        await pilot.pause(0.05)
+    raise AssertionError("it did not happen")
+
+
+def ask_in_worker(app, question, name="test"):
+    """Ask question(ui) in a worker thread, as the action name does; its answer (or the error) lands in the list."""
+    answers, ui = [], TuiUi(app, name)
+
+    def job():
+        try:
+            answers.append(question(ui))
+        except UsageError as e:
+            answers.append(e)
+
+    app.run_worker(job, thread=True)
+    return answers
+
+
+def test_the_menu_bar_has_its_menus_and_the_profile(open_ctx):
+    async def scenario(app, pilot):
+        assert [str(b.label) for b in app.query("#menubar Button")] == ["Familiar", "Profile", "View", "Help"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_q_closes_it(open_ctx):
+    async def scenario(app, pilot):
+        assert app.return_code is None
+        await pilot.press("q")
+        await pilot.pause()
+        assert app.return_code == 0
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_click_on_profile_and_its_item_shows_the_profile(open_ctx):
+    async def scenario(app, pilot):
+        await pilot.click("#menu-profile")
+        await pilot.pause()
+        assert isinstance(app.screen, MenuScreen)
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "profile default"
+        assert any(line.startswith("chosen by:") and "default" in line for line in app.screen.lines)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_esc_and_a_click_outside_close_a_menu_without_choosing(open_ctx):
+    async def scenario(app, pilot):
+        await pilot.click("#menu-help")
+        await pilot.pause()
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        await pilot.click("#menu-help")
+        await pilot.pause()
+        await pilot.click(offset=(60, 15))
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_keyboard_alone_reaches_every_item(open_ctx):
+    async def scenario(app, pilot):
+        await pilot.press("f1")
+        await pilot.pause()
+        assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "keys"
+        await pilot.press("enter")  # Close has the focus
+        await pilot.pause()
+        app.query_one("#menu-familiar").focus()
+        await pilot.press("enter")  # Familiar opens; its first item is highlighted
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, InfoScreen) and f"version {__version__}" in app.screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+# --- the questions of the actions as dialogs (TuiUi) ---------------------------------------------------------------
+
+def confirm_with(open_ctx, *keys):
+    """The answer of a confirm dialog after the keys (none: Enter on the button with the focus)."""
+    found = {}
+
+    async def scenario(app, pilot):
+        answers = ask_in_worker(app, lambda ui: ui.confirm("Flash it?", ["board desk: a warning"]))
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        found["details"] = app.screen.details
+        await pilot.press(*(keys or ("enter",)))
+        await until(pilot, lambda: answers)
+        found["answer"] = answers[0]
+
+    drive(open_ctx(), scenario)
+    return found
+
+
+def test_a_confirm_dialog_shows_the_details_and_no_has_the_focus(open_ctx):
+    found = confirm_with(open_ctx)
+    assert found == {"details": ["board desk: a warning"], "answer": False}
+
+
+def test_esc_and_n_are_no_y_and_the_yes_button_are_yes(open_ctx):
+    assert confirm_with(open_ctx, "escape")["answer"] is False
+    assert confirm_with(open_ctx, "n")["answer"] is False
+    assert confirm_with(open_ctx, "y")["answer"] is True
+    assert confirm_with(open_ctx, "tab", "enter")["answer"] is True  # Tab: from No to Yes
+
+
+def test_yes_given_on_purpose_asks_nothing(open_ctx):
+    async def scenario(app, pilot):
+        answers = ask_in_worker(app, lambda ui: ui.confirm("Flash it?", yes=True))
+        await until(pilot, lambda: answers)
+        assert answers == [True] and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_choose_gives_the_index_and_esc_is_no_answer(open_ctx):
+    async def scenario(app, pilot):
+        answers = ask_in_worker(app, lambda ui: ui.choose("Which board?", ["desk", "bench"], "use --board"))
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: answers)
+        assert answers == [1]
+        answers = ask_in_worker(app, lambda ui: ui.choose("Which board?", ["desk", "bench"], "use --board"))
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("escape")
+        await until(pilot, lambda: answers)
+        assert isinstance(answers[0], UsageError) and "no answer" in str(answers[0])
+
+    drive(open_ctx(), scenario)
+
+
+def trust_from_the_menu(app, pilot):
+    """Profile, then its third item: Trust the configuration."""
+    async def go():
+        await pilot.click("#menu-profile")
+        await pilot.pause()
+        await pilot.press("down", "down", "enter")
+    return go()
+
+
+def test_trust_from_the_menu_shows_the_commands_and_trusts_after_a_yes(open_ctx, home):
+    project_file = home / "work" / "familiar.toml"
+    project_file.write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        await trust_from_the_menu(app, pilot)
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert any("echo hello" in line for line in app.screen.details)
+        await pilot.press("y")
+        await until(pilot, lambda: app.busy is None)
+        assert trust.is_trusted("default", project_file)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_no_trusts_nothing_and_its_error_is_shown(open_ctx, home):
+    project_file = home / "work" / "familiar.toml"
+    project_file.write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        await trust_from_the_menu(app, pilot)
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("escape")
+        await until(pilot, lambda: app.busy is None)
+        assert not trust.is_trusted("default", project_file)
+        assert any("is not trusted" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_one_action_at_a_time(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        await trust_from_the_menu(app, pilot)
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        app.action_trust()  # a second one while the first one asks
+        assert any("trust is running" in m for m in app.notified)
+        await pilot.press("escape")
+        await until(pilot, lambda: app.busy is None)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the panels: boards, commands, variants ------------------------------------------------------------------------
+
+@pytest.fixture
+def lab(monkeypatch, home):
+    """The project of the run tests; desk (role nexus) and an unknown board connected, old not; small is built."""
+    (home / "work" / "familiar.toml").write_text(ROLES_PROJECT)
+    found = [ESP, CH]
+    monkeypatch.setattr(boards, "scan", lambda: list(found))
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
+                 "old": boards.Board("old", "esp32c6-usb", "AA:BB:CC:00:00:09")})
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "nexus")
+    (home / "work" / "build" / "small").mkdir(parents=True)
+    (home / "work" / "build" / "small" / "image.bin").write_bytes(b"x" * 2**20)
+    return found
+
+
+ROLES_PROJECT = RUN_PROJECT.replace('name = "nexus"\n', 'name = "nexus"\nhelp = "the hub"\n')
+assert ROLES_PROJECT != RUN_PROJECT
+
+
+def panel(app, name):
+    return app.query_one(f"#{name}", Panel)
+
+
+def test_the_panels_show_the_boards_the_commands_and_the_variants_of_the_first(open_ctx, lab):
+    async def scenario(app, pilot):
+        assert panel(app, "boards").rows() == [
+            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0", ""],
+            ["unknown", "-", "-", "connected", "/dev/ttyUSB0", ""],
+            ["old", "esp32c6-usb", "-", "not connected", "-", ""]]
+        assert [r[0] for r in panel(app, "commands").rows()] == ["build", "flash", "hello", "two", "say"]
+        assert panel(app, "variants").border_title == "Variants of build"
+        small, big = panel(app, "variants").rows()
+        assert small[0] == "small" and small[1].startswith("built ") and small[1].endswith("1.0 MiB")
+        assert big == ["big", "-", ""]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_command_highlighted_shows_its_variants(open_ctx, lab):
+    async def scenario(app, pilot):
+        commands = panel(app, "commands")
+        commands.query_one(DataTable).focus()
+        await pilot.press("down")  # flash: it needs image.bin, small only has it
+        await pilot.pause()
+        rows = panel(app, "variants").rows()
+        assert [r[0] for r in rows] == ["small"] and rows[0][1].startswith("made ")
+        await pilot.press("down")  # hello takes no variant
+        await pilot.pause()
+        assert panel(app, "variants").rows() == []
+        assert panel(app, "variants").note == "command 'hello' takes no variant"
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_a_project_the_commands_panel_says_why_and_the_boards_are_there(open_ctx, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [])
+
+    async def scenario(app, pilot):
+        assert panel(app, "boards").note == "no USB serial port connected"
+        assert panel(app, "commands").rows() == [] and "no project configuration" in panel(app, "commands").note
+        assert panel(app, "variants").rows() == []
+
+    drive(open_ctx(), scenario)
+
+
+def test_f5_reads_again_and_the_highlighted_command_stays(open_ctx, lab):
+    async def scenario(app, pilot):
+        panel(app, "commands").query_one(DataTable).focus()
+        await pilot.press("down")
+        lab.remove(CH)  # unplugged
+        await pilot.press("f5")
+        await pilot.pause()
+        assert [r[3] for r in panel(app, "boards").rows()] == ["connected", "not connected"]
+        assert panel(app, "commands").current() == "flash"
+        assert panel(app, "variants").border_title == "Variants of flash"
+
+    drive(open_ctx(), scenario)
+
+
+def test_view_refresh_in_the_menu_does_the_same(open_ctx, lab):
+    async def scenario(app, pilot):
+        lab.clear()
+        await pilot.click("#menu-view")
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        assert panel(app, "boards").note == "no USB serial port connected"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_in_use_is_busy_with_what_uses_it(open_ctx, lab, monkeypatch):
+    monkeypatch.setattr(ports, "holders",
+                        lambda device: [ports.Holder(123, "picocom", False)] if device == "/dev/ttyACM0" else [])
+
+    async def scenario(app, pilot):
+        assert [r[3] for r in panel(app, "boards").rows()] == ["busy (picocom)", "connected", "not connected"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_boards_are_read_again_by_themselves(open_ctx, lab):
+    ctx = open_ctx()
+    ctx.boards_refresh = 0.1  # [tui] boards_refresh takes whole seconds: shorter only here
+
+    async def scenario(app, pilot):
+        table = panel(app, "boards").query_one(DataTable)
+        table.focus()
+        await pilot.press("down")  # the unknown board
+        lab.remove(ESP)  # desk unplugged: it moves to the end, not connected
+        await until(pilot, lambda: [r[3] for r in panel(app, "boards").rows()] ==
+                    ["connected", "not connected", "not connected"])
+        assert panel(app, "boards").current() == "/dev/ttyUSB0"  # the highlighted row is still the same board
+
+    drive(ctx, scenario)
+
+
+def test_the_same_boards_again_do_not_redraw_the_table(open_ctx, lab):
+    async def scenario(app, pilot):
+        table = panel(app, "boards").query_one(DataTable)
+        table.focus()
+        await pilot.press("down")
+        cleared = []
+        table.clear = lambda *a, **k: cleared.append(1)
+        app.refresh_boards()
+        assert cleared == [] and panel(app, "boards").current() == "/dev/ttyUSB0"
+
+    drive(open_ctx(), scenario)
+
+
+# --- runs: r, d, s, x and the tabs ----------------------------------------------------------------------------------
+
+RUNS = ROLES_PROJECT + '''
+[[commands]]
+name = "talk"
+run = ["sh", "-c", "echo one; echo two"]
+
+[[commands]]
+name = "bad"
+run = ["false"]
+
+[[commands]]
+name = "long"
+run = ["sleep", "30"]
+'''
+
+
+@pytest.fixture
+def runs(lab, home):
+    """The project of lab with commands that write, fail and last, trusted already; desk is highlighted first."""
+    path = home / "work" / "familiar.toml"
+    path.write_text(RUNS)
+    trust.trust("default", path)
+    return home / "work"
+
+
+async def highlight(app, pilot, name, key):
+    """Move the cursor of a panel to the row key, as Up and Down would."""
+    found = panel(app, name)
+    found.query_one(DataTable).move_cursor(row=[k for k, _ in found.shown].index(key))
+    await pilot.pause()
+
+
+def shown_tab(app):
+    """The Output of the tab or tile chosen, or None."""
+    return app.selected
+
+
+def runs_now(app):
+    """The tab or tile chosen is of an action that runs."""
+    return app.selected is not None and app.selected.state == "running"
+
+
+async def ended(pilot, app):
+    """The Output chosen, once its run has ended and nothing runs any more."""
+    await until(pilot, lambda: shown_tab(app) is not None and shown_tab(app).state != "running" and not app.busy)
+    await pilot.pause()
+    return shown_tab(app)
+
+
+def test_d_shows_what_would_run_in_a_new_tab_and_runs_nothing(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("d")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: flash small · desk (role nexus)" and tab.state == "ok"
+        lines = tab.lines()
+        assert lines[0].startswith("in ") and lines[0].endswith("(board: desk (role nexus)):")
+        assert "/dev/ttyACM0" in lines[1]
+        assert not (runs / "flashed.txt").exists()
+
+    drive(open_ctx(), scenario)
+
+
+def test_r_runs_the_command_and_its_tab_shows_the_output_and_the_end(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and tab.lines() == ["one", "two", "familiar: talk: done"]
+        tabs = app.query_one("#tabs", TabbedContent)
+        assert str(tabs.get_tab(tab.id).label) == "✓ talk"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_failed_run_says_so_in_its_tab_and_in_a_notification(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "bad")
+        await pilot.press("r")
+        tab = await ended(pilot, app)
+        assert tab.state == "failed" and tab.lines() == ["familiar: bad: failed with exit code 1"]
+        assert "bad: failed with exit code 1" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_s_stops_a_run_and_it_is_told_with_s(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("s")
+        tab = await ended(pilot, app)
+        assert tab.state == "interrupted" and tab.lines() == ["familiar: long: stopped (s)"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_flash_asks_first_on_the_highlighted_board_and_a_yes_runs_it(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "flash small on desk (role nexus)?"
+        assert app.screen.details == ["familiar: desk (role nexus): The board restarts."]
+        await pilot.press("y")
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and (runs / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_no_to_flash_runs_nothing_and_the_tab_says_why(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("escape")
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and tab.lines() == ["familiar: nothing was done"]
+        assert not (runs / "flashed.txt").exists()
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_board_comes_from_the_boards_panel(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "boards", "old")  # in the collection, not connected
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("d")
+        await until(pilot, lambda: not app.busy)
+        await pilot.pause()
+        assert shown_tab(app) is None and any("old" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_q_while_a_run_goes_on_asks_and_no_keeps_it(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "run long is running. Stop it and quit?"
+        await pilot.press("n")
+        await pilot.pause()
+        assert app.return_code is None and app.busy == "run long"
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_x_closes_a_tab_that_ended_but_not_one_that_runs(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("x")
+        await pilot.pause()
+        assert shown_tab(app) is not None and any("stop it first (s)" in m for m in app.notified)
+        await pilot.press("s")
+        await ended(pilot, app)
+        await pilot.press("x")
+        await pilot.pause()
+        assert shown_tab(app) is None and not app.query_one("#outputs").display
+
+    drive(open_ctx(), scenario)
+
+
+# --- the details of a board, its note -------------------------------------------------------------------------------
+
+async def open_board(app, pilot, key):
+    await highlight(app, pilot, "boards", key)
+    panel(app, "boards").query_one(DataTable).focus()
+    await pilot.press("enter")
+    await until(pilot, lambda: isinstance(app.screen, BoardScreen))
+    return app.screen
+
+
+def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "the USB socket is loose, hold the cable")})
+
+    async def scenario(app, pilot):
+        assert panel(app, "boards").rows()[0][5] == "the USB socket is l…"  # 19 characters and …
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        assert screen.title_text == "board desk" and screen.buttons == [
+            ("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
+        assert "role:        nexus: the hub (in profile default)" in screen.lines
+        assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
+        assert "id:          hidden: Show id (i) shows it here" in screen.lines
+        assert not any(ESP_ID in line for line in screen.lines)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_show_id_shows_it_in_this_window_only(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        await pilot.click("#show-id")
+        await pilot.pause()
+        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
+        await pilot.press("escape")
+        await pilot.pause()
+        screen = await open_board(app, pilot, "desk")  # opened again: hidden again
+        assert not any(ESP_ID in line for line in screen.lines)
+        await pilot.press("i")
+        await pilot.pause()
+        assert f"id:          {ESP_ID}" in screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+def test_with_debug_the_details_show_the_id_and_no_button(open_ctx, lab):
+    ctx = open_ctx()
+    ctx.debug = True
+
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
+
+    drive(ctx, scenario)
+
+
+def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "/dev/ttyUSB0")
+        assert screen.title_text == "board on /dev/ttyUSB0" and screen.buttons == []  # it does not present itself
+        assert not screen.query("#edit") and not screen.query("#show-id")  # no note, and no id to show
+        assert "id:          -" in screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+async def edit_note(app, pilot, text):
+    """Open desk, Edit note, put text in the field and press Enter; the details come back."""
+    await open_board(app, pilot, "desk")
+    await pilot.click("#edit")
+    await until(pilot, lambda: isinstance(app.screen, NoteScreen))
+    field = app.screen.query_one("Input")
+    field.value = ""
+    if text:
+        await pilot.press(*text)  # typed letter by letter: the keys of the app (s, r, q, ...) must not fire
+    await pilot.press("enter")
+    await until(pilot, lambda: isinstance(app.screen, BoardScreen) and not app.busy)
+
+
+def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab):
+    async def scenario(app, pilot):
+        await edit_note(app, pilot, "loose")
+        assert boards.load()["desk"].note == "loose"
+        assert "note:        loose" in app.screen.lines
+        assert panel(app, "boards").rows()[0][5] == "loose"
+        assert "board 'desk' has a new note" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "old note")})
+
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#edit")
+        await until(pilot, lambda: isinstance(app.screen, NoteScreen))
+        assert app.screen.query_one("Input").value == "old note"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert boards.load()["desk"].note == "old note" and len(app.screen_stack) == 1
+        await edit_note(app, pilot, "")
+        assert boards.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+# --- the monitor: m, M ------------------------------------------------------------------------------------------------
+
+class FakeSerial:
+    """A port in place of a real one: read gives the pieces, then nothing (or the board goes away: gone)."""
+
+    def __init__(self, pieces, gone=False):
+        self.pieces, self.gone, self.closed = list(pieces), gone, False
+
+    def read(self, size):
+        if self.pieces:
+            return self.pieces.pop(0)
+        if self.gone:
+            raise serial.SerialException("the device went away")
+        time.sleep(0.02)
+        return b""
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def board_writes(monkeypatch, lab):
+    """board_writes(*pieces, gone=False): what desk writes to the monitor; the fake port is returned."""
+    def make(*pieces, gone=False):
+        port = FakeSerial(pieces, gone)
+        monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: port)
+        return port
+    return make
+
+
+def test_m_shows_what_the_board_writes_in_whole_lines_and_the_board_is_busy(open_ctx, runs, board_writes):
+    z = "ż".encode()  # two bytes: the pieces cut it in two, and a line too
+    port = board_writes(b"Hello Wo", b"rld! za" + z[:1], z[1:] + "ółć\r\nse".encode(), b"cond\r\n")
+
+    async def scenario(app, pilot):
+        await pilot.press("m")  # desk is highlighted
+        await until(pilot, lambda: shown_tab(app) is not None and len(shown_tab(app).lines()) >= 3)
+        assert shown_tab(app).title_text == "monitor desk"
+        assert shown_tab(app).lines() == [
+            "familiar: monitor of desk (role nexus) on /dev/ttyACM0, 115200 baud; s ends it",
+            "Hello World! zażółć", "second"]
+        assert panel(app, "boards").rows()[0][3] == "busy (monitor here)"
+        await pilot.press("s")
+        tab = await ended(pilot, app)
+        assert tab.state == "interrupted" and tab.lines()[-1] == "familiar: monitor ended (s)"
+        assert port.closed and panel(app, "boards").rows()[0][3] == "connected"
+
+    drive(open_ctx(), scenario)
+
+
+def test_another_action_runs_while_the_monitor_does_but_not_the_same_one_twice(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: runs_now(app))
+        monitor = app.selected
+        await pilot.press("m")
+        assert "monitor desk is running: wait until it ends" in app.notified
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        await until(pilot, lambda: app.selected is not monitor and app.selected.state == "ok")
+        assert app.selected.lines() == ["one", "two", "familiar: talk: done"] and monitor.state == "running"
+        app.select_output(monitor)
+        await pilot.press("s")
+        await ended(pilot, app)
+        assert monitor.state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def test_flash_on_a_board_with_its_monitor_warns_no_keeps_it_yes_stops_it(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: panel(app, "boards").rows()[0][3] == "busy (monitor here)")
+        monitor = app.selected
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.source == "run flash small on desk"
+        assert ("familiar: desk (role nexus): The port is used here by monitor desk: it will be stopped "
+                "(its saved output stays).") in app.screen.details
+        await pilot.press("n")
+        await until(pilot, lambda: app.busy == "monitor desk")
+        assert app.selected.state == "error" and monitor.state == "running"
+        assert not (runs / "flashed.txt").exists()
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        flash = await ended(pilot, app)
+        assert flash.state == "ok" and (runs / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
+        assert monitor.state == "interrupted" and monitor.lines()[-1] == "familiar: monitor ended (s)"
+
+    drive(open_ctx(), scenario)
+
+
+def test_two_monitors_at_once_s_stops_the_chosen_one_and_q_asks_once(open_ctx, runs, lab, monkeypatch):
+    opened = {}
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: opened.setdefault(
+        device, FakeSerial([f"hi from {device}\n".encode()])))
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: runs_now(app))
+        lab.append(ESP2)
+        app.refresh_boards()
+        await highlight(app, pilot, "boards", "/dev/ttyACM1")
+        await pilot.press("m")
+        await until(pilot, lambda: len(app.outputs) == 2)
+        desk, other = app.outputs
+        await until(pilot, lambda: "hi from /dev/ttyACM0" in desk.lines() and "hi from /dev/ttyACM1" in other.lines())
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == ("2 actions are running (monitor desk, monitor /dev/ttyACM1). "
+                                       "Stop them and quit?")
+        await pilot.press("n")
+        app.select_output(desk)
+        await pilot.press("s")
+        await until(pilot, lambda: desk.state == "interrupted" and app.busy == "monitor /dev/ttyACM1")
+        assert other.state == "running" and opened["/dev/ttyACM0"].closed and not opened["/dev/ttyACM1"].closed
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "monitor /dev/ttyACM1 is running. Stop it and quit?"
+        await pilot.press("y")
+        await until(pilot, lambda: other.ui.stop.is_set())
+
+    drive(open_ctx(), scenario)
+
+
+def test_dialogs_of_two_actions_come_one_after_the_other_and_say_who_asks(open_ctx):
+    async def scenario(app, pilot):
+        first = ask_in_worker(app, lambda ui: ui.confirm("first?"), "action one")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        second = ask_in_worker(app, lambda ui: ui.confirm("second?"), "action two")
+        await pilot.pause(0.3)
+        assert app.screen.question == "first?" and app.screen.source == "action one"
+        await pilot.press("y")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen) and app.screen.question == "second?")
+        assert first == [True] and app.screen.source == "action two"
+        await pilot.press("n")
+        await until(pilot, lambda: second == [False])
+
+    drive(open_ctx(), scenario)
+
+
+def test_v_shows_the_outputs_as_tiles_and_back_and_a_click_chooses_a_tile(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        first = await ended(pilot, app)
+        await highlight(app, pilot, "commands", "bad")
+        await pilot.press("r")
+        second = await ended(pilot, app)
+        await pilot.press("v")
+        await pilot.pause()
+        tiles = list(app.query(Tile))
+        assert [str(t.border_title) for t in tiles] == ["✓ talk", "✗ bad"] and not app.query("#tabs")
+        assert tiles[1].has_class("chosen") and not tiles[0].has_class("chosen")
+        await pilot.click(f"#tile-{first.id}")
+        await pilot.pause()
+        assert app.selected is first and tiles[0].has_class("chosen") and not tiles[1].has_class("chosen")
+        await pilot.press("x")
+        await pilot.pause()
+        assert [t.output for t in app.query(Tile)] == [second] and app.selected is second
+        await pilot.press("v")
+        await pilot.pause()
+        tabs = app.query_one("#tabs", TabbedContent)
+        assert tabs.tab_count == 1 and tabs.active == second.id and app.selected is second
+        assert second.lines() == ["familiar: bad: failed with exit code 1"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_that_goes_away_ends_the_monitor_and_says_so(open_ctx, runs, board_writes):
+    board_writes(b"last words\n", gone=True)
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        tab = await ended(pilot, app)
+        assert tab.state == "disconnected"
+        assert tab.lines()[-2:] == ["last words", "familiar: monitor: desk (role nexus) went away (disconnected)"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_shift_m_without_a_reset_in_the_board_type_is_refused_and_opens_nothing(open_ctx, runs, board_writes):
+    port = board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("M")
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and "board type 'esp32c6-usb' has no reset" in tab.lines()[-1]
+        assert not port.closed  # never opened
+
+    drive(open_ctx(), scenario)
+
+
+# --- adding a board, its role -----------------------------------------------------------------------------------------
+
+ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
+
+
+async def add_dialog(app, pilot, lab):
+    """A new board plugged in (it presents itself), highlighted, and a: the dialog to add it."""
+    lab.append(ESP2)
+    app.refresh_boards()
+    await highlight(app, pilot, "boards", "/dev/ttyACM1")
+    await pilot.press("a")
+    await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+    return app.screen
+
+
+def test_a_adds_the_new_board_with_a_role_chosen_with_what_it_means(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await add_dialog(app, pilot, lab)
+        prompts = [str(o.prompt) for o in screen.query_one("OptionList").options]
+        assert prompts == ["(no role)", "nexus: the hub", "node"]
+        await pilot.press(*"bench")
+        await pilot.press("tab", "down", "down", "enter")  # to the roles: node
+        await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert boards.load()["bench"].id == "AA:BB:CC:00:00:02"
+        assert profiles.roles("default")["bench"] == "node"
+        assert "board 'bench' added (esp32c6-usb), role node" in app.notified
+        assert ["bench", "esp32c6-usb", "node", "connected", "/dev/ttyACM1", ""] in panel(app, "boards").rows()
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_in_the_name_adds_it_without_a_role(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"bench", "enter")
+        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        assert "bench" not in profiles.roles("default")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_wrong_name_adds_nothing_and_says_why_and_esc_adds_nothing(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"my board", "enter")
+        await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert any("invalid board name 'my board'" in m for m in app.notified)
+        await pilot.press("a")
+        await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+        await pilot.press(*"bench", "escape")
+        await pilot.pause()
+        assert set(boards.load()) == {"desk", "old"}
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_name_that_looks_like_a_mac_is_added_with_a_warning(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"aabbcc000002", "enter")
+        await until(pilot, lambda: not app.busy and "aabbcc000002" in boards.load())
+        assert any("looks like an identifier" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_on_a_known_board_or_one_that_does_not_present_itself_only_says_why(open_ctx, lab):
+    async def scenario(app, pilot):
+        await pilot.press("a")  # desk is highlighted
+        assert "board 'desk' is in your collection already" in app.notified
+        await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        await pilot.press("a")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert any("does not present itself: add it in the command line" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_add_board_in_the_details_of_an_unknown_board(open_ctx, lab):
+    async def scenario(app, pilot):
+        lab.append(ESP2)
+        app.refresh_boards()
+        screen = await open_board(app, pilot, "/dev/ttyACM1")
+        assert screen.buttons == [("add", "Add board")]
+        await pilot.click("#add")
+        await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+
+    drive(open_ctx(), scenario)
+
+
+def test_set_role_in_the_details_shows_the_roles_and_changes_it(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#role")
+        await until(pilot, lambda: isinstance(app.screen, RoleScreen))
+        options = app.screen.query_one("OptionList")
+        assert options.highlighted == 1  # nexus, the role it has now
+        await pilot.press("up", "enter")  # (no role)
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+        assert "desk" not in profiles.roles("default")
+        assert "board 'desk' has no role in profile default" in app.notified
+        assert "role:        - (in profile default)" in app.screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+# --- the sections of the Boards panel ---------------------------------------------------------------------------------
+
+def test_the_boards_are_in_sections_shown_only_with_boards_in_them(open_ctx, lab, monkeypatch):
+    lab.append(ESP2)
+    monkeypatch.setattr(ports, "holders",
+                        lambda device: [ports.Holder(1, "picocom", False)] if device == "/dev/ttyACM0" else [])
+
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        assert boards_panel.headings() == ["── busy (1) ──", "── unknown (2) ──", "── not connected (1) ──"]
+        assert [r[0] for r in boards_panel.rows()] == ["desk", "unknown", "unknown", "old"]
+        assert boards_panel.current() == "desk"  # the cursor is never on a heading
+        lab.remove(CH)
+        lab.remove(ESP2)
+        monkeypatch.setattr(ports, "holders", lambda device: [])
+        app.refresh_boards()
+        await pilot.pause()
+        assert boards_panel.headings() == ["── connected (1) ──", "── not connected (1) ──"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_up_and_down_go_over_the_headings(open_ctx, lab):
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        boards_panel.query_one(DataTable).focus()
+        seen = []
+        for _ in range(3):  # desk, the unknown one, old: two headings between them
+            seen.append(boards_panel.current())
+            await pilot.press("down")
+            await pilot.pause()
+        seen.append(boards_panel.current())
+        assert seen == ["desk", "/dev/ttyUSB0", "old", "old"]  # at the end it stays
+        await pilot.press("up")
+        await pilot.pause()
+        assert boards_panel.current() == "/dev/ttyUSB0"
+        await pilot.press("up")
+        await pilot.pause()
+        assert boards_panel.current() == "desk"
+        await pilot.press("up")  # the first heading is above: it stays on desk
+        await pilot.pause()
+        assert boards_panel.current() == "desk"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_that_becomes_busy_moves_to_its_section_and_the_cursor_follows(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        assert boards_panel.headings()[0] == "── connected (1) ──"
+        await pilot.press("m")
+        await until(pilot, lambda: boards_panel.headings()[0] == "── busy (1) ──")
+        assert boards_panel.current() == "desk"
+        await pilot.press("s")
+        await ended(pilot, app)
+        assert boards_panel.headings()[0] == "── connected (1) ──" and boards_panel.current() == "desk"
+
+    drive(open_ctx(), scenario)
+
+
+# --- removing a board ---------------------------------------------------------------------------------------------------
+
+def test_remove_in_the_details_asks_first_and_a_yes_removes_it_with_its_roles(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#remove")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Remove board 'desk' from the collection, with its roles in every profile?"
+        assert app.screen.focused.id == "no"
+        await pilot.press("y")
+        await until(pilot, lambda: not app.busy)
+        await pilot.pause()
+        assert "desk" not in boards.load() and "desk" not in profiles.roles("default")
+        assert "board 'desk' removed" in app.notified
+        assert "desk" not in [r[0] for r in panel(app, "boards").rows()]
+
+    drive(open_ctx(), scenario)
+
+
+def test_delete_asks_too_and_no_keeps_the_board(open_ctx, lab):
+    async def scenario(app, pilot):
+        panel(app, "boards").query_one(DataTable).focus()
+        await pilot.press("delete")  # desk is highlighted
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("enter")  # No has the focus
+        await until(pilot, lambda: not app.busy)
+        assert "desk" in boards.load() and "board 'desk' was not removed" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_delete_on_an_unknown_board_removes_nothing(open_ctx, lab):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        await pilot.press("delete")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1 and "no board of your collection is highlighted" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+# --- switching the profile ------------------------------------------------------------------------------------------
+
+def test_p_switches_the_profile_of_this_tui_with_its_roles_and_its_log(open_ctx, lab):
+    profiles.create("other")
+    profiles.set_role("other", "desk", "node")
+
+    async def scenario(app, pilot):
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == ["default  (in use)", "other"]
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: app.ctx.profile == "other")
+        assert app.query_one("#where").content == "profile other"
+        assert app.ctx.chosen_by == "switched in the TUI"
+        desk = [row for row in panel(app, "boards").rows() if row[0] == "desk"][0]
+        assert desk[2] == "node"
+        assert "tui: profile switched to other" in log.path_of("default").read_text()
+        assert "tui: profile switched from default" in log.path_of("other").read_text()
+
+    drive(open_ctx(), scenario)
+
+
+def test_esc_or_the_same_profile_switches_nothing(open_ctx, lab):
+    profiles.create("other")
+
+    async def scenario(app, pilot):
+        ctx = app.ctx
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("escape")
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("enter")  # default, the one in use
+        await pilot.pause()
+        assert app.ctx is ctx and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_no_switch_while_an_action_runs(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("p")
+        assert "run long is running: switch the profile when it ends" in app.notified
+        assert not isinstance(app.screen, ChooseScreen)
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the groups of the commands, their details ---------------------------------------------------------------------
+
+GROUPED = """\
+[familiar]
+format = "v1"
+
+[paths]
+scripts = "tools"
+
+[[commands]]
+name = "talk"
+group = "try"
+run = ["echo", "hi"]
+
+[[commands]]
+name = "check"
+help = "the checks"
+run = ["{scripts}/check.sh"]
+
+[[commands]]
+name = "long"
+group = "try"
+run = ["sleep", "1"]
+"""
+
+
+def test_the_commands_are_in_their_groups_and_enter_shows_where_their_scripts_are(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(GROUPED)
+
+    async def scenario(app, pilot):
+        commands = panel(app, "commands")
+        assert commands.headings() == ["── try (2) ──", "── other (1) ──"]
+        assert [r[0] for r in commands.rows()] == ["talk", "long", "check"]
+        assert commands.current() == "talk"
+        await highlight(app, pilot, "commands", "check")
+        commands.query_one(DataTable).focus()
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "command check"
+        assert "  '{scripts}/check.sh'" in app.screen.lines
+        assert (f"  scripts  {home / 'work' / 'tools'}  (from [paths] of the project; no such folder yet)"
+                in app.screen.lines)
+
+    drive(open_ctx(), scenario)
+
+
+
+def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(GROUPED)
+    mine = (home / "mine").resolve()
+    mine.mkdir()
+
+    async def scenario(app, pilot):
+        await pilot.click("#menu-profile")
+        await pilot.pause()
+        await pilot.press("down", "down", "down", "enter")  # Set a folder (paths)
+        await until(pilot, lambda: isinstance(app.screen, PathScreen))
+        await pilot.press("enter")  # the name: scripts
+        app.screen.query_one("#folder").value = str(mine)
+        await pilot.press("enter")
+        await until(pilot, lambda: not app.busy and app.ctx.project.paths["scripts"] == mine)
+        assert profiles.load("default")["paths"] == {"scripts": str(mine)}
+        assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
+        assert any(f"scripts = {mine}" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)

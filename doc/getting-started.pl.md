@@ -2,8 +2,9 @@
 
 *[English version](getting-started.md)*
 
-Ten przewodnik opisuje ImpFamiliar 0.0.1 w obecnym stanie: profile, pliki konfiguracji, polecenia i skrypty
-projektu, płytki i log każdego profilu. Rośnie z każdym nowym poleceniem.
+Ten przewodnik opisuje ImpFamiliar w obecnym stanie: wiersz poleceń (CLI) i TUI, okno nad tymi samymi
+funkcjami; profile, pliki konfiguracji, polecenia i skrypty projektu, płytki i log każdego profilu. Rośnie z
+każdym nowym poleceniem.
 
 ## Spis treści
 
@@ -16,10 +17,11 @@ projektu, płytki i log każdego profilu. Rośnie z każdym nowym poleceniem.
 7. [Pliki konfiguracji](#7-pliki-konfiguracji)
 8. [Uruchamianie poleceń](#8-uruchamianie-poleceń)
 9. [Płytki](#9-płytki)
-10. [Log profilu](#10-log-profilu)
-11. [Kody wyjścia i wynik w JSON](#11-kody-wyjścia-i-wynik-w-json)
-12. [Typowe problemy](#12-typowe-problemy)
-13. [Testy](#13-testy)
+10. [TUI](#10-tui)
+10. [Log profilu](#11-log-profilu)
+11. [Kody wyjścia i wynik w JSON](#12-kody-wyjścia-i-wynik-w-json)
+12. [Typowe problemy](#13-typowe-problemy)
+13. [Testy](#14-testy)
 
 ## 1. Szybki start
 
@@ -67,16 +69,27 @@ familiar run test --dry-run  # co zostałoby uruchomione
 familiar run test            # za pierwszym razem: pokazuje polecenia i pyta, czy ufasz plikowi
 ```
 
+To samo w oknie, myszą albo klawiaturą ([TUI](#10-tui)):
+
+```sh
+pip install -e "ImpFamiliar[dev,tui]"
+familiar tui
+```
+
 ## 2. Instalacja
 
 - **Python 3.12 lub nowszy** (konfigurację czyta `tomllib`, część Pythona od 3.11).
 - **Jeden pakiet:** `pyserial` (porty szeregowe; instaluje się razem z familiar).
+- **Tylko dla TUI:** dodatek `[tui]`, który instaluje [Textual](https://textual.textualize.io/) (MIT) i to, czego
+  potrzebuje: `rich`, `Pygments`, `markdown-it-py`, `mdit-py-plugins`, `linkify-it-py`, `mdurl`, `platformdirs`,
+  `typing_extensions`. Wiersz poleceń działa bez niego.
 - **Środowisko wirtualne.** Na Ubuntu 24.04 system odrzuca `pip` poza środowiskiem wirtualnym. W workspace'ie Zephyra
   użyj jego środowiska (np. `~/src/.venv`), w którym jest też `west`.
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
-pip install -e "ImpFamiliar[dev]"    # [dev]: także pytest i pytest-cov do testów
+pip install -e "ImpFamiliar[dev]"        # [dev]: także pytest i pytest-cov do testów
+pip install -e "ImpFamiliar[dev,tui]"    # [tui]: także TUI
 ```
 
 `-e` (tryb edycji): zmiany w kodzie działają od razu, bez ponownej instalacji. Polecenie `familiar` jest dostępne,
@@ -84,7 +97,7 @@ gdy środowisko jest aktywne (`source ~/src/.venv/bin/activate`), albo jako `~/s
 `python -m familiar`.
 
 Tylko do używania familiar, bez pracy nad jego kodem: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.1`
-(pipx tworzy własne środowisko).
+(pipx tworzy własne środowisko); dla TUI potem `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. Jak działa jedno uruchomienie
 
@@ -94,10 +107,13 @@ Każde uruchomienie `familiar`:
 2. tworzy profil `default`, jeśli go jeszcze nie ma;
 3. wybiera profil ([profile](#6-profile));
 4. znajduje i sprawdza konfigurację projektu ([pliki konfiguracji](#7-pliki-konfiguracji));
-5. otwiera log profilu ([log](#10-log-profilu)) i wykonuje polecenie.
+5. otwiera log profilu ([log](#11-log-profilu)) i wykonuje polecenie.
+
+Samo `familiar`, bez polecenia, pokazuje pomoc albo otwiera TUI, gdy konfiguracja użytkownika mówi
+`[familiar] mode = "tui"` ([pliki konfiguracji](#7-pliki-konfiguracji)).
 
 Każdy plik konfiguracji, którego używa uruchomienie, jest sprawdzany przed wykonaniem polecenia. Błąd w którymkolwiek
-zatrzymuje uruchomienie z kodem 3 ([kody wyjścia](#11-kody-wyjścia-i-wynik-w-json)).
+zatrzymuje uruchomienie z kodem 3 ([kody wyjścia](#12-kody-wyjścia-i-wynik-w-json)).
 
 ## 4. Opcje globalne
 
@@ -111,10 +127,16 @@ Podaje się je **przed** poleceniem: `familiar --profile lab config check`, a ni
 | `--profile NAZWA` | Używa tego profilu tylko w tym uruchomieniu. Profil musi istnieć. |
 | `--config PLIK` | Plik konfiguracji projektu w tym uruchomieniu, o dowolnej nazwie. Musi istnieć i być poprawną konfiguracją. |
 | `--path NAZWA=KATALOG` | Ścieżka tylko w tym uruchomieniu, ważniejsza od projektu i profilu, np. `--path logs=/media/card` ([ścieżki](#ścieżki)). `KATALOG` względem bieżącego katalogu. Można podać kilka razy. |
-| `--json` | Wypisuje wynik jako JSON zamiast tekstu ([JSON](#11-kody-wyjścia-i-wynik-w-json)). |
+| `--json` | Wypisuje wynik jako JSON zamiast tekstu ([JSON](#12-kody-wyjścia-i-wynik-w-json)). |
 | `--debug` | Zapisuje do logu także identyfikatory: ścieżki, a później numery seryjne, adresy MAC i nazwy hostów. Wypisuje ostrzeżenie. Takiego logu nie udostępniaj publicznie bez przejrzenia. |
 
 ## 5. Polecenia
+
+### `familiar tui`, `familiar cli`
+
+`familiar tui` otwiera TUI ([TUI](#10-tui)); wymaga dodatku `[tui]`. Z `[familiar] mode = "tui"` otwiera je też
+samo `familiar`, a `familiar cli` pokazuje pomoc wiersza poleceń. Podane polecenie, np. `familiar board list`,
+zawsze działa w wierszu poleceń.
 
 ### `familiar profile list`
 
@@ -133,13 +155,29 @@ Tworzy profil.
 |---|---|
 | `NAZWA` | Nazwa: tylko litery, cyfry, `-` i `_`. Nie może już istnieć. |
 | `--project KATALOG` | Katalog projektu. W nim i w każdym katalogu poniżej ten profil wybiera się sam. Katalog musi istnieć. |
-| `--project-config PLIK` | Plik konfiguracji projektu, gdy nie jest to `familiar.toml` w projekcie, np. plik o innej nazwie albo poza projektem. Jest sprawdzany przy tworzeniu profilu. |
+| `--project-config PLIK` | Plik konfiguracji projektu, używany w każdym uruchomieniu z tym profilem, niezależnie od bieżącego katalogu. Bez tej opcji familiar szuka `familiar.toml` w bieżącym katalogu i w katalogach wyżej ([który plik](#konfiguracja-projektu)). Jest sprawdzany przy tworzeniu profilu. |
 
 Ścieżki są zapisywane jako bezwzględne. Plik profilu może czytać tylko jego właściciel.
 
 ### `familiar profile show [NAZWA]`
 
-Pokazuje jeden profil: jego plik, katalog projektu i plik konfiguracji. Bez `NAZWA`: profil tego uruchomienia.
+Pokazuje jeden profil: jego plik, katalog projektu i plik konfiguracji oraz katalogi z jego `[paths]`. Bez
+`NAZWA`: profil tego uruchomienia.
+
+### `familiar profile path NAZWA [KATALOG] [--clear]`
+
+Wpisuje katalog do `[paths]` profilu tego uruchomienia, ważniejszy od katalogu z projektu ([ścieżki](#ścieżki)),
+np. twoje własne skrypty:
+
+```sh
+familiar profile path scripts ~/dev/skrypty
+#  profile default: scripts = /home/ty/dev/skrypty
+familiar profile path scripts --clear
+#  profile default has no path scripts
+```
+
+Katalog musi istnieć; jest zapisywany jako ścieżka bezwzględna. Nazwa podlega zasadom [ścieżek](#ścieżki). Log
+dostaje nazwę (`profile path set: scripts`), katalog tylko z `--debug`. W TUI: Profile → Set a folder.
 
 ### `familiar config check`
 
@@ -194,7 +232,7 @@ ok       serial ports: 1 accessible
 ### `familiar run [POLECENIE] [WARIANT] [opcje]`
 
 Uruchamia polecenie z konfiguracji projektu ([uruchamianie poleceń](#8-uruchamianie-poleceń)). Bez `POLECENIE`:
-lista poleceń.
+lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 
 | Parametr | Znaczenie |
 |---|---|
@@ -243,12 +281,13 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 
 | Polecenie | Co robi |
 |---|---|
-| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną. `--all`: także płytki z kolekcji, które nie są podłączone. |
+| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), i twoja notatka. `--all`: także płytki z kolekcji, które nie są podłączone. |
 | `board types` | Typy płytek, skąd pochodzi każdy (`user` albo `project`) i jak odczytać identyfikator. |
 | `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
 | `board remove NAZWA [--yes]` | Usuwa płytkę z kolekcji razem z jej rolami we wszystkich profilach. Najpierw pyta. |
 | `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. |
+| `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
 | `board monitor [--board NAZWA \| --role ROLA \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
 
@@ -273,8 +312,8 @@ logs = "/home/ty/kopie-karty"
 nexus-desk = "nexus"
 ```
 
-familiar sam zapisuje ten plik (`profile create`, `board role`, `board rename`, `board remove`): zmiany wprowadzone
-ręcznie zostają, komentarze nie.
+familiar sam zapisuje ten plik (`profile create`, `profile path`, `board role`, `board rename`, `board remove`
+i TUI): zmiany wprowadzone ręcznie zostają, komentarze nie.
 
 **Którego profilu używa uruchomienie**, w tej kolejności:
 
@@ -285,7 +324,8 @@ ręcznie zostają, komentarze nie.
 5. `default`.
 
 Profil jest wybierany przy każdym uruchomieniu, nigdy przełączany dla całego systemu, więc kilka profili może
-działać naraz, np. po jednym w każdym terminalu.
+działać naraz, np. po jednym w każdym terminalu. Switch profile w TUI zmienia profil tylko tego okna
+([TUI](#10-tui)).
 
 **Nazwy:** tylko litery, cyfry, `-` i `_`. Nazwa jest częścią nazw plików (profilu, jego logu), więc inne znaki są
 odrzucane.
@@ -314,9 +354,11 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | Klucz | Domyślnie | Znaczenie |
 |---|---|---|
 | `[familiar] default_profile` | — | Profil używany, gdy nic innego go nie wybiera ([profile](#6-profile)). |
+| `[familiar] mode` | `"cli"` | Co otwiera samo `familiar`: `"cli"` (pomoc wiersza poleceń) albo `"tui"` ([TUI](#10-tui)). |
 | `[log] max_kib` | `1024` | Rozmiar logu profilu w KiB, po którym następuje rotacja. Co najmniej 1. |
 | `[log] backups` | `3` | Ile logów po rotacji jest przechowywanych (`.1`, `.2`, …). |
 | `[save] warn_after` | `"24h"` | Zapis (`--save`), który może trwać dłużej, dostaje ostrzeżenie ([zapisywanie](#zapisywanie-wyjścia)). Czas, np. `12h` albo `2d`, albo `"off"`. |
+| `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
 
 ### Konfiguracja projektu
 
@@ -397,6 +439,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 |---|---|
 | `name` | Nazwa dla `familiar run`: litery, cyfry, `-` i `_`. Wymagana. |
 | `help` | Jedna linia do listy poleceń. |
+| `group` | Grupa, w której polecenie jest na liście, np. `"build"`, `"board"`, `"checks"`: litery, cyfry, `-` i `_` ([grupy](#grupy)). |
 | `run` | Jeden krok: lista argumentów, najpierw program. |
 | `steps` | Kilka kroków, uruchamianych po kolei; pierwszy nieudany kończy polecenie. Podaj `run` albo `steps`. |
 | `variant` | Zestaw wariantów, którego wymaga polecenie; `familiar run POLECENIE WARIANT`. |
@@ -429,6 +472,32 @@ potrzebne, i sam ujmuj tam wartości w cudzysłowy.
 Każda wartość jest sprawdzana przy czytaniu pliku: nieznana wartość albo klucz, którego brakuje w którymś
 wariancie, to błąd od razu (kod 3), a nie w połowie długiego uruchomienia.
 
+### Grupy
+
+Przy wielu poleceniach `group` dzieli je na grupy, np. według tego, co robią:
+
+```toml
+[[commands]]
+name = "flash"
+group = "board"
+```
+
+```sh
+familiar run
+#  build:
+#    build        build a sample into build/<sample>
+#  board:
+#    flash        flash a built sample to a board
+#    flash-erase  erase the whole flash of a board, then flash a built sample
+#  other:
+#    analyze      run the static analysis
+```
+
+Grupy są w kolejności, w jakiej pierwszy raz pojawiają się w pliku; polecenia bez grupy są na końcu, w `other`.
+Bez żadnej grupy lista jest jedną listą, jak dotąd. TUI pokazuje te same grupy jako sekcje panelu Commands.
+Polecenie, którego kroki uruchamiają skrypty z innego miejsca (np. `{scripts}/analyze.sh`), grupuje się według
+tego, co robi; gdzie są jego skrypty, pokazuje `familiar config check`, a w TUI szczegóły polecenia.
+
 ### Ścieżki
 
 Ścieżka to katalog, którego używają polecenia, pod swoją nazwą: `{builds}` na buildy, `{scripts}` na skrypty,
@@ -446,8 +515,9 @@ Każda ścieżka pochodzi z ostatniego miejsca, które ją podaje:
 
 1. domyślnie: `builds` to `build` w `workdir` (jedyna ścieżka z wartością domyślną);
 2. `[paths]` konfiguracji projektu, względem `workdir`;
-3. `[paths]` profilu: twoje własne miejsca, np. buildy na innym dysku albo logi skopiowane z karty na komputer
-   (bezwzględnie albo względem `workdir`);
+3. `[paths]` profilu: twoje własne miejsca, np. buildy na innym dysku, twoje własne skrypty albo logi
+   skopiowane z karty na komputer (bezwzględnie albo względem `workdir`); zapisuje je `familiar profile path` albo
+   Set a folder w TUI;
 4. `--path NAZWA=KATALOG` dla jednego uruchomienia, względem bieżącego katalogu, np. `familiar --path
    logs=/media/card run check-card`.
 
@@ -568,7 +638,7 @@ tracą kolory.
 
 `--duration CZAS` zatrzymuje polecenie po tym czasie, np. żeby zapisać 15 minut monitora bez zapełnienia dysku.
 Program dostaje prośbę o zakończenie (SIGTERM), a po 5 sekundach jest zatrzymywany na dobre (SIGKILL). Ctrl+C
-zatrzymuje go tak samo.
+zatrzymuje go tak samo, a w TUI `s`.
 
 Nie ma górnego limitu: test 2-dniowy to `--duration 2d`. Zapis, który może urosnąć duży, dostaje jedną linię
 ostrzeżenia z wolnym miejscem na dysku i rusza dalej (bez pytania, nic nie jest zatrzymywane):
@@ -653,11 +723,28 @@ familiar board add th1-balcony --port /dev/ttyUSB0 --id 58:e6:c5:00:00:00
 Gdy taka płytka jest podłączona, `board list` pokazuje, którymi płytkami z kolekcji może być. familiar nigdy sam nie
 odczytuje identyfikatora: odczyt resetuje wiele płytek. Płytki nigdy nie są rozpoznawane po gnieździe USB.
 
-**Nazwy.** Nazwa płytki trafia do logów, jej identyfikator nie ([log](#10-log-profilu)). Nie wpisuj więc do nazwy
+**Nazwy.** Nazwa płytki trafia do logów, jej identyfikator nie ([log](#11-log-profilu)). Nie wpisuj więc do nazwy
 adresu MAC ani numeru seryjnego: nazwa typu `nexus-desk` czy `th1-balcony` jest bezpieczniejsza. familiar ostrzega,
 gdy nazwa wygląda na identyfikator.
 
-**Role.** `familiar board role NAZWA ROLA` nadaje płytce rolę w profilu tego uruchomienia. Gdy projekt wymienia
+### Notatki
+
+Twoja własna krótka notatka o płytce z kolekcji, np. co jest w niej szczególnego:
+
+```sh
+familiar board note xiao-2 "luźne gniazdo USB"
+familiar board list
+#  /dev/ttyACM1: xiao-2 (xiao-esp32c6, role sample); note: luźne gniazdo USB
+familiar board note xiao-2 --clear
+```
+
+Jedna linia, najwyżej 200 znaków, bez znaków sterujących. Jest zapisana w `boards.toml` razem z płytką, więc jest
+taka sama w każdym projekcie. **Notatka nigdy nie trafia do logu**, tylko to, że się zmieniła
+(`board note changed: xiao-2`): wpisz w niej, co chcesz. W TUI: Edit note w szczegółach płytki.
+
+### Role
+
+`familiar board role NAZWA ROLA` nadaje płytce rolę w profilu tego uruchomienia. Gdy projekt wymienia
 swoje role, przyjmowane są tylko one, więc literówka wychodzi od razu:
 
 ```toml
@@ -709,8 +796,9 @@ podaje poleceniu `{port}`.
 - **Inna rola.** Gdy wariant ma `role`, a płytka inną, familiar to mówi („The build node is for il-th1, this board
   is nexus.”) i pyta. Nie odmawia: decydujesz ty.
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
-  familiar sprawdza, kto ma port otwarty. Inny program: familiar mówi który i nic nie robi („close it first”).
-  `familiar board monitor`: familiar proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje.
+  familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
+  familiar mówi który i nic nie robi („close it first”). `familiar board monitor` albo monitor w TUI: familiar
+  proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje.
 
 ### Akcje przerywające pracę płytki
 
@@ -775,7 +863,95 @@ shell = true
 run = 'cd "{builds}/{app.name}" && west espressif monitor -p "{port}" --enable-address-decoding -e "{builds}/{app.name}/zephyr/zephyr.elf"'
 ```
 
-## 10. Log profilu
+## 10. TUI
+
+TUI to drugi widok tego samego familiar: te same profile, pliki konfiguracji, płytki, zaufanie, ostrzeżenia i log
+co w wierszu poleceń. Wymaga Textual ([instalacja](#2-instalacja)).
+
+```sh
+familiar tui     # albo samo familiar, z [familiar] mode = "tui" w konfiguracji użytkownika
+familiar cli     # pomoc wiersza poleceń, także z mode = "tui"
+```
+
+Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
+
+### Okno
+
+- **Pasek menu:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
+  Set a folder), View (Refresh, Tabs or tiles), Help (Keys). Po prawej: profil tego okna.
+- **Boards:** nazwa, typ, rola, stan, port i początek notatki, w sekcjach: connected, busy, unknown, not connected
+  (sekcja jest widoczna tylko wtedy, gdy ma płytki). Płytki są czytane od nowa same co `[tui] boards_refresh`
+  (domyślnie `2s`) i po F5. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` dla innego programu,
+  `busy (monitor here)` albo `busy (flash here)` dla akcji tego TUI.
+- **Commands:** w swoich grupach ([grupy](#grupy)), tak jak wypisuje je `familiar run`.
+- **Variants** podświetlonego polecenia, z tym, co jest zbudowane (czas, rozmiar) albo gotowe do użycia.
+- **Wyjście:** zakładka dla każdego uruchomienia, próby (dry run) i monitora, ze znakiem: `…` działa, `✓` zrobione,
+  `✗` nieudane (albo płytka zniknęła), `■` zatrzymane. Zakładka trzyma ostatnie 10 000 linii; całe wyjście tylko
+  z `--save`, w wierszu poleceń.
+
+### Klawisze
+
+| Klawisz | Co robi |
+|---|---|
+| `r` | Uruchamia podświetlone polecenie: jego podświetlony wariant, na podświetlonej płytce (polecenie z `board = true`). |
+| `d` | Próba (dry run): co zostałoby uruchomione, w nowej zakładce; nic nie rusza. |
+| `m`, `M` | Monitor podświetlonej płytki, w nowej zakładce; nigdy nie restartuje płytki. `M` (Shift+m): najpierw restart, po twoim „tak”, jak `--reset`. |
+| `s` | Zatrzymuje akcję wybranej zakładki albo kafla, tak jak Ctrl+C w terminalu. |
+| `x` | Zamyka wybraną zakładkę albo kafel (nie w trakcie działania). |
+| `v` | Wyjście jako zakładki albo jako kafle w dwóch kolumnach; kliknięcie wybiera kafel. |
+| `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji, z rolą. |
+| `Delete` | Usuwa podświetloną płytkę z twojej kolekcji (najpierw pyta). |
+| `p` | Przełącza profil tego okna. |
+| `Enter`, podwójne kliknięcie | Na płytce: jej szczegóły i notatka; na poleceniu: co uruchamia, gdzie są jego skrypty i buildy. |
+| `F5`, `F1`, `q` | Odświeżenie; klawisze; wyjście. |
+| `Tab`, `Esc` | Następny element; zamyka menu albo okno dialogowe. |
+
+### Uruchomienia i monitory
+
+- **Te same pytania co w terminalu**, jako okna dialogowe: zaufanie, co stanie się z płytką, która płytka albo
+  który wariant. Fokus ma `No`, a `Esc` to „nie”, jak `[y/N]` w terminalu.
+- **Kilka akcji naraz**, np. monitor na każdej płytce i build, ale nie ta sama dwa razy
+  (`monitor xiao-1 is running: wait until it ends`). Ich pytania przychodzą po kolei, każde z akcją, która pyta:
+  `asked by: run flash hello_world on xiao-1`.
+- **Z portu korzysta naraz jedna akcja tego TUI.** Akcja na płytce, której monitor działa w tym TUI, mówi o tym
+  i pyta: `The port is used here by monitor xiao-1: it will be stopped (its saved output stays).` „Tak”
+  zatrzymuje monitor i akcja rusza; „nie” niczego nie zmienia. Każda inna akcja na tym porcie jest odrzucana:
+  `port ... is in use here by ...: wait until it ends`.
+- **`q`**, gdy działają akcje, pyta raz, czy zatrzymać je wszystkie i wyjść.
+
+### Płytki
+
+- **Szczegóły** (Enter, podwójne kliknięcie): nazwa, typ i rola z tym, co znaczą, stan, port, producent,
+  identyfikatory USB, sposób rozpoznawania płytki i twoja notatka. **Identyfikator jest ukryty:** Show id (`i`)
+  pokazuje go tylko w tym oknie, a log dostaje `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug`
+  jest widoczny od razu.
+- **Set role**, **Edit note**, **Remove** w szczegółach; Remove najpierw pyta, z fokusem na No.
+- **Add board** (`a` albo w szczegółach): nowa płytka, która się przedstawia, z nazwą i rolą z listy projektu,
+  każdą z tym, co znaczy. Płytkę, która się nie przedstawia, dodaje się w wierszu poleceń, z `--id`
+  ([dodawanie płytek](#dodawanie-płytek)).
+
+### Polecenia
+
+Enter na poleceniu pokazuje jego opis, grupę, wariant i płytkę, kroki tak, jak są zapisane w pliku (bez
+wstawionych wartości), i każdą ścieżkę, której używa: gdzie jest katalog, które miejsce go podaje (domyślnie,
+projekt, profil, `--path`) i `no such folder yet`, gdy go nie ma.
+
+### Profile
+
+- **Switch profile** (`p`): inny profil tylko dla tego okna; inne okna i terminale zostają przy swoich (profil
+  nigdy nie jest przełączany dla całego systemu). Nie w trakcie działania akcji. `--config` i `--path` z
+  uruchomienia nie przechodzą dalej: decyduje nowy profil. Log każdego z profili dostaje wpis o przełączeniu.
+- **Set a folder** wpisuje katalog do `[paths]` profilu, jak `familiar profile path`; polecenia używają go od razu.
+  Pusty katalog usuwa ścieżkę.
+- **Show the profile**: dlaczego został wybrany, jego pliki, log i ścieżki.
+
+### Czego TUI jeszcze nie robi
+
+W wierszu poleceń: `board rename`, `board identify`, dodanie płytki, która się nie przedstawia, `output list` i
+`output remove`, `script list` i `script run`, `config check`, `doctor` oraz opcje uruchomienia: `--save`,
+`--duration`, `--yes` i argumenty po `--` (polecenie z `args = true` dostaje swoje `default_args`).
+
+## 11. Log profilu
 
 `~/.local/state/familiar/familiar-<profil>.log`: zawsze z nazwą profilu, więc praca nad jednym projektem nigdy nie
 pojawia się w logu innego.
@@ -797,9 +973,13 @@ pojawia się w logu innego.
 - **Identyfikatory** (ścieżki z nazwą użytkownika, numery seryjne, adresy MAC, a później nazwy hostów): tylko z
   `--debug`, jako linie `DEBUG`, łatwe do znalezienia i usunięcia przed udostępnieniem logu. Bez `--debug`
   nieudane polecenie jest zapisywane tylko z rodzajem błędu (np. `UsageError`), bo komunikat może zawierać ścieżkę.
+- **TUI** zapisuje to, co uruchamia (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), przełączenie
+  profilu (`tui: profile switched to lab`, w logu obu profili) i `board id shown on screen: NAZWA` bez
+  identyfikatora.
+- **Notatki** płytek nigdy: tylko `board note changed: NAZWA`.
 - Rotacja według rozmiaru: `[log] max_kib` i `backups` w konfiguracji użytkownika.
 
-## 11. Kody wyjścia i wynik w JSON
+## 12. Kody wyjścia i wynik w JSON
 
 | Kod | Znaczenie |
 |---|---|
@@ -830,7 +1010,7 @@ jako jedna linia zaczynająca się od `familiar:`.
 }
 ```
 
-## 12. Typowe problemy
+## 13. Typowe problemy
 
 | Komunikat | Co zrobić |
 |---|---|
@@ -864,14 +1044,23 @@ jako jedna linia zaczynająca się od `familiar:`.
 | `... is not executable: chmod +x it, or name it .py or .sh` | Nadaj skryptowi prawo wykonania albo rozszerzenie jego języka. |
 | `--reset: board type 'x' has no reset` | Dodaj `reset` do typu płytki ([typy płytek](#typy-płytek)) albo uruchom monitor bez `--reset`. |
 | `the reset of ... failed: the monitor was not started` | Polecenie `reset` typu płytki się nie udało: uruchom je ręcznie, żeby zobaczyć dlaczego. |
+| `the TUI needs Textual, which is not installed` | `pip install -e "ImpFamiliar[tui]"` ([instalacja](#2-instalacja)) albo `mode = "cli"` w konfiguracji użytkownika. |
+| `[familiar] mode must be "cli" or "tui"` | Popraw `mode` w `~/.config/familiar/config.toml`. |
+| `[tui] boards_refresh must be a time of at least 1s` | Podaj czas, np. `2s` albo `1m`. |
+| `port ... is in use here by ...: wait until it ends` | Inna akcja tego TUI używa portu (np. wgrywanie): poczekaj, aż się skończy, albo ją zatrzymaj (`s`). |
+| `... is running: wait until it ends` | Ta sama akcja już działa w tym TUI: jedna naraz. |
+| `group must be a name` | Litery, cyfry, `-` i `_`, np. `group = "checks"` ([grupy](#grupy)). |
+| `a note is one line of text` / `a note has at most 200 characters` | Jedna linia, bez tabulatorów i nowych linii, najwyżej 200 znaków ([notatki](#notatki)). |
+| `... no such folder` (`profile path`) | Najpierw utwórz katalog albo podaj właściwy. |
 
-## 13. Testy
+## 14. Testy
 
 ```sh
 cd ImpFamiliar
 python -m pytest
 ```
 
+Testy TUI wymagają dodatku `[tui]` (`pip install -e "ImpFamiliar[dev,tui]"`); bez Textual są pomijane.
 Każde uruchomienie mierzy też pokrycie (`pytest-cov`, z `[dev]`) i wypisuje linie bez testu. Nie ma progu
 procentowego: pokryta linia to jeszcze nie sprawdzony wynik. Raport HTML: `python -m pytest --cov-report=html`
 (katalog `htmlcov/`). Każdy test działa we własnym tymczasowym katalogu domowym, więc nie dotyka twojej konfiguracji

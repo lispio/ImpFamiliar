@@ -4,11 +4,13 @@ flashing and resetting real boards is a manual test."""
 
 import io
 import re
+import threading
+import time
 
 import pytest
 import serial
 
-from familiar import boards, log, monitor, paths, pick, ports, profiles
+from familiar import ask, boards, log, monitor, paths, pick, ports, profiles
 from familiar.cli import main
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError
 
@@ -141,7 +143,7 @@ def test_the_question_lists_the_boards_and_the_answer_counts(lab, home, monkeypa
     def choose(question, options, hint):
         asked["options"] = options
         return 0
-    monkeypatch.setattr(pick.ask, "choose", choose)
+    monkeypatch.setattr(ask, "choose", choose)
     assert pick.pick("default", project_of(home)).board.name == "old"
     assert asked["options"] == ["old on /dev/ttyUSB0, role nexus (it does not present itself)",
                                 "a board not in the collection on /dev/ttyUSB0 (it does not present itself)"]
@@ -250,6 +252,14 @@ def test_monitor_shows_what_comes_and_saves_lines_with_the_time():
     assert [stamped.fullmatch(line)[1] for line in save.getvalue().decode().splitlines()] == ["hello", "wor"]
 
 
+def test_a_stop_from_the_view_ends_the_monitor():
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+    started = time.monotonic()
+    assert monitor.run(loop_port(b"hello\n"), io.BytesIO(), stop=stop) == "interrupted"
+    assert time.monotonic() - started < 5
+
+
 def test_monitor_ends_when_the_board_goes_away():
     class Gone:
         def read(self, size):
@@ -287,7 +297,7 @@ def test_board_monitor_without_a_board(capfd, lab):
 def test_board_monitor_warns_about_a_save_without_an_end(capfd, lab, monkeypatch):
     lab.append(ESP)
     monkeypatch.setattr(monitor, "open_port", lambda device, baud: loop_port(b""))
-    monkeypatch.setattr(monitor, "run", lambda port, out, save, duration: "interrupted")
+    monkeypatch.setattr(monitor, "run", lambda port, out, save, duration, stop=None: "interrupted")
     code, out, err = cli(capfd, "board", "monitor", "--save")
     assert code == 130 and "the file grows until you stop it (Ctrl+C)" in err
 

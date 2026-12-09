@@ -2,8 +2,9 @@
 
 *[Wersja polska](getting-started.pl.md)*
 
-This guide describes ImpFamiliar 0.0.1 as it is now: profiles, configuration files, the commands and scripts of a
-project, boards and the log of each profile. It grows with every new command.
+This guide describes ImpFamiliar as it is now: the command line (CLI) and the TUI, a window over the same
+functions; profiles, configuration files, the commands and scripts of a project, boards and the log of each
+profile. It grows with every new command.
 
 ## Contents
 
@@ -16,10 +17,11 @@ project, boards and the log of each profile. It grows with every new command.
 7. [Configuration files](#7-configuration-files)
 8. [Running commands](#8-running-commands)
 9. [Boards](#9-boards)
-10. [The log of a profile](#10-the-log-of-a-profile)
-11. [Exit codes and JSON output](#11-exit-codes-and-json-output)
-12. [Common problems](#12-common-problems)
-13. [Tests](#13-tests)
+10. [The TUI](#10-the-tui)
+10. [The log of a profile](#11-the-log-of-a-profile)
+11. [Exit codes and JSON output](#12-exit-codes-and-json-output)
+12. [Common problems](#13-common-problems)
+13. [Tests](#14-tests)
 
 ## 1. Quick start
 
@@ -67,16 +69,27 @@ familiar run test --dry-run  # what would run
 familiar run test            # the first time: shows the commands and asks whether to trust the file
 ```
 
+The same in a window, with the mouse or the keyboard ([the TUI](#10-the-tui)):
+
+```sh
+pip install -e "ImpFamiliar[dev,tui]"
+familiar tui
+```
+
 ## 2. Install
 
 - **Python 3.12 or newer** (the configuration is read with `tomllib`, part of Python since 3.11).
 - **One package:** `pyserial` (serial ports; installed with familiar).
+- **For the TUI only:** the extra `[tui]`, which installs [Textual](https://textual.textualize.io/) (MIT) and what
+  it needs: `rich`, `Pygments`, `markdown-it-py`, `mdit-py-plugins`, `linkify-it-py`, `mdurl`, `platformdirs`,
+  `typing_extensions`. The command line works without it.
 - **A virtual environment.** On Ubuntu 24.04 `pip` outside a virtual environment is refused by the system. In a
   Zephyr workspace use its environment (e.g. `~/src/.venv`), where `west` lives too.
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
-pip install -e "ImpFamiliar[dev]"    # [dev]: also pytest and pytest-cov for the tests
+pip install -e "ImpFamiliar[dev]"        # [dev]: also pytest and pytest-cov for the tests
+pip install -e "ImpFamiliar[dev,tui]"    # [tui]: also the TUI
 ```
 
 `-e` (editable): changes in the code work at once, without installing again. The command `familiar` is there while
@@ -84,7 +97,7 @@ the environment is active (`source ~/src/.venv/bin/activate`), or as `~/src/.ven
 `python -m familiar` works too.
 
 Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.1`
-(pipx makes its own environment).
+(pipx makes its own environment); for the TUI then `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. How a run works
 
@@ -94,10 +107,13 @@ Every run of `familiar`:
 2. makes the profile `default` if it does not exist yet;
 3. chooses the profile ([profiles](#6-profiles));
 4. finds and checks the project configuration ([configuration files](#7-configuration-files));
-5. opens the log of the profile ([the log](#10-the-log-of-a-profile)) and runs the command.
+5. opens the log of the profile ([the log](#11-the-log-of-a-profile)) and runs the command.
+
+A bare `familiar`, without a command, shows the help, or opens the TUI when the user configuration says
+`[familiar] mode = "tui"` ([configuration files](#7-configuration-files)).
 
 Every configuration file the run uses is checked before the command runs. An error in one stops the run with exit
-code 3 ([exit codes](#11-exit-codes-and-json-output)).
+code 3 ([exit codes](#12-exit-codes-and-json-output)).
 
 ## 4. Global options
 
@@ -110,10 +126,16 @@ They go **before** the command: `familiar --profile lab config check`, not `fami
 | `--profile NAME` | Uses this profile for this run only. The profile must exist. |
 | `--config FILE` | The project configuration file for this run, with any name. It must exist and be a valid configuration. |
 | `--path NAME=DIR` | A path for this run only, over the project and the profile, e.g. `--path logs=/media/card` ([paths](#paths)). `DIR` is relative to the current folder. May be given several times. |
-| `--json` | Prints the result as JSON instead of text ([JSON](#11-exit-codes-and-json-output)). |
+| `--json` | Prints the result as JSON instead of text ([JSON](#12-exit-codes-and-json-output)). |
 | `--debug` | Also writes identifiers to the log: paths, and later serial numbers, MAC addresses and host names. Prints a warning. Do not share such a log publicly as it is. |
 
 ## 5. Commands
+
+### `familiar tui`, `familiar cli`
+
+`familiar tui` opens the TUI ([the TUI](#10-the-tui)); it needs the extra `[tui]`. With `[familiar] mode = "tui"`
+a bare `familiar` opens it too, and `familiar cli` shows the help of the command line. A command given, e.g.
+`familiar board list`, always runs in the command line.
 
 ### `familiar profile list`
 
@@ -132,13 +154,30 @@ Creates a profile.
 |---|---|
 | `NAME` | The name: letters, digits, `-` and `_` only. It must not exist yet. |
 | `--project DIR` | The project folder. In it and in every folder below it, this profile is chosen by itself. The folder must exist. |
-| `--project-config FILE` | The project configuration file, when it is not `familiar.toml` in the project, e.g. a file with another name or outside the project. It is checked when the profile is made. |
+| `--project-config FILE` | The project configuration file, used in every run with this profile, wherever you are. Without it, familiar looks for `familiar.toml` in the current folder and the folders above it ([which file](#the-project-configuration)). It is checked when the profile is made. |
 
 Paths are stored as absolute paths. The profile file is readable only by you.
 
 ### `familiar profile show [NAME]`
 
-Shows one profile: its file, project folder and configuration file. Without `NAME`: the profile this run uses.
+Shows one profile: its file, project folder and configuration file, and the folders of its `[paths]`. Without
+`NAME`: the profile this run uses.
+
+### `familiar profile path NAME [FOLDER] [--clear]`
+
+Puts a folder in `[paths]` of the profile of this run, over the one of the project ([paths](#paths)), e.g. your
+own scripts:
+
+```sh
+familiar profile path scripts ~/dev/scripts
+#  profile default: scripts = /home/you/dev/scripts
+familiar profile path scripts --clear
+#  profile default has no path scripts
+```
+
+The folder must be there; it is stored as an absolute path. The name follows the rules of [paths](#paths). The
+log gets the name (`profile path set: scripts`), the folder only with `--debug`. In the TUI: Profile → Set a
+folder.
 
 ### `familiar config check`
 
@@ -193,7 +232,7 @@ ok       serial ports: 1 accessible
 ### `familiar run [COMMAND] [VARIANT] [options]`
 
 Runs a command of the project configuration ([running commands](#8-running-commands)). Without `COMMAND`: the
-list of commands.
+list of commands, in their groups when they have one ([groups](#groups)).
 
 | Parameter | Meaning |
 |---|---|
@@ -241,12 +280,13 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 
 | Command | What it does |
 |---|---|
-| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one. `--all`: also the boards of the collection that are not connected. |
+| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`) and your note. `--all`: also the boards of the collection that are not connected. |
 | `board types` | The board types, where each comes from (`user` or `project`) and how to read the identifier. |
 | `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
 | `board remove NAME [--yes]` | Removes a board from the collection, with its roles in every profile. Asks first. |
 | `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. |
+| `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
 | `board monitor [--board NAME \| --role ROLE \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
 | `board identify PORT [--type TYPE] [--yes]` | Runs `read_id` of the board type to read the identifier. **Interrupts the board:** shows what happens and asks first. |
 
@@ -272,8 +312,8 @@ logs = "/home/you/card-copies"
 nexus-desk = "nexus"
 ```
 
-familiar writes this file itself (`profile create`, `board role`, `board rename`, `board remove`): changes by hand
-are kept, comments are not.
+familiar writes this file itself (`profile create`, `profile path`, `board role`, `board rename`,
+`board remove`, and the TUI): changes by hand are kept, comments are not.
 
 **Which profile a run uses**, in this order:
 
@@ -284,7 +324,8 @@ are kept, comments are not.
 5. `default`.
 
 The profile is chosen on every run, never switched for the whole system, so several profiles can work at the same
-time, e.g. one in each terminal.
+time, e.g. one in each terminal. Switch profile in the TUI changes the profile of that window only
+([the TUI](#10-the-tui)).
 
 **Names:** letters, digits, `-` and `_` only. The name is part of file names (the profile, its log), so other
 characters are refused.
@@ -313,9 +354,11 @@ Optional; without it the defaults are used.
 | Key | Default | Meaning |
 |---|---|---|
 | `[familiar] default_profile` | — | The profile used when nothing else chooses one ([profiles](#6-profiles)). |
+| `[familiar] mode` | `"cli"` | What a bare `familiar` opens: `"cli"` (the help of the command line) or `"tui"` ([the TUI](#10-the-tui)). |
 | `[log] max_kib` | `1024` | Size of the log of a profile, in KiB, before it is rotated. At least 1. |
 | `[log] backups` | `3` | How many rotated logs are kept (`.1`, `.2`, …). |
 | `[save] warn_after` | `"24h"` | A save (`--save`) that may run longer gets a warning ([saving](#saving-the-output)). A time like `12h` or `2d`, or `"off"`. |
+| `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
 
 ### The project configuration
 
@@ -396,6 +439,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 |---|---|
 | `name` | The name for `familiar run`: letters, digits, `-` and `_`. Required. |
 | `help` | One line for the list of commands. |
+| `group` | The group it is listed in, e.g. `"build"`, `"board"`, `"checks"`: letters, digits, `-` and `_` ([groups](#groups)). |
 | `run` | One step: a list of arguments, the program first. |
 | `steps` | Several steps, run one after another; the first that fails ends the command. Give `run` or `steps`. |
 | `variant` | The set of variants the command needs; `familiar run COMMAND VARIANT`. |
@@ -427,6 +471,32 @@ argument and is never run as a command. Use `shell = true` only for what needs i
 Every value is checked when the file is read: an unknown value, or a key missing in one of the variants, is an
 error then (exit code 3), not in the middle of a long run.
 
+### Groups
+
+With many commands, `group` puts them in groups, e.g. by what they do:
+
+```toml
+[[commands]]
+name = "flash"
+group = "board"
+```
+
+```sh
+familiar run
+#  build:
+#    build        build a sample into build/<sample>
+#  board:
+#    flash        flash a built sample to a board
+#    flash-erase  erase the whole flash of a board, then flash a built sample
+#  other:
+#    analyze      run the static analysis
+```
+
+The groups come in the order they first come in the file; the commands without a group come last, in `other`.
+Without any group the list is one list, as before. The TUI shows the same groups as sections of its Commands
+panel. A command whose steps run scripts from another place (e.g. `{scripts}/analyze.sh`) is grouped by what it
+does; where its scripts are shows `familiar config check`, and in the TUI the details of the command.
+
 ### Paths
 
 A path is a folder the commands use, by its name: `{builds}` for the builds, `{scripts}` for the scripts, `{logs}`
@@ -443,8 +513,9 @@ Each path comes from the last place that gives it:
 
 1. the default: `builds` is `build` in `workdir` (the only path with a default);
 2. `[paths]` of the project configuration, relative to `workdir`;
-3. `[paths]` of the profile: your own places, e.g. builds on another disk, or the logs copied from a card to your
-   computer (absolute, or relative to `workdir`);
+3. `[paths]` of the profile: your own places, e.g. builds on another disk, your own scripts, or the logs copied
+   from a card to your computer (absolute, or relative to `workdir`); `familiar profile path` writes them, or Set a
+   folder in the TUI;
 4. `--path NAME=DIR` for one run, relative to the current folder, e.g. `familiar --path logs=/media/card run
    check-card`.
 
@@ -563,7 +634,7 @@ of them drop their colours.
 
 `--duration TIME` stops the command after this time, e.g. to save 15 minutes of a monitor without filling the
 disk. The program is asked to stop (SIGTERM), and after 5 seconds stopped for good (SIGKILL). Ctrl+C stops it the
-same way.
+same way, and `s` in the TUI.
 
 There is no upper limit: a test of 2 days is `--duration 2d`. A save that may grow large gets one line of warning,
 with the free space of the disk, and then runs (nothing is asked, nothing is stopped):
@@ -648,11 +719,28 @@ familiar board add th1-balcony --port /dev/ttyUSB0 --id 58:e6:c5:00:00:00
 When such a board is connected, `board list` shows which boards of the collection it may be. familiar never reads
 the identifier by itself: reading it resets many boards. Boards are never recognised by the USB socket they are in.
 
-**Names.** The name of a board goes to the logs; its identifier does not ([the log](#10-the-log-of-a-profile)).
+**Names.** The name of a board goes to the logs; its identifier does not ([the log](#11-the-log-of-a-profile)).
 So do not put the MAC address or the serial number in the name: a name like `nexus-desk` or `th1-balcony` is
 safer. familiar warns when a name looks like an identifier.
 
-**Roles.** `familiar board role NAME ROLE` gives the board a role in the profile of this run. When the project
+### Notes
+
+Your own short note on a board of the collection, e.g. what is special about it:
+
+```sh
+familiar board note xiao-2 "loose USB socket"
+familiar board list
+#  /dev/ttyACM1: xiao-2 (xiao-esp32c6, role sample); note: loose USB socket
+familiar board note xiao-2 --clear
+```
+
+One line, at most 200 characters, without control characters. It is kept in `boards.toml` with the board, so it
+is the same in every project. **A note never goes to the log**, only that it changed
+(`board note changed: xiao-2`): write in it what you like. In the TUI: Edit note in the details of a board.
+
+### Roles
+
+`familiar board role NAME ROLE` gives the board a role in the profile of this run. When the project
 lists its roles, only those are accepted, so a typo is caught at once:
 
 ```toml
@@ -705,8 +793,9 @@ asks, and gives the command `{port}`.
 - **Another role.** When the variant has a `role` and the board another one, familiar says so ("The build node is
   for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
-  checks who has the port open. Another program: familiar says which one and does nothing ("close it first"). A
-  `familiar board monitor`: familiar offers to stop it, after your yes; its saved output stays.
+  checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
+  says which one and does nothing ("close it first"). A `familiar board monitor`, or a monitor in the TUI:
+  familiar offers to stop it, after your yes; its saved output stays.
 
 ### Actions that interrupt a board
 
@@ -772,7 +861,94 @@ shell = true
 run = 'cd "{builds}/{app.name}" && west espressif monitor -p "{port}" --enable-address-decoding -e "{builds}/{app.name}/zephyr/zephyr.elf"'
 ```
 
-## 10. The log of a profile
+## 10. The TUI
+
+The TUI is a second view of the same familiar: the same profiles, configuration files, boards, trust, warnings and
+log as the command line. It needs Textual ([install](#2-install)).
+
+```sh
+familiar tui     # or a bare familiar, with [familiar] mode = "tui" in the user configuration
+familiar cli     # the help of the command line, also with mode = "tui"
+```
+
+Everything works with the mouse and with the keyboard; F1 lists the keys.
+
+### The window
+
+- **The menu bar:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
+  Set a folder), View (Refresh, Tabs or tiles), Help (Keys). On the right: the profile of this window.
+- **Boards:** name, type, role, state, port and the start of the note, in sections: connected, busy, unknown, not
+  connected (a section is shown only when it has boards). They are read again by themselves every
+  `[tui] boards_refresh` (default `2s`) and with F5. A busy board says what uses its port: `busy (picocom)` for
+  another program, `busy (monitor here)` or `busy (flash here)` for an action of this TUI.
+- **Commands:** in their groups ([groups](#groups)), as `familiar run` lists them.
+- **Variants** of the highlighted command, with what is built (time, size) or ready to use.
+- **The outputs:** a tab for every run, dry run and monitor, with a mark: `…` runs, `✓` done, `✗` failed (or the
+  board went away), `■` stopped. A tab keeps the last 10 000 lines; the whole output only with `--save`, in the
+  command line.
+
+### Keys
+
+| Key | What it does |
+|---|---|
+| `r` | Runs the highlighted command: its highlighted variant, on the highlighted board (a command with `board = true`). |
+| `d` | Dry run: what would run, in a new tab; nothing runs. |
+| `m`, `M` | The monitor of the highlighted board, in a new tab; it never restarts the board. `M` (Shift+m): with a restart first, after your yes, as `--reset`. |
+| `s` | Stops the action of the tab or tile chosen, the way Ctrl+C does in the terminal. |
+| `x` | Closes the tab or tile chosen (not while it runs). |
+| `v` | The outputs as tabs, or as tiles in two columns; a click chooses a tile. |
+| `a` | Adds the highlighted unknown board to your collection, with a role. |
+| `Delete` | Removes the highlighted board from your collection (asks first). |
+| `p` | Switches the profile of this window. |
+| `Enter`, a double click | On a board: its details and its note; on a command: what it runs, where its scripts and builds are. |
+| `F5`, `F1`, `q` | Refresh; the keys; quit. |
+| `Tab`, `Esc` | The next item; closes a menu or a dialog. |
+
+### Runs and monitors
+
+- **The same questions as in the terminal**, as dialogs: trust, what happens to a board, which board or variant.
+  `No` has the focus and `Esc` is no, as `[y/N]` in the terminal.
+- **Several actions at once**, e.g. a monitor on each board and a build, but not the same one twice
+  (`monitor xiao-1 is running: wait until it ends`). Their questions come one at a time, each with the action that
+  asks: `asked by: run flash hello_world on xiao-1`.
+- **A port is used by one action of this TUI at a time.** An action on a board whose monitor runs in this TUI says
+  so and asks: `The port is used here by monitor xiao-1: it will be stopped (its saved output stays).` A yes stops
+  the monitor, then the action runs; a no changes nothing. Any other action on the port is refused:
+  `port ... is in use here by ...: wait until it ends`.
+- **`q`** while actions run asks once whether to stop all of them and quit.
+
+### Boards
+
+- **Details** (Enter, a double click): name, type and role with what they mean, state, port, maker, USB IDs, how
+  the board is identified, and your note. **The identifier is hidden:** Show id (`i`) shows it in this window only,
+  and the log gets `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
+- **Set role**, **Edit note**, **Remove** in the details; Remove asks first, with No focused.
+- **Add board** (`a`, or in the details): a new board that presents itself, with its name and a role from the
+  list of the project, each with what it means. A board that does not present itself is added in the command line,
+  with `--id` ([adding boards](#adding-boards)).
+
+### Commands
+
+Enter on a command shows its help, group, variant and board, its steps as written in the file (with the values
+not filled in), and every path it uses: where the folder is, which place gives it (the default, the project, the
+profile, `--path`), and `no such folder yet` when it is not there.
+
+### Profiles
+
+- **Switch profile** (`p`): another profile for this window only; other windows and terminals keep theirs (a
+  profile is never switched for the whole system). Not while an action runs. `--config` and `--path` of the start
+  do not carry over: the new profile decides. The log of each profile gets the switch.
+- **Set a folder** puts a folder in `[paths]` of the profile, as `familiar profile path`; the commands use it at
+  once. An empty folder takes the path away.
+- **Show the profile**: why it was chosen, its files, its log and its paths.
+
+### What the TUI does not do yet
+
+In the command line: `board rename`, `board identify`, adding a board that does not present itself, `output list`
+and `output remove`, `script list` and `script run`, `config check`, `doctor`, and the options of a run:
+`--save`, `--duration`, `--yes` and arguments after `--` (a command with `args = true` gets its `default_args`).
+
+## 11. The log of a profile
 
 `~/.local/state/familiar/familiar-<profile>.log`: always named after the profile, so the work on one project never
 shows up in the log of another.
@@ -794,9 +970,13 @@ shows up in the log of another.
 - **Identifiers** (paths with your user name, serial numbers, MAC addresses, and later host names): only with
   `--debug`, as `DEBUG` lines, easy to find and remove before you share a log. Without `--debug` a failed command
   is logged with the kind of the error only (e.g. `UsageError`), because the message may hold a path.
+- **The TUI** writes what it starts (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), a switch of
+  the profile (`tui: profile switched to lab`, in the log of both profiles), and `board id shown on screen: NAME`
+  without the identifier.
+- **Notes** of boards never: only `board note changed: NAME`.
 - Rotation by size: `[log] max_kib` and `backups` in the user configuration.
 
-## 11. Exit codes and JSON output
+## 12. Exit codes and JSON output
 
 | Code | Meaning |
 |---|---|
@@ -827,7 +1007,7 @@ starting with `familiar:`.
 }
 ```
 
-## 12. Common problems
+## 13. Common problems
 
 | Message | What to do |
 |---|---|
@@ -861,14 +1041,23 @@ starting with `familiar:`.
 | `... is not executable: chmod +x it, or name it .py or .sh` | Make the script executable, or give it the suffix of its language. |
 | `--reset: board type 'x' has no reset` | Add `reset` to the board type ([board types](#board-types)), or run the monitor without `--reset`. |
 | `the reset of ... failed: the monitor was not started` | The `reset` command of the board type failed: run it by hand to see why. |
+| `the TUI needs Textual, which is not installed` | `pip install -e "ImpFamiliar[tui]"` ([install](#2-install)), or `mode = "cli"` in the user configuration. |
+| `[familiar] mode must be "cli" or "tui"` | Fix `mode` in `~/.config/familiar/config.toml`. |
+| `[tui] boards_refresh must be a time of at least 1s` | Give a time like `2s` or `1m`. |
+| `port ... is in use here by ...: wait until it ends` | Another action of this TUI uses the port (e.g. a flash): wait until it ends, or stop it (`s`). |
+| `... is running: wait until it ends` | The same action runs already in this TUI: one at a time. |
+| `group must be a name` | Letters, digits, `-` and `_`, e.g. `group = "checks"` ([groups](#groups)). |
+| `a note is one line of text` / `a note has at most 200 characters` | One line, without tabs or new lines, at most 200 characters ([notes](#notes)). |
+| `... no such folder` (`profile path`) | Make the folder first, or give the right one. |
 
-## 13. Tests
+## 14. Tests
 
 ```sh
 cd ImpFamiliar
 python -m pytest
 ```
 
-Every run measures coverage too (`pytest-cov`, from `[dev]`) and prints the lines without a test. There is no
+The tests of the TUI need the extra `[tui]` (`pip install -e "ImpFamiliar[dev,tui]"`); without Textual they are
+skipped. Every run measures coverage too (`pytest-cov`, from `[dev]`) and prints the lines without a test. There is no
 threshold: a covered line is not a checked result. HTML report: `python -m pytest --cov-report=html` (folder
 `htmlcov/`). The tests run in a temporary home folder each, so they never touch your own configuration and logs.

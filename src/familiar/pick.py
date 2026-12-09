@@ -13,7 +13,8 @@ asks; without a terminal it refuses and says which option would choose. Never by
 
 from dataclasses import dataclass
 
-from . import ask, boards, profiles
+from . import boards, profiles
+from .ui import TerminalUi
 from .errors import UsageError
 
 
@@ -58,7 +59,7 @@ def _what(board_name, role, device):
     return ", ".join(p for p in parts if p) or "any board"
 
 
-def pick(profile, project, board_name=None, role=None, device=None):
+def pick(profile, project, board_name=None, role=None, device=None, ui=None):
     """The Target of a command: UsageError when nothing fits, a question when more than one does."""
     collection = boards.load()
     if board_name is not None and board_name not in collection:
@@ -81,6 +82,6 @@ def pick(profile, project, board_name=None, role=None, device=None):
             name = board.name if board else "a board not in the collection"
             role_text = f", role {roles[board.name]}" if board and board.name in roles else ""
             options.append(f"{name} on {port.device}{role_text}" + ("" if sure else " (it does not present itself)"))
-        index = ask.choose("Which board?", options, "choose it with --board NAME or --port PORT")
+        index = (ui or TerminalUi()).choose("Which board?", options, "choose it with --board NAME or --port PORT")
         port, board, _ = found[index]
     return Target(port, board, roles.get(board.name) if board else None)

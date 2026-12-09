@@ -1,0 +1,226 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The panels of the TUI: a table with a title, and a note under it when there is something to say instead.
+
+A table may have sections (the Boards panel; the Commands panel when the commands have a group): a heading row
+over the rows of each, only when it has some. The cursor
+never stays on a heading: Up and Down go over it, and a heading is never "the highlighted row".
+"""
+
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.message import Message
+from textual.widgets import DataTable, Static
+
+from .. import actions
+
+
+NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
+SECTION = "§"  # the key of a heading row starts with it (a board name or a port never does)
+SECTIONS = ("connected", "busy", "unknown", "not connected")  # of the Boards panel, in this order
+
+
+def is_section(key):
+    return key is not None and key.startswith(SECTION)
+
+
+class Table(DataTable):
+    """A table of a panel: Enter or a double click opens the highlighted row (Panel.Opened)."""
+
+    BINDINGS = [Binding("enter", "open", "Details", show=False)]
+
+    def action_open(self):
+        self.parent.opened()
+
+    def on_click(self, event):
+        if getattr(event, "chain", 1) == 2:  # the first click has highlighted the row
+            self.parent.opened()
+
+
+class Panel(Vertical):
+    """A titled table of rows (key, cells); the note says why it is empty, or what went wrong."""
+
+    DEFAULT_CSS = """
+    Panel { border: round $primary; height: 1fr; }
+    Panel:focus-within { border: round $accent; }
+    Panel DataTable { height: auto; max-height: 100%; }
+    Panel .note { color: $text-muted; padding: 0 1; display: none; }
+    """
+
+    class Opened(Message):
+        """A row of the panel is opened: Enter, or a double click."""
+
+        def __init__(self, panel, key):
+            super().__init__()
+            self.panel, self.key = panel, key
+
+    def __init__(self, title, columns, id):
+        super().__init__(id=id)
+        self.border_title, self.columns = title, columns
+        self.note = ""
+        self.shown = []  # the rows (key, cells) in the table now, headings too
+        self.last_row = 0  # the row the cursor was on: which way it goes over a heading
+
+    def compose(self):
+        yield Table(cursor_type="row")
+        yield Static(classes="note", markup=False)
+
+    def current(self):
+        """The key of the highlighted row, or None (also on a heading)."""
+        table = self.query_one(DataTable)
+        if not table.row_count:
+            return None
+        key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        return None if is_section(key) else key
+
+    def on_data_table_row_highlighted(self, event):
+        """The cursor goes over a heading, the way it moves; the app is not told about a heading. An event that
+        comes late (the cursor has moved since, e.g. the table was filled again) is old news: it changes nothing."""
+        row = event.cursor_row
+        if row != event.data_table.cursor_row or row >= len(self.shown):
+            event.stop()
+            return
+        key = self.shown[row][0]  # the row there now, not the one of the event: the table may be new
+        if not is_section(key):
+            self.last_row = row
+            return
+        event.stop()
+        table = event.data_table
+        step = 1 if row >= self.last_row else -1
+        for target in (row + step, row - step):
+            if 0 <= target < table.row_count and not is_section(self.shown[target][0]):
+                table.move_cursor(row=target)
+                return
+
+    def opened(self):
+        key = self.current()
+        if key is not None:
+            self.post_message(self.Opened(self, key))
+
+    def rows(self):
+        """The rows in the table as text, without the headings."""
+        table = self.query_one(DataTable)
+        return [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)
+                if not is_section(self.shown[i][0])]
+
+    def headings(self):
+        """The headings in the table, as text, in their order."""
+        return [cells[0] for key, cells in self.shown if is_section(key)]
+
+    def show(self, rows, note=""):
+        """Put rows in the table; the row highlighted before stays highlighted if it is still there. The same rows
+        again change nothing: no flicker, the scroll stays."""
+        table = self.query_one(DataTable)
+        if not table.columns:
+            table.add_columns(*self.columns)
+        rows = [(key, tuple(cells)) for key, cells in rows]
+        if rows == self.shown and note == self.note:
+            return
+        before = self.current()
+        table.clear()
+        keys = []
+        for key, cells in rows:
+            table.add_row(*cells, key=key)
+            keys.append(key)
+        if before in keys:
+            table.move_cursor(row=keys.index(before))
+        elif keys:  # the first row that is not a heading
+            table.move_cursor(row=next((i for i, key in enumerate(keys) if not is_section(key)), 0))
+        self.last_row = table.cursor_row
+        self.shown, self.note = rows, note
+        widget = self.query_one(".note", Static)
+        widget.update(note)
+        widget.display = bool(note)
+
+
+def command_rows(rows):
+    """The rows of familiar run: (command, help), a key for each; under the heading of their group, e.g.
+    "── build (2) ──", when the commands have a group."""
+    found = []
+    for group, entries in actions.run.grouped(rows):
+        if group is not None:
+            found.append((SECTION + group, (f"── {group} ({len(entries)}) ──", "")))
+        found.extend((r["name"], (r["name"], r["help"] or "")) for r in entries)
+    return found
+
+
+PATH_FROM = {"default": "the default", "project": "[paths] of the project", "profile": "[paths] of the profile",
+             "--path": "--path of this run"}
+
+
+def command_lines(data):
+    """The details of a command (actions.run.command): what it is, what it runs as written in the file, and where
+    the paths it uses are (the scripts, the builds), with the place that gives them."""
+    if data["variant"]:
+        variant = f"one of the set '{data['variant']}' (the highlighted one)"
+    else:
+        variant = "none"
+    lines = [
+        f"help:      {data['help'] or '-'}",
+        f"group:     {data['group'] or '-'}",
+        f"variant:   {variant}",
+        f"board:     {'the highlighted one (it asks first)' if data['board'] else 'none'}",
+        "",
+        "runs (as written in the file):",
+    ]
+    lines += [f"  {step}" for step in data["steps"]]
+    if data["paths"]:
+        width = max(len(p["name"]) for p in data["paths"])
+        lines += ["", "the paths it uses:"]
+        lines += [f"  {p['name']:<{width}}  {p['path']}  (from {PATH_FROM[p['from']]}"
+                  f"{'' if p['exists'] else '; no such folder yet'})" for p in data["paths"]]
+    return lines
+
+
+def board_state(row):
+    if row["port"] is None:
+        return "not connected"
+    return f"busy ({', '.join(row['in_use'])})" if row["in_use"] else "connected"
+
+
+def board_section(row):
+    if row["port"] is None:
+        return "not connected"
+    if not row["board"]:
+        return "unknown"
+    return "busy" if row["in_use"] else "connected"
+
+
+def board_rows(rows):
+    """The rows of familiar board list --all: (board, type, role, state, port, note), a key for each, in sections
+    (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
+    sections = {name: [] for name in SECTIONS}
+    for r in rows:
+        if r["board"]:
+            name = r["board"]
+        elif r["candidates"]:
+            name = f"one of {', '.join(r['candidates'])}"
+        else:
+            name = "unknown"
+        board_type = r["type"] or " or ".join(r["types"]) or "-"
+        note = r["note"] or ""
+        if len(note) > NOTE_SHOWN:
+            note = note[:NOTE_SHOWN - 1] + "…"
+        sections[board_section(r)].append((r["board"] or r["port"],
+                                           (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-",
+                                            note)))
+    found = []
+    for name, entries in sections.items():
+        if entries:
+            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "")))
+            found.extend(entries)
+    return found
+
+
+def variant_rows(command, kind, rows):
+    """(rows, note) of familiar run COMMAND --list: (variant, state, help); kind as actions.run.variants gives it."""
+    if kind == "none":
+        return [], f"command '{command.name}' takes no variant"
+    if kind == "built":
+        state = {r["name"]: f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-"
+                 for r in rows}
+    elif kind == "ready":
+        state = {r["name"]: f"made {r['made']}" for r in rows}
+    else:
+        state = {r["name"]: "" for r in rows}
+    note = f"nothing ready for '{command.name}': it needs {command.needs}" if kind == "ready" and not rows else ""
+    return [(r["name"], (r["name"], state[r["name"]], r["help"] or "")) for r in rows], note
