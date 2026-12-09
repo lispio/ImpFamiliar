@@ -6,6 +6,7 @@
 # finds its workspace from the current folder), e.g. ~/src/familiar-samples/familiar.toml, next to ~/src/zephyr.
 #
 #   familiar run                          # the commands
+#   familiar run talk                     # a quick check: no board, no build
 #   familiar run build hello_world        # build into build/hello_world
 #   familiar board add xiao-1             # the connected XIAO goes into your collection
 #   familiar board role xiao-1 sample     # its role in this profile
@@ -35,6 +36,17 @@ help = "blinks the LED led0 and prints its state (fails to build if the board ha
 path = "samples/basic/blinky"
 west_board = "xiao_esp32c6/esp32c6/hpcore"
 role = "sample"
+
+# Two commands without a board or a build: to see how familiar runs a command and how a run is stopped.
+[[commands]]
+name = "talk"
+help = "writes two lines and ends: a quick check that commands run"
+run = ["sh", "-c", "echo one; echo two"]
+
+[[commands]]
+name = "long"
+help = "waits 30 seconds and ends: try stopping it (s in the TUI, Ctrl+C in the terminal)"
+run = ["sleep", "30"]
 
 [[commands]]
 name = "build"
