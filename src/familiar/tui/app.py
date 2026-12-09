@@ -15,6 +15,7 @@ from textual.widgets.option_list import Option
 
 from .. import __version__, actions, log, project
 from ..errors import FamiliarError
+from .board import BoardScreen, NoteScreen, board_lines
 from .output import OutputPane, TabOutput
 from .panels import Panel, board_rows, variant_rows
 from .ui import ConfirmScreen, TuiUi
@@ -38,7 +39,8 @@ KEYS = (
     "s            stop the run",
     "x            close the tab shown (not while it runs)",
     "Tab          the next item (Shift+Tab: the one before)",
-    "Enter        open a menu, choose an item",
+    "Enter        open a menu, choose an item; on a board: its details and its note",
+    "             (a double click on a board too)",
     "Esc          close a menu or a dialog",
     "Mouse        click the menu bar, the items and the keys at the bottom",
 )
@@ -136,7 +138,7 @@ class FamiliarApp(App):
             yield Static(classes="spacer")
             yield Static(f"profile {self.ctx.profile}", id="where", markup=False)
         with Horizontal(id="panels"):
-            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port"), id="boards")
+            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note"), id="boards")
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
@@ -200,6 +202,41 @@ class FamiliarApp(App):
 
     def action_refresh(self):
         self.refresh_panels()
+
+    # --- the details of a board, its note --------------------------------------------------------------------------
+
+    def on_panel_opened(self, event):
+        if event.panel.id == "boards":
+            self.show_board(event.key)
+
+    def show_board(self, key):
+        """The details of the board key (a name, or the port of an unknown board); Edit note for a known one."""
+        try:
+            data = actions.board.details(self.ctx, key)
+        except FamiliarError as e:
+            self._failed("board details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        name = data["board"]
+
+        def answered(choice):
+            if choice == "edit":
+                self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
+
+        title = f"board {name}" if name else f"board on {data['port']}"
+        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), name is not None), answered)
+
+    def _save_note(self, name, text):
+        if text is None:  # Esc, Cancel: the note stays as it was
+            return
+        text = text.strip()
+
+        def done(data):
+            self.notify(f"board '{name}' {'has a new note' if data['note'] else 'has no note'}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board note", lambda ctx: actions.board.set_note(ctx, name, text or None, clear=not text), done)
 
     def on_button_pressed(self, event):
         key = (event.button.id or "").removeprefix("menu-")

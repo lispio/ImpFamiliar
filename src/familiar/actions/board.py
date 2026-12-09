@@ -5,6 +5,8 @@ The identifier of a board (MAC, USB serial number) never goes to a message or to
 are named by your name for them, their port or their maker.
 """
 
+import dataclasses
+
 from .. import boards, pick, ports, profiles, project, runner
 from ..errors import FamiliarError, UsageError
 
@@ -28,9 +30,9 @@ def _port_row(ctx, port, collection, known_types):
     matching = boards.types_of(port, known_types)
     row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None,
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
-           "in_use": in_use(port.device)}
+           "in_use": in_use(port.device), "note": None}
     if board is not None:
-        row.update(board=board.name, role=role_of(ctx, board.name), type=board.type)
+        row.update(board=board.name, role=role_of(ctx, board.name), type=board.type, note=board.note or None)
         return row
     if port.serial and not any(t.id == "ask" for t in matching):
         row["id"] = port.serial  # unknown and presents itself: shown, so the user can add it
@@ -50,7 +52,7 @@ def list_all(ctx, all_=False):
             if board.name not in connected:
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
                              "role": role_of(ctx, board.name), "type": board.type, "types": [], "id": None,
-                             "candidates": None, "in_use": []})
+                             "candidates": None, "in_use": [], "note": board.note or None})
     return rows
 
 
@@ -137,7 +139,7 @@ def rename(ctx, old, new):
     boards.check_name(new)
     if new in collection:
         raise UsageError(f"board '{new}' is in the collection already")
-    collection = {(new if n == old else n): (boards.Board(new, b.type, b.id) if n == old else b)
+    collection = {(new if n == old else n): (dataclasses.replace(b, name=new) if n == old else b)
                   for n, b in collection.items()}
     boards.save(collection)
     profiles.rename_board(old, new)
@@ -176,6 +178,41 @@ def set_role(ctx, name, role=None, clear=False):
     else:
         ctx.log.info("role set: %s = %s", name, role)
     return {"name": name, "role": role}
+
+
+def set_note(ctx, name, note=None, clear=False):
+    """The note of a board of the collection (note None and clear: no note). The note is the user's own text: it
+    never goes to the log, only that it changed."""
+    collection = boards.load()
+    _board(collection, name)
+    if clear == (note is not None):
+        raise UsageError("give a NOTE, or --clear")
+    note = (note or "").strip()
+    if not clear and not note:
+        raise UsageError("the note is empty; to take it away: --clear")
+    problem = boards.check_note(note)
+    if problem:
+        raise UsageError(problem)
+    collection[name] = dataclasses.replace(collection[name], note=note)
+    boards.save(collection)
+    ctx.log.info("board note %s: %s", "cleared" if clear else "changed", name)
+    return {"name": name, "note": note or None}
+
+
+def details(ctx, key):
+    """Everything familiar knows of one board: the row of list_all (key: the name of a board of the collection, or
+    the port of an unknown one), its board type and USB IDs; the identifier only with --debug."""
+    row = next((r for r in list_all(ctx, all_=True) if (r["board"] or r["port"]) == key), None)
+    if row is None:
+        raise UsageError(f"no board '{key}'; see: familiar board list --all")
+    type_name = row["type"] or (row["types"][0] if len(row["types"]) == 1 else None)
+    board_type = types(ctx).get(type_name)
+    port = next((p for p in boards.scan() if p.device == row["port"]), None) if row["port"] else None
+    board = boards.load().get(row["board"]) if row["board"] else None
+    identifier = board.id if board else (port.serial if port else None)
+    return dict(row, type=type_name, type_help=board_type.help if board_type else None,
+                id_kind=board_type.id if board_type else None, id_hint=board_type.id_hint if board_type else None,
+                usb=f"{port.vid}:{port.pid}" if port else None, id=identifier if ctx.debug else None)
 
 
 def target(ctx, command=None, board=None, role=None, port=None):

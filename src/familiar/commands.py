@@ -180,8 +180,12 @@ def output_remove(ctx, args):
 
 # --- boards -----------------------------------------------------------------------------------------------------
 
+def _note(row):
+    return f"; note: {row['note']}" if row["note"] else ""
+
+
 def _port_line(row):
-    return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "")
+    return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _note(row)
 
 
 def _port_text(row):
@@ -205,7 +209,7 @@ def board_list(ctx, args):
     for row in rows:
         if row["port"] is None:
             role = f", role {row['role']}" if row["role"] else ""
-            lines.append(f"not connected: {row['board']} ({row['type']}{role})")
+            lines.append(f"not connected: {row['board']} ({row['type']}{role}){_note(row)}")
     ctx.emit(rows, "\n".join(lines))
 
 
@@ -243,6 +247,11 @@ def board_role(ctx, args):
         ctx.emit(data, f"board '{data['name']}' has no role in profile {ctx.profile}")
     else:
         ctx.emit(data, f"board '{data['name']}' is {data['role']} in profile {ctx.profile}")
+
+
+def board_note(ctx, args):
+    data = actions.board.set_note(ctx, args.name, args.note, args.clear)
+    ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
 
 
 def board_identify(ctx, args):
@@ -361,6 +370,12 @@ COMMANDS = (
         Param("name", "the board", metavar="NAME"),
         Param("role", "the role, e.g. nexus", optional=True, metavar="ROLE"),
         Param("--clear", "take its role away", type=bool),
+    )),
+    Command("board note", "write or clear your short note on a board of the collection (one line)", board_note, (
+        Param("name", "the board", metavar="NAME"),
+        Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,
+              metavar="NOTE"),
+        Param("--clear", "take the note away", type=bool),
     )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (
         *_board_params(),

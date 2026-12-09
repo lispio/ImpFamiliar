@@ -1,10 +1,28 @@
 # SPDX-License-Identifier: Apache-2.0
 """The panels of the TUI: a table with a title, and a note under it when there is something to say instead."""
 
+from textual.binding import Binding
 from textual.containers import Vertical
+from textual.message import Message
 from textual.widgets import DataTable, Static
 
 from .. import actions
+
+
+NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
+
+
+class Table(DataTable):
+    """A table of a panel: Enter or a double click opens the highlighted row (Panel.Opened)."""
+
+    BINDINGS = [Binding("enter", "open", "Details", show=False)]
+
+    def action_open(self):
+        self.parent.opened()
+
+    def on_click(self, event):
+        if getattr(event, "chain", 1) == 2:  # the first click has highlighted the row
+            self.parent.opened()
 
 
 class Panel(Vertical):
@@ -17,6 +35,13 @@ class Panel(Vertical):
     Panel .note { color: $text-muted; padding: 0 1; display: none; }
     """
 
+    class Opened(Message):
+        """A row of the panel is opened: Enter, or a double click."""
+
+        def __init__(self, panel, key):
+            super().__init__()
+            self.panel, self.key = panel, key
+
     def __init__(self, title, columns, id):
         super().__init__(id=id)
         self.border_title, self.columns = title, columns
@@ -24,7 +49,7 @@ class Panel(Vertical):
         self.shown = []  # the rows (key, cells) in the table now
 
     def compose(self):
-        yield DataTable(cursor_type="row")
+        yield Table(cursor_type="row")
         yield Static(classes="note", markup=False)
 
     def current(self):
@@ -33,6 +58,11 @@ class Panel(Vertical):
         if not table.row_count:
             return None
         return table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+
+    def opened(self):
+        key = self.current()
+        if key is not None:
+            self.post_message(self.Opened(self, key))
 
     def rows(self):
         table = self.query_one(DataTable)
@@ -68,7 +98,7 @@ def board_state(row):
 
 
 def board_rows(rows):
-    """The rows of familiar board list --all: (board, type, role, state, port); a key for each."""
+    """The rows of familiar board list --all: (board, type, role, state, port, note); a key for each."""
     found = []
     for r in rows:
         if r["board"]:
@@ -78,7 +108,11 @@ def board_rows(rows):
         else:
             name = "unknown"
         board_type = r["type"] or " or ".join(r["types"]) or "-"
-        found.append((r["board"] or r["port"], (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-")))
+        note = r["note"] or ""
+        if len(note) > NOTE_SHOWN:
+            note = note[:NOTE_SHOWN - 1] + "…"
+        found.append((r["board"] or r["port"],
+                      (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-", note)))
     return found
 
 

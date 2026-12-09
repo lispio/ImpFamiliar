@@ -12,6 +12,7 @@ from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, TabbedContent  # noqa: E402
+from familiar.tui.board import BoardScreen, NoteScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
@@ -265,9 +266,9 @@ def panel(app, name):
 def test_the_panels_show_the_boards_the_commands_and_the_variants_of_the_first(open_ctx, lab):
     async def scenario(app, pilot):
         assert panel(app, "boards").rows() == [
-            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0"],
-            ["unknown", "-", "-", "connected", "/dev/ttyUSB0"],
-            ["old", "esp32c6-usb", "-", "not connected", "-"]]
+            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0", ""],
+            ["unknown", "-", "-", "connected", "/dev/ttyUSB0", ""],
+            ["old", "esp32c6-usb", "-", "not connected", "-", ""]]
         assert [r[0] for r in panel(app, "commands").rows()] == ["build", "flash", "hello", "two", "say"]
         assert panel(app, "variants").border_title == "Variants of build"
         small, big = panel(app, "variants").rows()
@@ -532,5 +533,99 @@ def test_x_closes_a_tab_that_ended_but_not_one_that_runs(open_ctx, runs):
         await pilot.press("x")
         await pilot.pause()
         assert shown_tab(app) is None and not app.query_one("#outputs").display
+
+    drive(open_ctx(), scenario)
+
+
+# --- the details of a board, its note -------------------------------------------------------------------------------
+
+async def open_board(app, pilot, key):
+    await highlight(app, pilot, "boards", key)
+    panel(app, "boards").query_one(DataTable).focus()
+    await pilot.press("enter")
+    await until(pilot, lambda: isinstance(app.screen, BoardScreen))
+    return app.screen
+
+
+def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "the USB socket is loose, hold the cable")})
+
+    async def scenario(app, pilot):
+        assert panel(app, "boards").rows()[0][5] == "the USB socket is l…"  # 19 characters and …
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        assert screen.title_text == "board desk" and screen.editable
+        assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
+        assert "id:          hidden: start familiar with --debug to see it" in screen.lines
+        assert not any(ESP_ID in line for line in screen.lines)
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_with_debug_the_details_show_the_id(open_ctx, lab):
+    ctx = open_ctx()
+    ctx.debug = True
+
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        assert f"id:          {ESP_ID}" in screen.lines
+
+    drive(ctx, scenario)
+
+
+def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "/dev/ttyUSB0")
+        assert screen.title_text == "board on /dev/ttyUSB0" and not screen.editable
+        assert not screen.query("#edit")
+
+    drive(open_ctx(), scenario)
+
+
+async def edit_note(app, pilot, text):
+    """Open desk, Edit note, put text in the field and press Enter; the details come back."""
+    await open_board(app, pilot, "desk")
+    await pilot.click("#edit")
+    await until(pilot, lambda: isinstance(app.screen, NoteScreen))
+    field = app.screen.query_one("Input")
+    field.value = ""
+    if text:
+        await pilot.press(*text)  # typed letter by letter: the keys of the app (s, r, q, ...) must not fire
+    await pilot.press("enter")
+    await until(pilot, lambda: isinstance(app.screen, BoardScreen) and not app.busy)
+
+
+def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab):
+    async def scenario(app, pilot):
+        await edit_note(app, pilot, "loose")
+        assert boards.load()["desk"].note == "loose"
+        assert "note:        loose" in app.screen.lines
+        assert panel(app, "boards").rows()[0][5] == "loose"
+        assert "board 'desk' has a new note" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "old note")})
+
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#edit")
+        await until(pilot, lambda: isinstance(app.screen, NoteScreen))
+        assert app.screen.query_one("Input").value == "old note"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert boards.load()["desk"].note == "old note" and len(app.screen_stack) == 1
+        await edit_note(app, pilot, "")
+        assert boards.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
 
     drive(open_ctx(), scenario)

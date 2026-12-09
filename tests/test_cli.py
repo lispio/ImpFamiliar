@@ -170,3 +170,16 @@ def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
     user_config(f"[tui]\nboards_refresh = {value}\n")
     code, out, err = run(capsys, "profile", "list")
     assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
+
+
+def test_board_note_and_board_list_with_it(capsys, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", "AA:01", "Espressif")])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp", "AA:01")})
+    code, out, err = run(capsys, "board", "note", "desk", "loose USB socket")
+    assert code == EXIT_OK and out.strip() == "board 'desk' has a new note"
+    assert run(capsys, "board", "list")[1].strip() == "/dev/ttyACM0: desk (esp); note: loose USB socket"
+    assert json.loads(run(capsys, "--json", "board", "list")[1])[0]["note"] == "loose USB socket"
+    assert run(capsys, "board", "note", "desk", "--clear")[1].strip() == "board 'desk' has no note"
+    code, out, err = run(capsys, "board", "note", "desk")
+    assert code == EXIT_USAGE and "give a NOTE, or --clear" in err

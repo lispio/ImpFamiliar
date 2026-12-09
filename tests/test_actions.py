@@ -323,6 +323,51 @@ def test_a_port_in_use_says_by_what(open_ctx, connected, monkeypatch):
     assert [r["in_use"] for r in rows] == [["picocom", "familiar monitor"], []]
 
 
+def test_a_note_is_written_shown_kept_by_a_rename_and_never_logged(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    assert actions.board.set_note(ctx, "desk", "  secret 1234 socket  ") == {"name": "desk", "note": "secret 1234 socket"}
+    assert actions.board.list_all(ctx)[0]["note"] == "secret 1234 socket"
+    actions.board.rename(ctx, "desk", "bench")
+    assert boards.load()["bench"].note == "secret 1234 socket"
+    assert actions.board.set_note(ctx, "bench", clear=True) == {"name": "bench", "note": None}
+    assert boards.load()["bench"].note == ""
+    assert "board note changed: desk" in _log(ctx) and "board note cleared: bench" in _log(ctx)
+    assert "secret 1234" not in _log(ctx)
+
+
+@pytest.mark.parametrize("kwargs, error", [
+    ({}, "give a NOTE, or --clear"),
+    ({"note": "x", "clear": True}, "give a NOTE, or --clear"),
+    ({"note": "   "}, "the note is empty; to take it away: --clear"),
+    ({"note": "x" * 201}, "a note has at most 200 characters"),
+    ({"note": "a\nb"}, "a note is one line of text"),
+])
+def test_a_note_must_be_one_short_line(open_ctx, connected, kwargs, error):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    with pytest.raises(UsageError, match=error):
+        actions.board.set_note(ctx, "desk", **kwargs)
+    with pytest.raises(UsageError, match="no board 'nope' in the collection"):
+        actions.board.set_note(ctx, "nope", "x")
+
+
+def test_the_details_of_a_board_hide_its_id_without_debug(open_ctx, connected):
+    connected.extend([ESP, CH])
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    data = actions.board.details(ctx, "desk")
+    assert (data["board"], data["type"], data["usb"], data["id_kind"], data["id"]) == (
+        "desk", "esp32c6-usb", "303a:1001", "usb-serial", None)
+    assert actions.board.details(ctx, "/dev/ttyUSB0")["type"] == "ch340"  # unknown: the only type that fits
+    ctx.debug = True
+    assert actions.board.details(ctx, "desk")["id"] == ESP_ID
+    with pytest.raises(UsageError, match="no board 'nope'"):
+        actions.board.details(ctx, "nope")
+
+
 def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connected):
     connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
     ctx = open_ctx()
