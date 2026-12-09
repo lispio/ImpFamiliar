@@ -1,0 +1,51 @@
+# SPDX-License-Identifier: Apache-2.0
+"""How familiar talks with the user while it works: questions, notices, the output of programs, a stop.
+
+The core never prints and never reads the terminal itself: it gets a Ui. The CLI gives TerminalUi (the questions of
+ask.py, notices on stderr, the output on stdout, Ctrl+C); the TUI will give its own, with the same meaning.
+"""
+
+import sys
+import threading
+from typing import BinaryIO, Protocol
+
+from . import ask
+
+
+class Ui(Protocol):
+    stop: threading.Event  # set by the view to stop a running program or monitor (as Ctrl+C does)
+
+    @property
+    def output(self) -> BinaryIO:
+        """Where the output of programs and of the monitor goes."""
+
+    def confirm(self, question: str, details=(), yes: bool = False) -> bool:
+        """Show the details (warnings, what would happen), then ask; yes: answered on purpose (--yes)."""
+
+    def choose(self, question: str, options: list, hint: str) -> int:
+        """The index of the option the user chooses; hint: how to say it without a question (CLI options)."""
+
+    def notice(self, text: str) -> None:
+        """A line for the user about what familiar does, not a result."""
+
+
+class TerminalUi:
+    """The terminal: questions only with a terminal (else --yes or the option in the hint), notices on stderr."""
+
+    def __init__(self):
+        self.stop = threading.Event()
+
+    @property
+    def output(self):
+        return sys.stdout.buffer
+
+    def confirm(self, question, details=(), yes=False):
+        for line in details:
+            print(line, file=sys.stderr)
+        return ask.confirm(question, yes)
+
+    def choose(self, question, options, hint):
+        return ask.choose(question, options, hint)
+
+    def notice(self, text):
+        print(f"familiar: {text}", file=sys.stderr)

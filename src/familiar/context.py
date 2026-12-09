@@ -3,10 +3,10 @@
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, log, paths, profiles, project, runner
+from . import config, log, paths, profiles, project, runner, ui
 from .errors import ConfigError, UsageError
 
 USER_FILE = "config.toml"
@@ -28,6 +28,7 @@ class Context:
     warn_after: int | None = None  # seconds; a save that may be longer gets a warning; None: no warning
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
     cwd: Path = None
+    ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""

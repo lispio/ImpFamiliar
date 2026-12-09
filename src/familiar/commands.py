@@ -8,7 +8,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import ask, boards, doctor, monitor, paths, pick, ports, profiles, project, runner, trust
+from . import boards, doctor, monitor, paths, pick, ports, profiles, project, runner, trust
 from .cli import Command, Param
 from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, ConfigError, FamiliarError, UsageError
 
@@ -110,23 +110,23 @@ def _need_project(ctx):
     return ctx.project
 
 
-def _show_commands(proj, stream):
-    print(f"{proj.path} defines these commands:", file=stream)
+def _command_lines(proj):
+    """The commands of a project configuration, as they are shown before it is trusted."""
+    lines = [f"{proj.path} defines these commands:"]
     for command in proj.commands.values():
         marks = [m for m, on in (("shell", command.shell), ("low priority", command.low_priority)) if on]
-        print(f"  {command.name}{' (' + ', '.join(marks) + ')' if marks else ''}:", file=stream)
-        for step in command.steps:
-            print(f"    {project.show(step)}", file=stream)
+        lines.append(f"  {command.name}{' (' + ', '.join(marks) + ')' if marks else ''}:")
+        lines.extend(f"    {project.show(step)}" for step in command.steps)
     if not proj.commands:
-        print("  (none)", file=stream)
+        lines.append("  (none)")
+    return lines
 
 
 def _ensure_trusted(ctx, proj, yes):
     if trust.is_trusted(ctx.profile, proj.path):
         return
-    _show_commands(proj, sys.stderr)
     question = f"Trust {proj.path.name} and let familiar run these commands in profile {ctx.profile}?"
-    if not ask.confirm(question, yes):
+    if not ctx.ui.confirm(question, _command_lines(proj), yes):
         ctx.log.info("configuration not trusted: %s", proj.path.name)
         raise FamiliarError(f"{proj.path.name} is not trusted: nothing was run")
     trust.trust(ctx.profile, proj.path)
@@ -207,7 +207,7 @@ def _maker_hint(proj, path):
     return ""
 
 
-def _variant_for(proj, command, name):
+def _variant_for(ctx, proj, command, name):
     """The variant of a run; for a command with needs and no variant given: the only one ready, or a choice."""
     if name or command.variant is None or command.needs is None:
         return project.choose_variant(proj, command, name)
@@ -215,10 +215,10 @@ def _variant_for(proj, command, name):
     if not found:
         raise UsageError(f"nothing ready for '{command.name}': it needs {command.needs}")
     if len(found) == 1:
-        print(f"familiar: {command.name}: {found[0][0].name} (the only one ready)", file=sys.stderr)
+        ctx.ui.notice(f"{command.name}: {found[0][0].name} (the only one ready)")
         return found[0][0]
     options = [f"{v.name}  made {_time(made)}" for v, made in found]
-    index = ask.choose(f"Which one for '{command.name}'?", options,
+    index = ctx.ui.choose(f"Which one for '{command.name}'?", options,
                        f"give it: familiar run {command.name} VARIANT")
     return found[index][0]
 
@@ -251,7 +251,7 @@ def _open_save(ctx, parts, given, duration, endless):
     save_path = _save_path(ctx, parts, given)
     save = runner.open_save_file(save_path)
     warn_long_save(ctx, save_path, duration, endless)
-    print(f"familiar: saving the output to {save_path}", file=sys.stderr)
+    ctx.ui.notice(f"saving the output to {save_path}")
     ctx.log.info("output saved to %s", save_path.name)
     ctx.log.debug("output path: %s", save_path)
     return save
@@ -264,7 +264,7 @@ def _target(ctx, args, command=None):
         if given:
             raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
         return None
-    return pick.pick(ctx.profile, ctx.project, args.board, args.role, args.port)
+    return pick.pick(ctx.profile, ctx.project, args.board, args.role, args.port, ctx.ui)
 
 
 def _before_board(ctx, target, what, warnings, yes):
@@ -279,9 +279,8 @@ def _before_board(ctx, target, what, warnings, yes):
         warnings = warnings + [f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
                                "(its saved output stays)."]
     if warnings:
-        for warning in warnings:
-            print(f"familiar: {target.describe()}: {warning}", file=sys.stderr)
-        if not ask.confirm(f"{what} on {target.describe()}?", yes):
+        details = [f"familiar: {target.describe()}: {warning}" for warning in warnings]
+        if not ctx.ui.confirm(f"{what} on {target.describe()}?", details, yes):
             ctx.log.info("not done: %s on %s (the user said no)", what, target.describe())
             raise FamiliarError("nothing was done")
     for holder in holders:
@@ -305,8 +304,7 @@ def warn_long_save(ctx, save_path, duration, endless):
     else:
         return
     free = shutil.disk_usage(save_path.parent).free
-    print(f"familiar: warning: the saved output may grow large: {why}; free space there now: {_gib(free)}",
-          file=sys.stderr)
+    ctx.ui.notice(f"warning: the saved output may grow large: {why}; free space there now: {_gib(free)}")
     ctx.log.warning("long save: %s", "longer than warn_after" if duration is not None else "no end")
 
 
@@ -318,7 +316,7 @@ def run(ctx, args):
         _list(ctx, proj, args.name, args.built)
         return
     command = _command(proj, args.name)
-    variant = _variant_for(proj, command, args.variant)
+    variant = _variant_for(ctx, proj, command, args.variant)
     target = _target(ctx, args, command)
     if args.extra is not None and not command.args:
         raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
@@ -362,16 +360,16 @@ def _finish(ctx, kind, label, result, total, duration_text):
     if result.status == "failed":
         message = f"step {result.step} of {total} failed with exit code {result.code}" if total > 1 else (
             f"failed with exit code {result.code}")
-        print(f"familiar: {label}: {message}", file=sys.stderr)
+        ctx.ui.notice(f"{label}: {message}")
         ctx.log.info("%s: %s: %s", kind, label, message)
         return EXIT_FAILED
     if result.status == "stopped":
-        print(f"familiar: {label}: stopped after {duration_text} (--duration)", file=sys.stderr)
+        ctx.ui.notice(f"{label}: stopped after {duration_text} (--duration)")
         ctx.log.info("%s: %s: stopped after %s (--duration), step %d of %d", kind, label, duration_text, result.step,
                      total)
         return EXIT_STOPPED
     if result.status == "interrupted":
-        print(f"familiar: {label}: stopped (Ctrl+C)", file=sys.stderr)
+        ctx.ui.notice(f"{label}: stopped (Ctrl+C)")
         ctx.log.info("%s: %s: stopped by the user (Ctrl+C), step %d of %d", kind, label, result.step, total)
         return EXIT_INTERRUPTED
     ctx.log.info("%s: %s: done", kind, label)
@@ -541,7 +539,7 @@ def output_list(ctx, args):
     ctx.emit(_json_rows(rows), "\n".join(_output_line(proj, r) for r in rows) or "no outputs")
 
 
-def _to_remove(proj, args):
+def _to_remove(ctx, proj, args):
     if args.all and args.variants:
         raise UsageError("give the variants, or --all, not both")
     if args.command is None:
@@ -557,7 +555,7 @@ def _to_remove(proj, args):
         rows = _outputs(proj, command, args.variants)
         missing = set(args.variants) - {r["variant"] for r in rows}
         for name in sorted(missing):
-            print(f"familiar: {command.name} {name}: no output, nothing to remove", file=sys.stderr)
+            ctx.ui.notice(f"{command.name} {name}: no output, nothing to remove")
         return rows
     if command.variant is not None and not args.all:
         raise UsageError(f"give the variants of '{command.name}' to remove, or --all; "
@@ -567,7 +565,7 @@ def _to_remove(proj, args):
 
 def output_remove(ctx, args):
     proj = _need_project(ctx)
-    rows = _to_remove(proj, args)
+    rows = _to_remove(ctx, proj, args)
     if not rows:
         ctx.emit([], "nothing to remove")
         return
@@ -583,9 +581,8 @@ def output_remove(ctx, args):
         problem = project.output_problem(real, path.parent.resolve() / path.name)
         if problem:
             raise ConfigError(f"{_shown(proj, path)}: an output {problem}: nothing was removed")
-    print(listing, file=sys.stderr)
     question = f"Remove these {len(rows)} folder(s) ({_mib(total)})? This cannot be undone."
-    if not ask.confirm(question, args.yes):
+    if not ctx.ui.confirm(question, [listing], args.yes):
         ctx.log.info("outputs not removed (the user said no)")
         raise FamiliarError("nothing was removed")
     for row in rows:
@@ -724,9 +721,8 @@ def board_add(ctx, args):
     if any(b.id.casefold() == board_id.casefold() for b in collection.values()):
         raise UsageError("this board is in the collection already, under another name; see: familiar board list --all")
     if boards.looks_like_id(args.name, board_id):
-        print(f"familiar: warning: the name '{args.name}' looks like an identifier (MAC or serial number); "
-              "the name goes to the logs, so a name like nexus-desk is safer: familiar board rename",
-              file=sys.stderr)
+        ctx.ui.notice(f"warning: the name '{args.name}' looks like an identifier (MAC or serial number); "
+                      "the name goes to the logs, so a name like nexus-desk is safer: familiar board rename")
     collection[args.name] = boards.Board(args.name, board_type.name, board_id)
     boards.save(collection)
     ctx.log.info("board added: %s (%s)", args.name, board_type.name)
@@ -760,8 +756,8 @@ def board_rename(ctx, args):
 def board_remove(ctx, args):
     collection = boards.load()
     _board(collection, args.name)
-    if not ask.confirm(f"Remove board '{args.name}' from the collection, with its roles in every profile?",
-                       args.yes):
+    if not ctx.ui.confirm(f"Remove board '{args.name}' from the collection, with its roles in every profile?",
+                          yes=args.yes):
         ctx.log.info("board not removed: %s (the user said no)", args.name)
         raise FamiliarError(f"board '{args.name}' was not removed")
     del collection[args.name]
@@ -802,8 +798,8 @@ def board_identify(ctx, args):
     who = f"board {known.name}" if known else port.describe()
     effect = ("The board resets: what runs on it stops, e.g. a test or a monitor." if board_type.read_id_resets
               else "The port is used for a moment: close other programs on it first, e.g. a monitor.")
-    print(f"familiar: this runs: {project.show(step)}\nfamiliar: {effect}", file=sys.stderr)
-    if not ask.confirm(f"Read the identifier of the {who}?", args.yes):
+    details = [f"familiar: this runs: {project.show(step)}", f"familiar: {effect}"]
+    if not ctx.ui.confirm(f"Read the identifier of the {who}?", details, args.yes):
         ctx.log.info("identify not done: %s (the user said no)", who)
         raise FamiliarError("nothing was done")
     ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
@@ -813,8 +809,7 @@ def board_identify(ctx, args):
         ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
         return {"failed": EXIT_FAILED, "interrupted": EXIT_INTERRUPTED}.get(result.status, EXIT_FAILED)
     ctx.log.info("identify: %s: done", who)
-    print(f"familiar: add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID",
-          file=sys.stderr)
+    ctx.ui.notice(f"add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID")
 
 
 def board_monitor(ctx, args):
@@ -842,21 +837,20 @@ def board_monitor(ctx, args):
     if reset == "rts":
         monitor.reset_rts(port)
     save = _open_save(ctx, ("monitor", name), args.save, duration, True)
-    print(f"familiar: monitor of {target.describe()} on {target.port.device}, {args.baud} baud; Ctrl+C ends it",
-          file=sys.stderr)
+    ctx.ui.notice(f"monitor of {target.describe()} on {target.port.device}, {args.baud} baud; Ctrl+C ends it")
     ctx.log.info("monitor: %s", target.describe())
     try:
-        status = monitor.run(port, sys.stdout.buffer, save, duration)
+        status = monitor.run(port, ctx.ui.output, save, duration)
     finally:
         port.close()
         if save is not None:
             save.close()
     if status == "disconnected":
-        print(f"familiar: monitor: {target.describe()} went away (disconnected)", file=sys.stderr)
+        ctx.ui.notice(f"monitor: {target.describe()} went away (disconnected)")
         ctx.log.info("monitor: %s: disconnected", target.describe())
         return EXIT_FAILED
     if status == "stopped":
-        print(f"familiar: monitor: stopped after {args.duration} (--duration)", file=sys.stderr)
+        ctx.ui.notice(f"monitor: stopped after {args.duration} (--duration)")
         ctx.log.info("monitor: %s: stopped after %s (--duration)", target.describe(), args.duration)
         return EXIT_STOPPED
     ctx.log.info("monitor: %s: ended (Ctrl+C)", target.describe())

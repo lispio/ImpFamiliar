@@ -8,7 +8,7 @@ import re
 import pytest
 import serial
 
-from familiar import boards, log, monitor, paths, pick, ports, profiles
+from familiar import ask, boards, log, monitor, paths, pick, ports, profiles
 from familiar.cli import main
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError
 
@@ -141,7 +141,7 @@ def test_the_question_lists_the_boards_and_the_answer_counts(lab, home, monkeypa
     def choose(question, options, hint):
         asked["options"] = options
         return 0
-    monkeypatch.setattr(pick.ask, "choose", choose)
+    monkeypatch.setattr(ask, "choose", choose)
     assert pick.pick("default", project_of(home)).board.name == "old"
     assert asked["options"] == ["old on /dev/ttyUSB0, role nexus (it does not present itself)",
                                 "a board not in the collection on /dev/ttyUSB0 (it does not present itself)"]
