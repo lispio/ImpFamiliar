@@ -72,8 +72,13 @@ class Panel(Vertical):
         return None if is_section(key) else key
 
     def on_data_table_row_highlighted(self, event):
-        """The cursor goes over a heading, the way it moves; the app is not told about a heading."""
-        row, key = event.cursor_row, event.row_key.value
+        """The cursor goes over a heading, the way it moves; the app is not told about a heading. An event that
+        comes late (the cursor has moved since, e.g. the table was filled again) is old news: it changes nothing."""
+        row = event.cursor_row
+        if row != event.data_table.cursor_row or row >= len(self.shown):
+            event.stop()
+            return
+        key = self.shown[row][0]  # the row there now, not the one of the event: the table may be new
         if not is_section(key):
             self.last_row = row
             return

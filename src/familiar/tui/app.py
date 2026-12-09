@@ -8,6 +8,7 @@ A run works on what is highlighted: the command, its variant, and the board (for
 """
 
 from textual.app import App, ComposeResult
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, OptionList, Static, TabbedContent
@@ -40,6 +41,7 @@ KEYS = (
     "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
     "M            the monitor with a restart of the board first (asks; Shift+m)",
     "a            add the highlighted unknown board to your collection, with a role",
+    "Delete       remove the highlighted board from your collection (asks first)",
     "x            close the tab shown (not while it runs)",
     "Tab          the next item (Shift+Tab: the one before)",
     "Enter        open a menu, choose an item; on a board: its details and its note",
@@ -125,7 +127,7 @@ class FamiliarApp(App):
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
-                ("a", "add_board", "Add board"),
+                ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close tab")]
 
     def __init__(self, ctx):
@@ -238,6 +240,8 @@ class FamiliarApp(App):
                 self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
             elif choice == "add":
                 self._add_board(data["port"])
+            elif choice == "remove":
+                self._remove_board(name)
 
         def reveal():
             try:
@@ -251,7 +255,7 @@ class FamiliarApp(App):
         title = f"board {name}" if name else f"board on {data['port']}"
         can_show = data["has_id"] and data["id"] is None
         if name:
-            buttons = [("role", "Set role"), ("edit", "Edit note")]
+            buttons = [("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
         self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), buttons,
@@ -301,6 +305,21 @@ class FamiliarApp(App):
             self.work("board add", action, done)
 
         self.push_screen(AddBoardScreen(port, self._roles()), answered)
+
+    def action_remove_board(self):
+        key = self.query_one("#boards", Panel).current()
+        if key is None or key.startswith("/"):
+            self.notify("no board of your collection is highlighted", severity="warning")
+            return
+        self._remove_board(key)
+
+    def _remove_board(self, name):
+        """Remove a board from the collection: the core asks first (No has the focus)."""
+        def done(data):
+            self.notify(f"board '{data['name']}' removed")
+            self.refresh_boards()
+
+        self.work("board remove", lambda ctx: actions.board.remove(ctx, name), done)
 
     def _set_role(self, name, role):
         if role is None:  # Esc: the role stays as it was

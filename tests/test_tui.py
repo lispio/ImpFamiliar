@@ -567,7 +567,8 @@ def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
 def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
-        assert screen.title_text == "board desk" and screen.buttons == [("role", "Set role"), ("edit", "Edit note")]
+        assert screen.title_text == "board desk" and screen.buttons == [
+            ("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
         assert "role:        nexus: the hub (in profile default)" in screen.lines
         assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
         assert "id:          hidden: Show id (i) shows it here" in screen.lines
@@ -912,5 +913,46 @@ def test_a_board_that_becomes_busy_moves_to_its_section_and_the_cursor_follows(o
         await pilot.press("s")
         await ended(pilot, app)
         assert boards_panel.headings()[0] == "── connected (1) ──" and boards_panel.current() == "desk"
+
+    drive(open_ctx(), scenario)
+
+
+# --- removing a board ---------------------------------------------------------------------------------------------------
+
+def test_remove_in_the_details_asks_first_and_a_yes_removes_it_with_its_roles(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#remove")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Remove board 'desk' from the collection, with its roles in every profile?"
+        assert app.screen.focused.id == "no"
+        await pilot.press("y")
+        await until(pilot, lambda: not app.busy)
+        await pilot.pause()
+        assert "desk" not in boards.load() and "desk" not in profiles.roles("default")
+        assert "board 'desk' removed" in app.notified
+        assert "desk" not in [r[0] for r in panel(app, "boards").rows()]
+
+    drive(open_ctx(), scenario)
+
+
+def test_delete_asks_too_and_no_keeps_the_board(open_ctx, lab):
+    async def scenario(app, pilot):
+        panel(app, "boards").query_one(DataTable).focus()
+        await pilot.press("delete")  # desk is highlighted
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("enter")  # No has the focus
+        await until(pilot, lambda: not app.busy)
+        assert "desk" in boards.load() and "board 'desk' was not removed" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_delete_on_an_unknown_board_removes_nothing(open_ctx, lab):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        await pilot.press("delete")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1 and "no board of your collection is highlighted" in app.notified
 
     drive(open_ctx(), scenario)
