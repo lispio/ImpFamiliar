@@ -132,7 +132,7 @@ Creates a profile.
 |---|---|
 | `NAME` | The name: letters, digits, `-` and `_` only. It must not exist yet. |
 | `--project DIR` | The project folder. In it and in every folder below it, this profile is chosen by itself. The folder must exist. |
-| `--project-config FILE` | The project configuration file, when it is not `familiar.toml` in the project, e.g. a file with another name or outside the project. It is checked when the profile is made. |
+| `--project-config FILE` | The project configuration file, used in every run with this profile, wherever you are. Without it, familiar looks for `familiar.toml` in the current folder and the folders above it ([which file](#the-project-configuration)). It is checked when the profile is made. |
 
 Paths are stored as absolute paths. The profile file is readable only by you.
 

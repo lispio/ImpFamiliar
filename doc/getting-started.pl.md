@@ -133,7 +133,7 @@ Tworzy profil.
 |---|---|
 | `NAZWA` | Nazwa: tylko litery, cyfry, `-` i `_`. Nie może już istnieć. |
 | `--project KATALOG` | Katalog projektu. W nim i w każdym katalogu poniżej ten profil wybiera się sam. Katalog musi istnieć. |
-| `--project-config PLIK` | Plik konfiguracji projektu, gdy nie jest to `familiar.toml` w projekcie, np. plik o innej nazwie albo poza projektem. Jest sprawdzany przy tworzeniu profilu. |
+| `--project-config PLIK` | Plik konfiguracji projektu, używany w każdym uruchomieniu z tym profilem, niezależnie od bieżącego katalogu. Bez tej opcji familiar szuka `familiar.toml` w bieżącym katalogu i w katalogach wyżej ([który plik](#konfiguracja-projektu)). Jest sprawdzany przy tworzeniu profilu. |
 
 Ścieżki są zapisywane jako bezwzględne. Plik profilu może czytać tylko jego właściciel.
 
