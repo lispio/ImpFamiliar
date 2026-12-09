@@ -8,9 +8,19 @@ Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag g
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
 
-## Unreleased
+## v0.0.2 — 2026-12-09
 
-To, co przyjdzie w 0.0.2. Opisane w [pierwszych krokach](getting-started.pl.md).
+Pierwsze TUI, nad tym samym rdzeniem co wiersz poleceń, i drobne dodatki, których potrzebowało: grupy poleceń,
+notatki o płytkach, katalogi profilu. Opisane w [pierwszych krokach](getting-started.pl.md).
+
+| Co | Wersja |
+|---|---|
+| ImpFamiliar | 0.0.2 |
+| Format konfiguracji | `v1` (`[familiar] format = "v1"`) |
+| Python | 3.12 lub nowszy |
+| System | Linux |
+| TUI | Textual 8.2 lub nowszy, poniżej 9 (dodatek `[tui]`) |
+| Sprawdzone płytki | [lista](tested-boards.pl.md) |
 
 ### Dodane
 

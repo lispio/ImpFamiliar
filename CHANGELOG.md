@@ -8,9 +8,19 @@ Notable changes of ImpFamiliar, newest first. Each heading is exactly the git ta
 
 Categories: Added, Changed, Fixed, Removed, Security, Compatibility, Known limitations.
 
-## Unreleased
+## v0.0.2 — 2026-12-09
 
-What comes in 0.0.2. Described in [getting started](doc/getting-started.md).
+The first TUI, over the same core as the command line, and the small additions it needed: groups of commands,
+notes on boards, the folders of a profile. Described in [getting started](doc/getting-started.md).
+
+| What | Version |
+|---|---|
+| ImpFamiliar | 0.0.2 |
+| Configuration format | `v1` (`[familiar] format = "v1"`) |
+| Python | 3.12 or newer |
+| System | Linux |
+| TUI | Textual 8.2 or newer, below 9 (the extra `[tui]`) |
+| Tested boards | [list](doc/tested-boards.md) |
 
 ### Added
 
