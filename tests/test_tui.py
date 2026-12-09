@@ -16,7 +16,7 @@ from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, TabbedContent  # noqa: E402
-from familiar.tui.board import BoardScreen, NoteScreen  # noqa: E402
+from familiar.tui.board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
@@ -250,7 +250,7 @@ def test_one_action_at_a_time(open_ctx, home):
 @pytest.fixture
 def lab(monkeypatch, home):
     """The project of the run tests; desk (role nexus) and an unknown board connected, old not; small is built."""
-    (home / "work" / "familiar.toml").write_text(RUN_PROJECT)
+    (home / "work" / "familiar.toml").write_text(ROLES_PROJECT)
     found = [ESP, CH]
     monkeypatch.setattr(boards, "scan", lambda: list(found))
     monkeypatch.setattr(ports, "holders", lambda device: [])
@@ -261,6 +261,10 @@ def lab(monkeypatch, home):
     (home / "work" / "build" / "small").mkdir(parents=True)
     (home / "work" / "build" / "small" / "image.bin").write_bytes(b"x" * 2**20)
     return found
+
+
+ROLES_PROJECT = RUN_PROJECT.replace('name = "nexus"\n', 'name = "nexus"\nhelp = "the hub"\n')
+assert ROLES_PROJECT != RUN_PROJECT
 
 
 def panel(app, name):
@@ -376,7 +380,7 @@ def test_the_same_boards_again_do_not_redraw_the_table(open_ctx, lab):
 
 # --- runs: r, d, s, x and the tabs ----------------------------------------------------------------------------------
 
-RUNS = RUN_PROJECT + '''
+RUNS = ROLES_PROJECT + '''
 [[commands]]
 name = "talk"
 run = ["sh", "-c", "echo one; echo two"]
@@ -563,7 +567,8 @@ def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
 def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
-        assert screen.title_text == "board desk" and screen.editable
+        assert screen.title_text == "board desk" and screen.buttons == [("role", "Set role"), ("edit", "Edit note")]
+        assert "role:        nexus: the hub (in profile default)" in screen.lines
         assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
         assert "id:          hidden: Show id (i) shows it here" in screen.lines
         assert not any(ESP_ID in line for line in screen.lines)
@@ -605,7 +610,7 @@ def test_with_debug_the_details_show_the_id_and_no_button(open_ctx, lab):
 def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "/dev/ttyUSB0")
-        assert screen.title_text == "board on /dev/ttyUSB0" and not screen.editable
+        assert screen.title_text == "board on /dev/ttyUSB0" and screen.buttons == []  # it does not present itself
         assert not screen.query("#edit") and not screen.query("#show-id")  # no note, and no id to show
         assert "id:          -" in screen.lines
 
@@ -738,5 +743,174 @@ def test_shift_m_without_a_reset_in_the_board_type_is_refused_and_opens_nothing(
         tab = await ended(pilot, app)
         assert tab.state == "error" and "board type 'esp32c6-usb' has no reset" in tab.lines()[-1]
         assert not port.closed  # never opened
+
+    drive(open_ctx(), scenario)
+
+
+# --- adding a board, its role -----------------------------------------------------------------------------------------
+
+ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
+
+
+async def add_dialog(app, pilot, lab):
+    """A new board plugged in (it presents itself), highlighted, and a: the dialog to add it."""
+    lab.append(ESP2)
+    app.refresh_boards()
+    await highlight(app, pilot, "boards", "/dev/ttyACM1")
+    await pilot.press("a")
+    await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+    return app.screen
+
+
+def test_a_adds_the_new_board_with_a_role_chosen_with_what_it_means(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await add_dialog(app, pilot, lab)
+        prompts = [str(o.prompt) for o in screen.query_one("OptionList").options]
+        assert prompts == ["(no role)", "nexus: the hub", "node"]
+        await pilot.press(*"bench")
+        await pilot.press("tab", "down", "down", "enter")  # to the roles: node
+        await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert boards.load()["bench"].id == "AA:BB:CC:00:00:02"
+        assert profiles.roles("default")["bench"] == "node"
+        assert "board 'bench' added (esp32c6-usb), role node" in app.notified
+        assert ["bench", "esp32c6-usb", "node", "connected", "/dev/ttyACM1", ""] in panel(app, "boards").rows()
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_in_the_name_adds_it_without_a_role(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"bench", "enter")
+        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        assert "bench" not in profiles.roles("default")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_wrong_name_adds_nothing_and_says_why_and_esc_adds_nothing(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"my board", "enter")
+        await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert any("invalid board name 'my board'" in m for m in app.notified)
+        await pilot.press("a")
+        await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+        await pilot.press(*"bench", "escape")
+        await pilot.pause()
+        assert set(boards.load()) == {"desk", "old"}
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_name_that_looks_like_a_mac_is_added_with_a_warning(open_ctx, lab):
+    async def scenario(app, pilot):
+        await add_dialog(app, pilot, lab)
+        await pilot.press(*"aabbcc000002", "enter")
+        await until(pilot, lambda: not app.busy and "aabbcc000002" in boards.load())
+        assert any("looks like an identifier" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_on_a_known_board_or_one_that_does_not_present_itself_only_says_why(open_ctx, lab):
+    async def scenario(app, pilot):
+        await pilot.press("a")  # desk is highlighted
+        assert "board 'desk' is in your collection already" in app.notified
+        await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        await pilot.press("a")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert any("does not present itself: add it in the command line" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_add_board_in_the_details_of_an_unknown_board(open_ctx, lab):
+    async def scenario(app, pilot):
+        lab.append(ESP2)
+        app.refresh_boards()
+        screen = await open_board(app, pilot, "/dev/ttyACM1")
+        assert screen.buttons == [("add", "Add board")]
+        await pilot.click("#add")
+        await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+
+    drive(open_ctx(), scenario)
+
+
+def test_set_role_in_the_details_shows_the_roles_and_changes_it(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#role")
+        await until(pilot, lambda: isinstance(app.screen, RoleScreen))
+        options = app.screen.query_one("OptionList")
+        assert options.highlighted == 1  # nexus, the role it has now
+        await pilot.press("up", "enter")  # (no role)
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+        assert "desk" not in profiles.roles("default")
+        assert "board 'desk' has no role in profile default" in app.notified
+        assert "role:        - (in profile default)" in app.screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+# --- the sections of the Boards panel ---------------------------------------------------------------------------------
+
+def test_the_boards_are_in_sections_shown_only_with_boards_in_them(open_ctx, lab, monkeypatch):
+    lab.append(ESP2)
+    monkeypatch.setattr(ports, "holders",
+                        lambda device: [ports.Holder(1, "picocom", False)] if device == "/dev/ttyACM0" else [])
+
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        assert boards_panel.headings() == ["── busy (1) ──", "── unknown (2) ──", "── not connected (1) ──"]
+        assert [r[0] for r in boards_panel.rows()] == ["desk", "unknown", "unknown", "old"]
+        assert boards_panel.current() == "desk"  # the cursor is never on a heading
+        lab.remove(CH)
+        lab.remove(ESP2)
+        monkeypatch.setattr(ports, "holders", lambda device: [])
+        app.refresh_boards()
+        await pilot.pause()
+        assert boards_panel.headings() == ["── connected (1) ──", "── not connected (1) ──"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_up_and_down_go_over_the_headings(open_ctx, lab):
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        boards_panel.query_one(DataTable).focus()
+        seen = []
+        for _ in range(3):  # desk, the unknown one, old: two headings between them
+            seen.append(boards_panel.current())
+            await pilot.press("down")
+            await pilot.pause()
+        seen.append(boards_panel.current())
+        assert seen == ["desk", "/dev/ttyUSB0", "old", "old"]  # at the end it stays
+        await pilot.press("up")
+        await pilot.pause()
+        assert boards_panel.current() == "/dev/ttyUSB0"
+        await pilot.press("up")
+        await pilot.pause()
+        assert boards_panel.current() == "desk"
+        await pilot.press("up")  # the first heading is above: it stays on desk
+        await pilot.pause()
+        assert boards_panel.current() == "desk"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_that_becomes_busy_moves_to_its_section_and_the_cursor_follows(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        assert boards_panel.headings()[0] == "── connected (1) ──"
+        await pilot.press("m")
+        await until(pilot, lambda: boards_panel.headings()[0] == "── busy (1) ──")
+        assert boards_panel.current() == "desk"
+        await pilot.press("s")
+        await ended(pilot, app)
+        assert boards_panel.headings()[0] == "── connected (1) ──" and boards_panel.current() == "desk"
 
     drive(open_ctx(), scenario)

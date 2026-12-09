@@ -213,7 +213,9 @@ def details(ctx, key, show_id=False):
     identifier = board.id if board else (port.serial if port else None)
     if show_id and identifier is not None:
         ctx.log.info("board id shown on screen: %s", row["board"] or row["port"])
+    roles = ctx.project.roles if ctx.project else {}
     return dict(row, type=type_name, type_help=board_type.help if board_type else None,
+                role_help=roles.get(row["role"]) or None,
                 id_kind=board_type.id if board_type else None, id_hint=board_type.id_hint if board_type else None,
                 usb=f"{port.vid}:{port.pid}" if port else None, has_id=identifier is not None,
                 id=identifier if ctx.debug or show_id else None)

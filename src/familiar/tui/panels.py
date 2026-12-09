@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The panels of the TUI: a table with a title, and a note under it when there is something to say instead."""
+"""The panels of the TUI: a table with a title, and a note under it when there is something to say instead.
+
+A table may have sections (the Boards panel): a heading row over the rows of each, only when it has some. The cursor
+never stays on a heading: Up and Down go over it, and a heading is never "the highlighted row".
+"""
 
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -10,6 +14,12 @@ from .. import actions
 
 
 NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
+SECTION = "§"  # the key of a heading row starts with it (a board name or a port never does)
+SECTIONS = ("connected", "busy", "unknown", "not connected")  # of the Boards panel, in this order
+
+
+def is_section(key):
+    return key is not None and key.startswith(SECTION)
 
 
 class Table(DataTable):
@@ -46,18 +56,34 @@ class Panel(Vertical):
         super().__init__(id=id)
         self.border_title, self.columns = title, columns
         self.note = ""
-        self.shown = []  # the rows (key, cells) in the table now
+        self.shown = []  # the rows (key, cells) in the table now, headings too
+        self.last_row = 0  # the row the cursor was on: which way it goes over a heading
 
     def compose(self):
         yield Table(cursor_type="row")
         yield Static(classes="note", markup=False)
 
     def current(self):
-        """The key of the highlighted row, or None."""
+        """The key of the highlighted row, or None (also on a heading)."""
         table = self.query_one(DataTable)
         if not table.row_count:
             return None
-        return table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        key = table.coordinate_to_cell_key(table.cursor_coordinate).row_key.value
+        return None if is_section(key) else key
+
+    def on_data_table_row_highlighted(self, event):
+        """The cursor goes over a heading, the way it moves; the app is not told about a heading."""
+        row, key = event.cursor_row, event.row_key.value
+        if not is_section(key):
+            self.last_row = row
+            return
+        event.stop()
+        table = event.data_table
+        step = 1 if row >= self.last_row else -1
+        for target in (row + step, row - step):
+            if 0 <= target < table.row_count and not is_section(self.shown[target][0]):
+                table.move_cursor(row=target)
+                return
 
     def opened(self):
         key = self.current()
@@ -65,8 +91,14 @@ class Panel(Vertical):
             self.post_message(self.Opened(self, key))
 
     def rows(self):
+        """The rows in the table as text, without the headings."""
         table = self.query_one(DataTable)
-        return [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)]
+        return [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)
+                if not is_section(self.shown[i][0])]
+
+    def headings(self):
+        """The headings in the table, as text, in their order."""
+        return [cells[0] for key, cells in self.shown if is_section(key)]
 
     def show(self, rows, note=""):
         """Put rows in the table; the row highlighted before stays highlighted if it is still there. The same rows
@@ -85,6 +117,9 @@ class Panel(Vertical):
             keys.append(key)
         if before in keys:
             table.move_cursor(row=keys.index(before))
+        elif keys:  # the first row that is not a heading
+            table.move_cursor(row=next((i for i, key in enumerate(keys) if not is_section(key)), 0))
+        self.last_row = table.cursor_row
         self.shown, self.note = rows, note
         widget = self.query_one(".note", Static)
         widget.update(note)
@@ -97,9 +132,18 @@ def board_state(row):
     return f"busy ({', '.join(row['in_use'])})" if row["in_use"] else "connected"
 
 
+def board_section(row):
+    if row["port"] is None:
+        return "not connected"
+    if not row["board"]:
+        return "unknown"
+    return "busy" if row["in_use"] else "connected"
+
+
 def board_rows(rows):
-    """The rows of familiar board list --all: (board, type, role, state, port, note); a key for each."""
-    found = []
+    """The rows of familiar board list --all: (board, type, role, state, port, note), a key for each, in sections
+    (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
+    sections = {name: [] for name in SECTIONS}
     for r in rows:
         if r["board"]:
             name = r["board"]
@@ -111,8 +155,14 @@ def board_rows(rows):
         note = r["note"] or ""
         if len(note) > NOTE_SHOWN:
             note = note[:NOTE_SHOWN - 1] + "…"
-        found.append((r["board"] or r["port"],
-                      (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-", note)))
+        sections[board_section(r)].append((r["board"] or r["port"],
+                                           (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-",
+                                            note)))
+    found = []
+    for name, entries in sections.items():
+        if entries:
+            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "")))
+            found.extend(entries)
     return found
 
 

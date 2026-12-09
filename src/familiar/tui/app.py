@@ -13,9 +13,9 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, OptionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
-from .. import __version__, actions, log, project
+from .. import __version__, actions, boards, log, project
 from ..errors import FamiliarError
-from .board import BoardScreen, NoteScreen, board_lines
+from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
 from .output import OutputPane, TabOutput
 from .panels import Panel, board_rows, variant_rows
 from .ui import ConfirmScreen, TuiUi
@@ -39,6 +39,7 @@ KEYS = (
     "s            stop the run",
     "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
     "M            the monitor with a restart of the board first (asks; Shift+m)",
+    "a            add the highlighted unknown board to your collection, with a role",
     "x            close the tab shown (not while it runs)",
     "Tab          the next item (Shift+Tab: the one before)",
     "Enter        open a menu, choose an item; on a board: its details and its note",
@@ -124,6 +125,7 @@ class FamiliarApp(App):
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
+                ("a", "add_board", "Add board"),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close tab")]
 
     def __init__(self, ctx):
@@ -219,7 +221,8 @@ class FamiliarApp(App):
             self.show_board(event.key)
 
     def show_board(self, key):
-        """The details of the board key (a name, or the port of an unknown board); Edit note for a known one."""
+        """The details of the board key (a name, or the port of an unknown board): Set role and Edit note for a
+        board of the collection, Add board for an unknown one that presents itself."""
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
@@ -231,6 +234,10 @@ class FamiliarApp(App):
         def answered(choice):
             if choice == "edit":
                 self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
+            elif choice == "role":
+                self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
+            elif choice == "add":
+                self._add_board(data["port"])
 
         def reveal():
             try:
@@ -243,8 +250,69 @@ class FamiliarApp(App):
 
         title = f"board {name}" if name else f"board on {data['port']}"
         can_show = data["has_id"] and data["id"] is None
-        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), name is not None,
+        if name:
+            buttons = [("role", "Set role"), ("edit", "Edit note")]
+        else:
+            buttons = [("add", "Add board")] if presents_itself(data) else []
+        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), buttons,
                                      reveal if can_show else None), answered)
+
+    def _roles(self):
+        """The roles of the project, {name: what it means}; empty: any name."""
+        return self.ctx.project.roles if self.ctx.project else {}
+
+    def action_add_board(self):
+        key = self.query_one("#boards", Panel).current()
+        if key is None:
+            self.notify("no board to add", severity="warning")
+            return
+        if not key.startswith("/"):
+            self.notify(f"board '{key}' is in your collection already", severity="warning")
+            return
+        try:
+            data = actions.board.details(self.ctx, key)
+        except FamiliarError as e:
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        if not presents_itself(data):
+            self.notify(f"the board on {key} does not present itself: add it in the command line, "
+                        f"familiar board add NAME --port {key} --id ID", severity="warning", timeout=10)
+            return
+        self._add_board(key)
+
+    def _add_board(self, port):
+        def answered(found):
+            if found is None:  # Esc, Cancel
+                return
+            name, role = found
+
+            def action(ctx):
+                if role:
+                    boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
+                data = actions.board.add(ctx, name, port=port)
+                if role:
+                    actions.board.set_role(ctx, name, role)
+                return data
+
+            def done(data):
+                self.notify(f"board '{data['name']}' added ({data['type']})" + (f", role {role}" if role else ""))
+                self.refresh_boards()
+
+            self.work("board add", action, done)
+
+        self.push_screen(AddBoardScreen(port, self._roles()), answered)
+
+    def _set_role(self, name, role):
+        if role is None:  # Esc: the role stays as it was
+            return
+
+        def done(data):
+            self.notify(f"board '{name}' " + (f"is {data['role']}" if data["role"] else "has no role") +
+                        f" in profile {self.ctx.profile}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board role", lambda ctx: actions.board.set_role(ctx, name, role or None, clear=not role), done)
 
     def _save_note(self, name, text):
         if text is None:  # Esc, Cancel: the note stays as it was
