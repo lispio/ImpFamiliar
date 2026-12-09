@@ -362,6 +362,10 @@ def test_the_details_of_a_board_hide_its_id_without_debug(open_ctx, connected):
     assert (data["board"], data["type"], data["usb"], data["id_kind"], data["id"]) == (
         "desk", "esp32c6-usb", "303a:1001", "usb-serial", None)
     assert actions.board.details(ctx, "/dev/ttyUSB0")["type"] == "ch340"  # unknown: the only type that fits
+    assert data["has_id"] and ESP_ID not in _log(ctx)
+    shown = actions.board.details(ctx, "desk", show_id=True)
+    assert shown["id"] == ESP_ID and "board id shown on screen: desk" in _log(ctx) and ESP_ID not in _log(ctx)
+    assert not actions.board.details(ctx, "/dev/ttyUSB0", show_id=True)["has_id"]  # it does not present itself
     ctx.debug = True
     assert actions.board.details(ctx, "desk")["id"] == ESP_ID
     with pytest.raises(UsageError, match="no board 'nope'"):

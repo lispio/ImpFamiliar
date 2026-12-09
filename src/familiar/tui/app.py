@@ -223,8 +223,19 @@ class FamiliarApp(App):
             if choice == "edit":
                 self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
 
+        def reveal():
+            try:
+                shown = actions.board.details(self.ctx, key, show_id=True)
+            except FamiliarError as e:
+                self._failed("board id", e)
+                self.notify(str(e), severity="error", timeout=10)
+                return None
+            return board_lines(shown, self.ctx.profile)
+
         title = f"board {name}" if name else f"board on {data['port']}"
-        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), name is not None), answered)
+        can_show = data["has_id"] and data["id"] is None
+        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), name is not None,
+                                     reveal if can_show else None), answered)
 
     def _save_note(self, name, text):
         if text is None:  # Esc, Cancel: the note stays as it was

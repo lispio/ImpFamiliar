@@ -199,9 +199,10 @@ def set_note(ctx, name, note=None, clear=False):
     return {"name": name, "note": note or None}
 
 
-def details(ctx, key):
+def details(ctx, key, show_id=False):
     """Everything familiar knows of one board: the row of list_all (key: the name of a board of the collection, or
-    the port of an unknown one), its board type and USB IDs; the identifier only with --debug."""
+    the port of an unknown one), its board type and USB IDs; the identifier only with --debug, or show_id (the user
+    asks to see it on the screen: logged, without the identifier). has_id: whether there is one to show."""
     row = next((r for r in list_all(ctx, all_=True) if (r["board"] or r["port"]) == key), None)
     if row is None:
         raise UsageError(f"no board '{key}'; see: familiar board list --all")
@@ -210,9 +211,12 @@ def details(ctx, key):
     port = next((p for p in boards.scan() if p.device == row["port"]), None) if row["port"] else None
     board = boards.load().get(row["board"]) if row["board"] else None
     identifier = board.id if board else (port.serial if port else None)
+    if show_id and identifier is not None:
+        ctx.log.info("board id shown on screen: %s", row["board"] or row["port"])
     return dict(row, type=type_name, type_help=board_type.help if board_type else None,
                 id_kind=board_type.id if board_type else None, id_hint=board_type.id_hint if board_type else None,
-                usb=f"{port.vid}:{port.pid}" if port else None, id=identifier if ctx.debug else None)
+                usb=f"{port.vid}:{port.pid}" if port else None, has_id=identifier is not None,
+                id=identifier if ctx.debug or show_id else None)
 
 
 def target(ctx, command=None, board=None, role=None, port=None):

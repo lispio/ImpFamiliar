@@ -561,7 +561,7 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
         screen = await open_board(app, pilot, "desk")
         assert screen.title_text == "board desk" and screen.editable
         assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
-        assert "id:          hidden: start familiar with --debug to see it" in screen.lines
+        assert "id:          hidden: Show id (i) shows it here" in screen.lines
         assert not any(ESP_ID in line for line in screen.lines)
         await pilot.press("escape")
         await pilot.pause()
@@ -570,13 +570,30 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     drive(open_ctx(), scenario)
 
 
-def test_with_debug_the_details_show_the_id(open_ctx, lab):
+def test_show_id_shows_it_in_this_window_only(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        await pilot.click("#show-id")
+        await pilot.pause()
+        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
+        await pilot.press("escape")
+        await pilot.pause()
+        screen = await open_board(app, pilot, "desk")  # opened again: hidden again
+        assert not any(ESP_ID in line for line in screen.lines)
+        await pilot.press("i")
+        await pilot.pause()
+        assert f"id:          {ESP_ID}" in screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+def test_with_debug_the_details_show_the_id_and_no_button(open_ctx, lab):
     ctx = open_ctx()
     ctx.debug = True
 
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
-        assert f"id:          {ESP_ID}" in screen.lines
+        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
 
     drive(ctx, scenario)
 
@@ -585,7 +602,8 @@ def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "/dev/ttyUSB0")
         assert screen.title_text == "board on /dev/ttyUSB0" and not screen.editable
-        assert not screen.query("#edit")
+        assert not screen.query("#edit") and not screen.query("#show-id")  # no note, and no id to show
+        assert "id:          -" in screen.lines
 
     drive(open_ctx(), scenario)
 

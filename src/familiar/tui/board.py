@@ -22,8 +22,8 @@ def board_lines(data, profile):
         name = "unknown board"
     if data["id"] is not None:
         identifier = data["id"]
-    elif data["board"] or data["port"]:
-        identifier = "hidden: start familiar with --debug to see it"
+    elif data["has_id"]:
+        identifier = "hidden: Show id (i) shows it here"
     else:
         identifier = "-"
     type_text = data["type"] or "-"
@@ -48,9 +48,10 @@ def board_lines(data, profile):
 
 
 class BoardScreen(ModalScreen):
-    """The details of a board: dismissed with "edit" (Edit note), or None (Close, Esc)."""
+    """The details of a board: dismissed with "edit" (Edit note), or None (Close, Esc). reveal: a function that gives
+    the lines with the identifier (Show id, i), or None when there is none to show or it is shown already."""
 
-    BINDINGS = [("escape", "dismiss", "Close")]
+    BINDINGS = [("escape", "dismiss", "Close"), ("i", "show_id", "Show id")]
     DEFAULT_CSS = """
     BoardScreen { align: center middle; }
     BoardScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
@@ -60,24 +61,41 @@ class BoardScreen(ModalScreen):
     BoardScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, title, lines, editable):
+    def __init__(self, title, lines, editable, reveal=None):
         super().__init__()
-        self.title_text, self.lines, self.editable = title, list(lines), editable
+        self.title_text, self.lines, self.editable, self.reveal = title, list(lines), editable, reveal
 
     def compose(self):
         with Vertical():
             yield Static(self.title_text, classes="title", markup=False)
-            yield Static("\n".join(self.lines), markup=False)
+            yield Static("\n".join(self.lines), id="lines", markup=False)
             with Horizontal():
                 if self.editable:
                     yield Button("Edit note", id="edit")
+                if self.reveal:
+                    yield Button("Show id", id="show-id")
                 yield Button("Close", id="close")
 
     def on_mount(self):
         self.query_one("#close").focus()
 
     def on_button_pressed(self, event):
+        if event.button.id == "show-id":
+            self.action_show_id()
+            return
         self.dismiss("edit" if event.button.id == "edit" else None)
+
+    def action_show_id(self):
+        """The identifier in this window only: closed, it is hidden again."""
+        if not self.reveal:
+            return
+        lines = self.reveal()
+        if lines is None:  # it could not be read (e.g. the board went away): the app has said why
+            return
+        self.lines, self.reveal = lines, None
+        self.query_one("#lines", Static).update("\n".join(lines))
+        self.query_one("#show-id").remove()
+        self.query_one("#close").focus()
 
 
 class NoteScreen(ModalScreen):
