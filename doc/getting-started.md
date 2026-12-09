@@ -96,7 +96,7 @@ pip install -e "ImpFamiliar[dev,tui]"    # [tui]: also the TUI
 the environment is active (`source ~/src/.venv/bin/activate`), or as `~/src/.venv/bin/familiar`.
 `python -m familiar` works too.
 
-Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.1`
+Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.2`
 (pipx makes its own environment); for the TUI then `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. How a run works
@@ -122,7 +122,7 @@ They go **before** the command: `familiar --profile lab config check`, not `fami
 | Option | What it does |
 |---|---|
 | `--help`, `-h` | Help. Also after a command or a group: `familiar profile --help`, `familiar profile create -h`. |
-| `--version` | Prints `familiar 0.0.1`. |
+| `--version` | Prints `familiar 0.0.2`. |
 | `--profile NAME` | Uses this profile for this run only. The profile must exist. |
 | `--config FILE` | The project configuration file for this run, with any name. It must exist and be a valid configuration. |
 | `--path NAME=DIR` | A path for this run only, over the project and the profile, e.g. `--path logs=/media/card` ([paths](#paths)). `DIR` is relative to the current folder. May be given several times. |
@@ -954,7 +954,7 @@ and `output remove`, `script list` and `script run`, `config check`, `doctor`, a
 shows up in the log of another.
 
 ```text
-2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.1, run, profile lab (chosen by project folder)
+2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.2, run, profile lab (chosen by project folder)
 2026-12-06T18:02:11+01:00 INFO project configuration: familiar.toml
 2026-12-06T18:02:14+01:00 INFO configuration trusted: familiar.toml
 2026-12-06T18:02:14+01:00 INFO run: build big (1 step)
