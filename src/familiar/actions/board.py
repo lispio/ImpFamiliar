@@ -226,7 +226,7 @@ def identify(ctx, device, type_name=None, yes=False):
         raise FamiliarError("nothing was done")
     ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
                  ", the board resets" if board_type.read_id_resets else "")
-    result = runner.run([step], ctx.cwd)
+    result = runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
     if result.status != "ok":
         ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
     else:

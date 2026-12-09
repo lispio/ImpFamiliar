@@ -110,7 +110,8 @@ def run(ctx, planned, save=None, duration=None, duration_text=None):
                  "" if planned.arguments == 1 else "s")
     ctx.log.debug("script path: %s", planned.path)
     try:
-        result = runner.run([planned.step], planned.cwd, save=save_file, duration=duration)
+        result = runner.run([planned.step], planned.cwd, save=save_file, duration=duration, out=ctx.ui.output,
+                            stop=ctx.ui.stop, direct=ctx.ui.direct)
     finally:
         if save_file is not None:
             save_file.close()

@@ -2,6 +2,7 @@
 """The actions (the core) with a FakeUi: what they ask, and what a yes or a no does, without a terminal."""
 
 import os
+import threading
 
 import pytest
 
@@ -227,10 +228,11 @@ def test_scripts_are_listed_with_what_they_do(open_ctx, scripts):
                     {"name": "tool", "help": ""}]
 
 
-def test_a_plan_runs_nothing(open_ctx, scripts, capfd):
-    planned = actions.script.plan(open_ctx(), "hello", ["a", "b"])
+def test_a_plan_runs_nothing(open_ctx, scripts):
+    ctx = open_ctx()
+    planned = actions.script.plan(ctx, "hello", ["a", "b"])
     assert planned.step == ["bash", str(scripts.resolve() / "hello.sh"), "a", "b"] and planned.arguments == 2
-    assert capfd.readouterr().out == ""
+    assert ctx.ui.output.getvalue() == b""
 
 
 @pytest.mark.parametrize("name, error", [
@@ -251,7 +253,8 @@ def test_no_scripts_folder_is_a_configuration_error(open_ctx):
 def test_a_run_is_saved_logged_and_its_end_told(open_ctx, scripts, capfd):
     ctx = open_ctx()
     result = actions.script.run(ctx, actions.script.plan(ctx, "hello", ["a"]), save="")
-    assert result.status == "ok" and capfd.readouterr().out == "hello a\n"
+    assert result.status == "ok" and ctx.ui.output.getvalue() == b"hello a\n"
+    assert capfd.readouterr().out == ""  # nothing goes to the terminal past the view
     saved = ctx.ui.notices[0].removeprefix("saving the output to ")
     assert open(saved).read().endswith(" hello a\n")
     assert "script: hello.sh (1 argument)" in _log(ctx) and "script: hello.sh: done" in _log(ctx)
@@ -620,7 +623,7 @@ def bench(monkeypatch, home):
     return home / "work"
 
 
-def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench, capfd):
+def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench):
     ctx = open_ctx(False)
     with pytest.raises(FamiliarError, match="nothing was done"):
         actions.board.identify(ctx, "/dev/ttyUSB0")
@@ -628,14 +631,14 @@ def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench, capfd):
     assert question == "Read the identifier of the unknown board on /dev/ttyUSB0 (QinHeng)?"
     assert details == ["familiar: this runs: sh -c 'echo id of $0' /dev/ttyUSB0",
                        "familiar: The board resets: what runs on it stops, e.g. a test or a monitor."]
-    assert capfd.readouterr().out == ""
+    assert ctx.ui.output.getvalue() == b""
 
 
-def test_identify_after_a_yes_reads_it_and_logs_a_user_action(open_ctx, bench, capfd):
+def test_identify_after_a_yes_reads_it_and_logs_a_user_action(open_ctx, bench):
     ctx = open_ctx(True)
     result, port, board_type = actions.board.identify(ctx, "/dev/ttyUSB0")
     assert result.status == "ok" and board_type.name == "ch340"
-    assert capfd.readouterr().out == "id of /dev/ttyUSB0\n"
+    assert ctx.ui.output.getvalue() == b"id of /dev/ttyUSB0\n"
     assert "user action: read the identifier of the unknown board on /dev/ttyUSB0 (QinHeng) (ch340), the board " \
            "resets" in _log(ctx)
 
@@ -699,7 +702,7 @@ def test_a_reset_with_a_command_comes_before_the_port_is_open(open_ctx, bench, s
 
 
 def test_a_board_that_goes_away_ends_the_monitor(open_ctx, bench, monkeypatch, serial_port):
-    monkeypatch.setattr(serial_monitor, "run", lambda port, out, save, duration: "disconnected")
+    monkeypatch.setattr(serial_monitor, "run", lambda port, out, save, duration, stop=None: "disconnected")
     ctx = open_ctx()
     assert actions.monitor.watch(ctx, board_name="desk") == "disconnected"
     assert ctx.ui.notices[-1] == "monitor: desk went away (disconnected)"
@@ -708,3 +711,12 @@ def test_a_board_that_goes_away_ends_the_monitor(open_ctx, bench, monkeypatch, s
 def test_the_speed_must_be_positive(open_ctx, bench):
     with pytest.raises(UsageError, match="--baud must be a positive number"):
         actions.monitor.watch(open_ctx(), board_name="desk", baud=0)
+
+
+def test_a_run_stopped_from_the_view_is_interrupted_and_told(open_ctx, lab):
+    (lab / "familiar.toml").write_text(RUN_PROJECT + '\n[[commands]]\nname = "long"\nrun = ["sleep", "30"]\n')
+    ctx = open_ctx(True)
+    threading.Timer(0.3, ctx.ui.stop.set).start()
+    result = actions.run.run(ctx, actions.run.plan(ctx, "long"))
+    assert result.status == "interrupted" and ctx.ui.notices[-1].startswith("long: stopped")
+    assert "run: long: stopped by the user" in _log(ctx)

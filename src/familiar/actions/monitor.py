@@ -29,7 +29,7 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
         ctx.log.info("user action: reset of %s for the monitor", chosen.describe())
     if how is not None and how != "rts":
         step = [a.replace("{port}", chosen.port.device) for a in how]
-        if runner.run([step], ctx.cwd).status != "ok":
+        if runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct).status != "ok":
             raise FamiliarError(f"the reset of {chosen.describe()} failed: the monitor was not started")
     opened = serial_monitor.open_port(chosen.port.device, baud)
     if how == "rts":
@@ -38,7 +38,7 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; Ctrl+C ends it")
     ctx.log.info("monitor: %s", chosen.describe())
     try:
-        status = serial_monitor.run(opened, ctx.ui.output, save_file, duration)
+        status = serial_monitor.run(opened, ctx.ui.output, save_file, duration, ctx.ui.stop)
     finally:
         opened.close()
         if save_file is not None:

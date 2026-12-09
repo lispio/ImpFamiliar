@@ -4,6 +4,8 @@ flashing and resetting real boards is a manual test."""
 
 import io
 import re
+import threading
+import time
 
 import pytest
 import serial
@@ -250,6 +252,14 @@ def test_monitor_shows_what_comes_and_saves_lines_with_the_time():
     assert [stamped.fullmatch(line)[1] for line in save.getvalue().decode().splitlines()] == ["hello", "wor"]
 
 
+def test_a_stop_from_the_view_ends_the_monitor():
+    stop = threading.Event()
+    threading.Timer(0.2, stop.set).start()
+    started = time.monotonic()
+    assert monitor.run(loop_port(b"hello\n"), io.BytesIO(), stop=stop) == "interrupted"
+    assert time.monotonic() - started < 5
+
+
 def test_monitor_ends_when_the_board_goes_away():
     class Gone:
         def read(self, size):
@@ -287,7 +297,7 @@ def test_board_monitor_without_a_board(capfd, lab):
 def test_board_monitor_warns_about_a_save_without_an_end(capfd, lab, monkeypatch):
     lab.append(ESP)
     monkeypatch.setattr(monitor, "open_port", lambda device, baud: loop_port(b""))
-    monkeypatch.setattr(monitor, "run", lambda port, out, save, duration: "interrupted")
+    monkeypatch.setattr(monitor, "run", lambda port, out, save, duration, stop=None: "interrupted")
     code, out, err = cli(capfd, "board", "monitor", "--save")
     assert code == 130 and "the file grows until you stop it (Ctrl+C)" in err
 
