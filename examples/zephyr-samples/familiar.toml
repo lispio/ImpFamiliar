@@ -38,7 +38,7 @@ role = "sample"
 
 [[commands]]
 name = "build"
-help = "build a sample into {builds}/<sample>"
+help = "build a sample into build/<sample>"
 variant = "sample"
 output = "{builds}/{sample.name}"
 run = ["west", "build", "-p", "auto", "-b", "{sample.west_board}", "-d", "{builds}/{sample.name}",
