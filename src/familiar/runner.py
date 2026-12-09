@@ -7,7 +7,11 @@ analysed later against the real time. Without a save file the programs write to 
 and interactive questions work as usual); with one they write to a pipe, so some programs drop their colours.
 
 A time limit (--duration) stops the running program: first politely (SIGTERM), after 5 s for good (SIGKILL).
-Ctrl+C stops it the same way. Neither is a failure of the program, so they have their own results.
+Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. a button of the TUI). None of them is
+a failure of the program, so they have their own results.
+
+A view without a terminal (the TUI) asks for the output always through the pipe (direct=False): then programs that
+ask questions themselves cannot be answered, and some drop their colours.
 """
 
 import os
@@ -24,6 +28,7 @@ from .errors import FamiliarError, UsageError
 _DURATION = re.compile(r"([1-9][0-9]*)([smhd])")
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 STOP_WAIT_S = 5
+POLL_S = 0.1  # how often a running program is checked for a stop from the view
 
 
 @dataclass(frozen=True)
@@ -60,8 +65,9 @@ def _copy(stream, out, save):
     for line in iter(stream.readline, b""):
         out.write(line)
         out.flush()
-        save.write(_stamp() + b" " + line)
-        save.flush()
+        if save is not None:
+            save.write(_stamp() + b" " + line)
+            save.flush()
 
 
 def _stop(proc):
@@ -78,35 +84,55 @@ def _join(reader):
         reader.join(timeout=STOP_WAIT_S)
 
 
-def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, out=None):
-    """Run the steps one after another; the first that fails, or a stop, ends the run."""
+def _wait(proc, deadline, stop):
+    """The exit code of the program; "stopped" when the time is up, "interrupted" when the view stops it.
+    Ctrl+C (KeyboardInterrupt) goes through to the caller."""
+    while True:
+        timeout = None if stop is None else POLL_S
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return "stopped"
+            timeout = remaining if timeout is None else min(timeout, remaining)
+        if stop is not None and stop.is_set():
+            return "interrupted"
+        try:
+            return proc.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            continue
+
+
+def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, out=None, stop=None, direct=True):
+    """Run the steps one after another; the first that fails, or a stop, ends the run.
+    out: where the output goes (default: stdout); stop: an Event a view sets to stop the run; direct: without a
+    save, programs write to the terminal themselves (False: always through the pipe to out)."""
     out = sys.stdout.buffer if out is None else out
     deadline = time.monotonic() + duration if duration else None
     for number, step in enumerate(steps, 1):
+        if stop is not None and stop.is_set():
+            return Result("interrupted", number, None)
         options = {"cwd": cwd, "shell": shell}
         if low_priority:
             options["preexec_fn"] = lambda: os.nice(19)
-        if save is not None:
+        piped = save is not None or not direct
+        if piped:
             options.update(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         try:
             proc = subprocess.Popen(step, **options)
         except FileNotFoundError:
             raise FamiliarError(f"step {number}: program not found: {step[0]}") from None
         reader = None
-        if save is not None:
+        if piped:
             reader = threading.Thread(target=_copy, args=(proc.stdout, out, save), daemon=True)
             reader.start()
         try:
-            remaining = None if deadline is None else max(0.0, deadline - time.monotonic())
-            code = proc.wait(timeout=remaining)
-        except subprocess.TimeoutExpired:
-            _stop(proc)
-            _join(reader)
-            return Result("stopped", number, proc.returncode)
+            code = _wait(proc, deadline, stop)
         except KeyboardInterrupt:
+            code = "interrupted"
+        if code in ("stopped", "interrupted"):
             _stop(proc)
             _join(reader)
-            return Result("interrupted", number, proc.returncode)
+            return Result(code, number, proc.returncode)
         _join(reader)
         if code != 0:
             return Result("failed", number, code)

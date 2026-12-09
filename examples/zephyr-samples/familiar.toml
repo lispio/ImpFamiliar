@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# ImpFamiliar: Zephyr samples on a Seeed XIAO ESP32-C6.
+#
+# Samples of Zephyr are known to work, so when something fails here, look at familiar or at this file first, not
+# at the code on the board. To use it: copy this file into a folder of its own inside your west workspace (west
+# finds its workspace from the current folder), e.g. ~/src/familiar-samples/familiar.toml, next to ~/src/zephyr.
+#
+#   familiar run                          # the commands
+#   familiar run talk                     # a quick check: no board, no build
+#   familiar run build hello_world        # build into build/hello_world
+#   familiar board add xiao-1             # the connected XIAO goes into your collection
+#   familiar board role xiao-1 sample     # its role in this profile
+#   familiar run flash hello_world --role sample
+#   familiar board monitor --role sample --reset
+#
+# Guide: doc/getting-started.md of ImpFamiliar.
+
+[familiar]
+format = "v1"
+
+# workdir: the folder of this file (the default). The builds go to build/ in it.
+[paths]
+zephyr = "../zephyr"   # the zephyr folder of the workspace; another place: [paths] in the profile, or --path
+
+# The samples, each with the Zephyr board it is built for. Another board: one more entry with its west_board.
+[[variants.sample]]
+name = "hello_world"
+help = "prints Hello World and the board name on the serial console (good for the monitor)"
+path = "samples/hello_world"
+west_board = "xiao_esp32c6/esp32c6/hpcore"
+role = "sample"
+
+[[variants.sample]]
+name = "blinky"
+help = "blinks the LED led0 and prints its state (fails to build if the board has no led0)"
+path = "samples/basic/blinky"
+west_board = "xiao_esp32c6/esp32c6/hpcore"
+role = "sample"
+
+# group: the section a command is shown in (familiar run, the TUI); the commands without one come last, in "other".
+# Two commands without a board or a build: to see how familiar runs a command and how a run is stopped.
+[[commands]]
+name = "talk"
+group = "try"
+help = "writes two lines and ends: a quick check that commands run"
+run = ["sh", "-c", "echo one; echo two"]
+
+[[commands]]
+name = "long"
+group = "try"
+help = "waits 30 seconds and ends: try stopping it (s in the TUI, Ctrl+C in the terminal)"
+run = ["sleep", "30"]
+
+[[commands]]
+name = "build"
+group = "build"
+help = "build a sample into build/<sample>"
+variant = "sample"
+output = "{builds}/{sample.name}"
+run = ["west", "build", "-p", "auto", "-b", "{sample.west_board}", "-d", "{builds}/{sample.name}",
+       "{zephyr}/{sample.path}"]
+
+# --esp-device is for Espressif boards; other boards need the options of their own west runner.
+[[commands]]
+name = "flash"
+group = "board"
+help = "flash a built sample to a board"
+variant = "sample"
+needs = "{builds}/{sample.name}/zephyr/zephyr.bin"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{sample.name}", "--esp-device", "{port}"]
+
+[[commands]]
+name = "flash-erase"
+group = "board"
+help = "erase the whole flash of a board, then flash a built sample"
+variant = "sample"
+needs = "{builds}/{sample.name}/zephyr/zephyr.bin"
+board = true
+interrupts = """The whole flash is erased first: all data on the board is lost. Then the board restarts with \
+the new firmware."""
+run = ["west", "flash", "-d", "{builds}/{sample.name}", "--esp-device", "{port}", "--erase"]
+
+# The built-in USB JTAG/serial presents itself: its USB serial number is the identifier. read_id is there for
+# familiar board identify, which reads the MAC with esptool (v5) and resets the board.
+[[types]]
+name = "xiao-esp32c6"
+help = "Seeed Studio XIAO ESP32-C6 (built-in USB JTAG/serial)"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+id_hint = "esptool --port {port} read-mac"
+read_id = ["esptool", "--port", "{port}", "read-mac"]
+read_id_resets = true
+
+[[roles]]
+name = "sample"
+help = "a board for the Zephyr samples"

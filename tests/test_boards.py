@@ -116,6 +116,26 @@ def test_collection_is_saved_privately_and_read_back():
     assert stat.S_IMODE(boards.boards_path().stat().st_mode) == 0o600
 
 
+def test_a_note_is_saved_with_its_letters_and_read_back():
+    collection = {"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, 'luźne gniazdo "USB" \\ stare')}
+    boards.save(collection)
+    assert boards.load() == collection
+    assert 'note = "luźne gniazdo \\"USB\\" \\\\ stare"' in boards.boards_path().read_text()
+
+
+@pytest.mark.parametrize("note, error", [
+    ('"one\\ntwo"', "a note is one line of text, without control characters"),
+    ('"a\\tb"', "a note is one line of text, without control characters"),
+    (f'"{"x" * 201}"', "a note has at most 200 characters \\(this one: 201\\)"),
+    ("1", "note must be a string"),
+])
+def test_a_note_in_the_file_is_checked(note, error):
+    boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
+    boards.boards_path().write_text(HEAD + f'[[boards]]\nname = "a"\ntype = "t"\nid = "{ESP_ID}"\nnote = {note}\n')
+    with pytest.raises(ConfigError, match=f"board 'a': {error}"):
+        boards.load()
+
+
 def test_collection_refuses_the_same_id_twice():
     boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
     boards.boards_path().write_text(HEAD + f'[[boards]]\nname = "a"\ntype = "t"\nid = "{ESP_ID}"\n'

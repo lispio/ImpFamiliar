@@ -316,3 +316,17 @@ def test_ready_variants_are_the_ones_with_their_needs_file(home):
 
 def test_unknown_value_in_output_or_needs(home):
     assert "unknown value {build}" in error_of(home, BUILDS.replace("{builds}/{app.name}/image.bin", "{build}/x"))
+
+
+def test_a_group_is_a_name(home):
+    command = HEAD + '[[commands]]\nname = "x"\nrun = ["a"]\n'
+    assert load(home, command + 'group = "checks"\n').commands["x"].group == "checks"
+    assert load(home, command).commands["x"].group is None
+    assert "group must be a name" in error_of(home, command + 'group = "a b"\n')
+    assert "group must be a string" in error_of(home, command + "group = 1\n")
+
+
+def test_the_paths_a_command_uses_in_the_order_they_come(home):
+    text = BUILDS + PATHS + '\n[[commands]]\nname = "read"\nrun = ["cat", "{logs}/a.log", "{builds}", "{logs}"]\n'
+    proj = load(home, text)
+    assert project.paths_used(proj, proj.commands["read"]) == ["logs", "builds"]

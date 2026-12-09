@@ -77,3 +77,14 @@ def test_a_named_profile_must_exist(home):
         profiles.select(None, {"FAMILIAR_PROFILE": "nope"}, home, {})
     with pytest.raises(UsageError, match="invalid profile name"):
         profiles.select("../etc", {}, home, {})
+
+
+def test_a_path_of_a_profile_is_set_and_taken_away_and_its_roles_stay(home):
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "nexus")
+    profiles.set_path("default", "scripts", "/opt/scripts")
+    data = profiles.load("default")
+    assert data["paths"] == {"scripts": "/opt/scripts"} and data["roles"] == {"desk": "nexus"}
+    profiles.set_path("default", "scripts", None)
+    data = profiles.load("default")
+    assert "paths" not in data and data["roles"] == {"desk": "nexus"}

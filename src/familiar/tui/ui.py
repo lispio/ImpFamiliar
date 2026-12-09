@@ -1,0 +1,148 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The Ui of the TUI (familiar.ui.Ui): the questions of the actions as dialogs, notices as notifications.
+
+Every action runs in its own worker thread with its own TuiUi: its own stop, its own output. A question is moved to
+the app thread (call_from_thread) and the worker waits for the answer; questions of several actions wait for each
+other (one dialog at a time), and each dialog says which action asks. A dialog has the same meaning as the question
+in the terminal: No is the default, Esc is no.
+"""
+
+import threading
+
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, OptionList, Static
+
+from ..errors import UsageError
+
+WAIT_S = 0.1  # how often a waiting worker checks that the app is still there
+
+
+class ConfirmScreen(ModalScreen):
+    """The details (warnings, what would happen) and a question: dismissed with True (Yes) or False (No, Esc)."""
+
+    BINDINGS = [("escape", "answer(False)", "No"), ("n", "answer(False)", "No"), ("y", "answer(True)", "Yes")]
+    DEFAULT_CSS = """
+    ConfirmScreen { align: center middle; }
+    ConfirmScreen > Vertical { width: 90; max-width: 95%; height: auto; max-height: 90%; border: round $warning;
+                               padding: 1 2; background: $surface; }
+    ConfirmScreen VerticalScroll { height: auto; max-height: 20; }
+    ConfirmScreen .question { text-style: bold; margin-top: 1; }
+    ConfirmScreen .source, ChooseScreen .source { color: $text-muted; margin-bottom: 1; }
+    ConfirmScreen Horizontal { height: auto; margin-top: 1; }
+    ConfirmScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, question, details=(), source=None):
+        super().__init__()
+        self.question, self.details, self.source = question, list(details), source
+
+    def compose(self):
+        with Vertical():
+            if self.source:
+                yield Static(f"asked by: {self.source}", classes="source", markup=False)
+            if self.details:
+                with VerticalScroll():
+                    yield Static("\n".join(self.details), markup=False)
+            yield Static(self.question, classes="question", markup=False)
+            with Horizontal():
+                yield Button("No", id="no")
+                yield Button("Yes", id="yes", variant="warning")
+
+    def on_mount(self):
+        self.query_one("#no").focus()
+
+    def on_button_pressed(self, event):
+        self.dismiss(event.button.id == "yes")
+
+    def action_answer(self, answer):
+        self.dismiss(answer)
+
+
+class ChooseScreen(ModalScreen):
+    """A question and its options: dismissed with the index of the chosen one, or None (Esc)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ChooseScreen { align: center middle; }
+    ChooseScreen > Vertical { width: 90; max-width: 95%; height: auto; max-height: 90%; border: round $accent;
+                              padding: 1 2; background: $surface; }
+    ChooseScreen .question { text-style: bold; margin-bottom: 1; }
+    ChooseScreen OptionList { height: auto; max-height: 15; }
+    """
+
+    def __init__(self, question, options, source=None):
+        super().__init__()
+        self.question, self.options, self.source = question, [str(o) for o in options], source
+
+    def compose(self):
+        with Vertical():
+            if self.source:
+                yield Static(f"asked by: {self.source}", classes="source", markup=False)
+            yield Static(self.question, classes="question", markup=False)
+            yield OptionList(*self.options)
+
+    def on_mount(self):
+        options = self.query_one(OptionList)
+        options.highlighted = 0
+        options.focus()
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(event.option_index)
+
+
+class TuiUi:
+    """The view of the TUI for one action: name (e.g. "run flash small"), here: what the Boards panel says of a port
+    it uses ("monitor", "flash"), stoppable: another action may stop it to take its port (a monitor, after a yes).
+    Asked from the worker thread of the action, never from the app thread."""
+
+    def __init__(self, app, name, here=None, stoppable=False):
+        self.app, self.name, self.here, self.stoppable = app, name, here or name, stoppable
+        self.stop = threading.Event()
+        self.direct = False  # no terminal for the programs: their output always comes to output
+        self.stop_key = "s"
+        self.output = None  # the TabOutput of the action, once it has one
+
+    def _ask(self, screen):
+        """Show screen on the app thread and wait for its result, after the dialogs of other actions; None if the
+        app closes meanwhile."""
+        done, result = threading.Event(), []
+
+        def answered(value):
+            result.append(value)
+            done.set()
+
+        while not self.app.dialog_lock.acquire(timeout=WAIT_S):
+            if not self.app.is_running:
+                return None
+        try:
+            self.app.from_thread(self.app.push_screen, screen, answered)
+            while not done.wait(WAIT_S):
+                if not self.app.is_running:
+                    return None
+            return result[0]
+        finally:
+            self.app.dialog_lock.release()
+
+    def confirm(self, question, details=(), yes=False):
+        if yes:
+            return True
+        return bool(self._ask(ConfirmScreen(question, details, self.name)))
+
+    def choose(self, question, options, hint):
+        index = self._ask(ChooseScreen(question, options, self.name))
+        if index is None:
+            raise UsageError(f"{question}: no answer")
+        return index
+
+    def notice(self, text):
+        """A notification, and a line in the tab of the run going on, if there is one."""
+        if self.output is not None:
+            self.output.note(f"familiar: {text}")
+        self.app.from_thread(self.app.notify, text)
+
+    def port_users(self, device):
+        return self.app.port_users(device, self)
+
+    def take_port(self, device, stop):
+        return self.app.take_port(device, self, stop)

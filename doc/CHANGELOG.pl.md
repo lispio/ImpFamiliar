@@ -2,10 +2,62 @@
 
 *[English version](../CHANGELOG.md)*
 
-Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag git wydania, `vX.Y.Z`.
+Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag git wydania, `vX.Y.Z`;
+`Unreleased` to to, co jest zrobione dla następnego.
 `v0.0.1` to ten sam kod co `familiar/v0.0.1` w repo Imp Lab, gdzie jest historia jego zmian.
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
+
+## v0.0.2 — 2026-12-09
+
+Pierwsze TUI, nad tym samym rdzeniem co wiersz poleceń, i drobne dodatki, których potrzebowało: grupy poleceń,
+notatki o płytkach, katalogi profilu. Opisane w [pierwszych krokach](getting-started.pl.md).
+
+| Co | Wersja |
+|---|---|
+| ImpFamiliar | 0.0.2 |
+| Format konfiguracji | `v1` (`[familiar] format = "v1"`) |
+| Python | 3.12 lub nowszy |
+| System | Linux |
+| TUI | Textual 8.2 lub nowszy, poniżej 9 (dodatek `[tui]`) |
+| Sprawdzone płytki | [lista](tested-boards.pl.md) |
+
+### Dodane
+
+- TUI (`familiar tui`, dodatek `[tui]` z Textual): płytki w sekcjach (connected, busy, unknown, not connected),
+  polecenia w ich grupach i ich warianty z tym, co jest zbudowane, w jednym oknie, myszą albo klawiaturą.
+  Uruchomienia, próby i monitory w zakładkach albo w kaflach w dwóch kolumnach; kilka naraz, ale nie to samo dwa
+  razy. Te same pytania i ostrzeżenia co w wierszu poleceń, jako okna dialogowe, po kolei, każde z akcją, która
+  pyta. Przed akcją na płytce, której monitor działa w TUI: ostrzeżenie, a po „tak” monitor jest zatrzymywany.
+- W TUI: szczegóły płytki (identyfikator ukryty do Show id), Add board z rolą, Set role, Edit note, Remove;
+  szczegóły polecenia (jego kroki i gdzie są jego ścieżki); Switch profile tylko dla tego okna; Set a folder w
+  `[paths]` profilu; Trust the configuration.
+- `[familiar] mode = "tui"`: samo `familiar` otwiera TUI; `familiar cli` pokazuje pomoc wiersza poleceń.
+- `[tui] boards_refresh` (domyślnie `2s`): jak często TUI czyta płytki od nowa.
+- `familiar board note NAZWA "NOTATKA"` / `--clear`: twoja notatka o płytce, w `boards.toml`, nigdy w logu.
+- `familiar board list` mówi, które programy używają portu (`in use by picocom`), i pokazuje notatkę.
+- `group` polecenia: `familiar run` i TUI pokazują polecenia w ich grupach.
+- `familiar profile path NAZWA KATALOG` / `--clear`: katalog w `[paths]` profilu; `familiar profile show` je
+  wypisuje.
+- Przykład `examples/zephyr-samples`: polecenia `talk` i `long` (bez płytki, bez builda) i grupy.
+
+### Zmienione
+
+- JSON: wiersze `familiar run --list` mają `group`, `board` i `paths` (gdzie jest każda ścieżka, które miejsce ją
+  podaje, czy istnieje); wiersze `familiar board list` mają `in_use` i `note`; `familiar profile show` ma `paths`.
+  Pola, które były, zostają bez zmian.
+
+### Zgodność
+
+- familiar 0.0.1 odrzuca `boards.toml` z notatką i konfigurację projektu z `group`: to dla niego nieznane klucze.
+  Profil z `[paths]` działa w obu.
+
+### Znane ograniczenia
+
+- TUI jeszcze nie robi, w wierszu poleceń: `board rename`, `board identify`, dodanie płytki, która się nie
+  przedstawia, `output`, `script`, `config check`, `doctor` oraz `--save`, `--duration`, `--yes` i argumenty po
+  `--` przy uruchomieniu.
+- TUI jest częściowo sprawdzone na prawdziwych płytkach: dwie XIAO ESP32-C6 naraz ([sprawdzone płytki](tested-boards.pl.md)).
 
 ## v0.0.1 — 2026-12-09
 

@@ -1,0 +1,313 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The boards: the connected ports, your collection (one for every project), the board types, the roles in a profile.
+
+The identifier of a board (MAC, USB serial number) never goes to a message or to the log without --debug: boards
+are named by your name for them, their port or their maker.
+"""
+
+import dataclasses
+
+from .. import boards, pick, ports, profiles, project, runner
+from ..errors import FamiliarError, UsageError
+
+
+def types(ctx):
+    """Every board type: yours (board-types.toml), then those of the project."""
+    return boards.all_types(ctx.project)
+
+
+def role_of(ctx, name):
+    return profiles.roles(ctx.profile).get(name)
+
+
+def in_use(device):
+    """The programs that have the port open now (not this familiar), e.g. ["picocom", "familiar monitor"]."""
+    return ["familiar monitor" if h.familiar_monitor else h.name for h in ports.holders(device)]
+
+
+def _port_row(ctx, port, collection, known_types):
+    board = boards.board_of(port, collection)
+    matching = boards.types_of(port, known_types)
+    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None,
+           "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
+           "in_use": in_use(port.device), "note": None}
+    if board is not None:
+        row.update(board=board.name, role=role_of(ctx, board.name), type=board.type, note=board.note or None)
+        return row
+    if port.serial and not any(t.id == "ask" for t in matching):
+        row["id"] = port.serial  # unknown and presents itself: shown, so the user can add it
+        return row
+    row["candidates"] = [b.name for b in boards.candidates(port, collection, known_types)]
+    return row
+
+
+def list_all(ctx, all_=False):
+    """The connected ports, each with its board if it is known and the programs that use it; all_: also the boards
+    that are not connected (port None)."""
+    collection, known_types = boards.load(), types(ctx)
+    rows = [_port_row(ctx, port, collection, known_types) for port in boards.scan()]
+    if all_:
+        connected = {r["board"] for r in rows}
+        for board in collection.values():
+            if board.name not in connected:
+                rows.append({"port": None, "manufacturer": None, "board": board.name,
+                             "role": role_of(ctx, board.name), "type": board.type, "types": [], "id": None,
+                             "candidates": None, "in_use": [], "note": board.note or None})
+    return rows
+
+
+def type_rows(ctx):
+    return [{"name": t.name, "source": t.source, "vid": t.vid, "pid": t.pid, "id": t.id, "help": t.help,
+             "id_hint": t.id_hint, "read_id": list(t.read_id), "read_id_resets": t.read_id_resets}
+            for t in types(ctx).values()]
+
+
+def find_port(device):
+    for port in boards.scan():
+        if port.device == device:
+            return port
+    raise UsageError(f"no USB serial port {device} now; see: familiar board list")
+
+
+def type_for(known_types, port, name):
+    """The board type: the one named, else the only one that fits the USB IDs of the port."""
+    if name:
+        if name not in known_types:
+            raise UsageError(f"no board type '{name}'; see: familiar board types")
+        return known_types[name]
+    matching = boards.types_of(port, known_types)
+    if not matching:
+        raise UsageError(f"no board type for USB {port.vid}:{port.pid} ({port.device}): write one in "
+                         f"{boards.types_path()}, see: familiar board types")
+    if len(matching) > 1:
+        raise UsageError(f"several board types fit {port.device} ({', '.join(t.name for t in matching)}): "
+                         "choose one with --type")
+    return matching[0]
+
+
+def _id_hint(board_type, device):
+    hint = board_type.id_hint.replace("{port}", device or "PORT") if board_type.id_hint else ""
+    via = f" (e.g. {hint})" if hint else ""
+    read = " or with familiar board identify" if board_type.read_id else ""
+    return f"read its identifier{via}{read}, then add --id ID"
+
+
+def add(ctx, name, port=None, type_name=None, board_id=None):
+    """Add a board to the collection: the one on port, or the only unknown board that presents itself, or one
+    given by its identifier and type."""
+    boards.check_name(name)
+    collection, known_types = boards.load(), types(ctx)
+    if name in collection:
+        raise UsageError(f"board '{name}' is in the collection already")
+    found = find_port(port) if port else None
+    if found is None and board_id is None:
+        unknown = [p for p in boards.scan() if p.serial and boards.board_of(p, collection) is None]
+        if len(unknown) != 1:
+            what = "no unknown board" if not unknown else "several unknown boards"
+            raise UsageError(f"{what} connected: give --port PORT (see: familiar board list), or --id ID")
+        found = unknown[0]
+    if found is None and type_name is None:
+        raise UsageError("with --id and without --port, give --type too; see: familiar board types")
+    board_type = type_for(known_types, found, type_name)
+    if board_id is None:
+        if board_type.id != "usb-serial" or not found.serial:
+            raise UsageError(f"the board on {found.device} does not present itself: "
+                             f"{_id_hint(board_type, found.device)}")
+        board_id = found.serial
+    if any(b.id.casefold() == board_id.casefold() for b in collection.values()):
+        raise UsageError("this board is in the collection already, under another name; see: familiar board list --all")
+    if boards.looks_like_id(name, board_id):
+        ctx.ui.notice(f"warning: the name '{name}' looks like an identifier (MAC or serial number); "
+                      "the name goes to the logs, so a name like nexus-desk is safer: familiar board rename")
+    collection[name] = boards.Board(name, board_type.name, board_id)
+    boards.save(collection)
+    ctx.log.info("board added: %s (%s)", name, board_type.name)
+    ctx.log.debug("board %s: id %s", name, board_id)
+    return {"name": name, "type": board_type.name}
+
+
+def _board(collection, name):
+    if name not in collection:
+        raise UsageError(f"no board '{name}' in the collection; see: familiar board list --all")
+    return collection[name]
+
+
+def rename(ctx, old, new):
+    """A new name for a board of the collection; its roles in every profile follow it."""
+    collection = boards.load()
+    board = _board(collection, old)
+    boards.check_name(new)
+    if new in collection:
+        raise UsageError(f"board '{new}' is in the collection already")
+    collection = {(new if n == old else n): (dataclasses.replace(b, name=new) if n == old else b)
+                  for n, b in collection.items()}
+    boards.save(collection)
+    profiles.rename_board(old, new)
+    ctx.log.info("board renamed: %s -> %s", old, new)
+    return {"old": old, "new": new, "type": board.type}
+
+
+def remove(ctx, name, yes=False):
+    """Remove a board from the collection, with its roles in every profile, after a yes."""
+    collection = boards.load()
+    _board(collection, name)
+    if not ctx.ui.confirm(f"Remove board '{name}' from the collection, with its roles in every profile?", yes=yes):
+        ctx.log.info("board not removed: %s (the user said no)", name)
+        raise FamiliarError(f"board '{name}' was not removed")
+    del collection[name]
+    boards.save(collection)
+    profiles.forget_board(name)
+    ctx.log.info("board removed: %s", name)
+    return {"name": name}
+
+
+def set_role(ctx, name, role=None, clear=False):
+    """The role of a board in the profile of this run (role None and clear: no role); the project may allow only
+    some roles."""
+    _board(boards.load(), name)
+    if clear == (role is not None):
+        raise UsageError("give a ROLE, or --clear")
+    if role is not None:
+        boards.check_name(role, "role")
+        allowed = ctx.project.roles if ctx.project else {}
+        if allowed and role not in allowed:
+            raise UsageError(f"no role '{role}' in {ctx.project.path.name} (roles: {', '.join(allowed)})")
+    profiles.set_role(ctx.profile, name, role)
+    if role is None:
+        ctx.log.info("role cleared: %s", name)
+    else:
+        ctx.log.info("role set: %s = %s", name, role)
+    return {"name": name, "role": role}
+
+
+def set_note(ctx, name, note=None, clear=False):
+    """The note of a board of the collection (note None and clear: no note). The note is the user's own text: it
+    never goes to the log, only that it changed."""
+    collection = boards.load()
+    _board(collection, name)
+    if clear == (note is not None):
+        raise UsageError("give a NOTE, or --clear")
+    note = (note or "").strip()
+    if not clear and not note:
+        raise UsageError("the note is empty; to take it away: --clear")
+    problem = boards.check_note(note)
+    if problem:
+        raise UsageError(problem)
+    collection[name] = dataclasses.replace(collection[name], note=note)
+    boards.save(collection)
+    ctx.log.info("board note %s: %s", "cleared" if clear else "changed", name)
+    return {"name": name, "note": note or None}
+
+
+def details(ctx, key, show_id=False):
+    """Everything familiar knows of one board: the row of list_all (key: the name of a board of the collection, or
+    the port of an unknown one), its board type and USB IDs; the identifier only with --debug, or show_id (the user
+    asks to see it on the screen: logged, without the identifier). has_id: whether there is one to show."""
+    row = next((r for r in list_all(ctx, all_=True) if (r["board"] or r["port"]) == key), None)
+    if row is None:
+        raise UsageError(f"no board '{key}'; see: familiar board list --all")
+    type_name = row["type"] or (row["types"][0] if len(row["types"]) == 1 else None)
+    board_type = types(ctx).get(type_name)
+    port = next((p for p in boards.scan() if p.device == row["port"]), None) if row["port"] else None
+    board = boards.load().get(row["board"]) if row["board"] else None
+    identifier = board.id if board else (port.serial if port else None)
+    if show_id and identifier is not None:
+        ctx.log.info("board id shown on screen: %s", row["board"] or row["port"])
+    roles = ctx.project.roles if ctx.project else {}
+    return dict(row, type=type_name, type_help=board_type.help if board_type else None,
+                role_help=roles.get(row["role"]) or None,
+                id_kind=board_type.id if board_type else None, id_hint=board_type.id_hint if board_type else None,
+                usb=f"{port.vid}:{port.pid}" if port else None, has_id=identifier is not None,
+                id=identifier if ctx.debug or show_id else None)
+
+
+def target(ctx, command=None, board=None, role=None, port=None):
+    """The board a run works on (pick.Target): for a command with board = true, or the monitor (command None).
+    None for a command that does not work on a board; then --board, --role and --port are an error."""
+    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port)) if v]
+    if command is not None and not command.board:
+        if given:
+            raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
+        return None
+    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui)
+
+
+def before_board(ctx, chosen, what, warnings, yes=False):
+    """Before something touches a board: its port must be free (a familiar monitor on it is stopped, after a yes);
+    every warning is shown and asked about, and a no does nothing. A view that runs several actions at once (the
+    TUI) says which of its own actions use the port: one that cannot be stopped refuses, a monitor is stopped after
+    the yes, as a familiar monitor of another process; then the port is this action's (ctx.ui.take_port)."""
+    device = chosen.port.device
+    here = ctx.ui.port_users(device)  # [(name, stoppable)]: the other actions of this view on the port
+    blocking = [name for name, stoppable in here if not stoppable]
+    if blocking:
+        raise FamiliarError(f"port {device} is in use here by {', '.join(blocking)}: wait until it ends")
+    stoppable_here = [name for name, stoppable in here if stoppable]
+    if stoppable_here:
+        warnings = warnings + [f"The port is used here by {', '.join(stoppable_here)}: it will be stopped "
+                               "(its saved output stays)."]
+    holders = ports.holders(device)
+    others = [h for h in holders if not h.familiar_monitor]
+    if others:
+        users = ", ".join(f"{h.name} (PID {h.pid})" for h in others)
+        raise FamiliarError(f"port {chosen.port.device} is in use by {users}: close it first")
+    if holders:
+        pids = ", ".join(str(h.pid) for h in holders)
+        warnings = warnings + [f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
+                               "(its saved output stays)."]
+    if warnings:
+        details = [f"familiar: {chosen.describe()}: {warning}" for warning in warnings]
+        if not ctx.ui.confirm(f"{what} on {chosen.describe()}?", details, yes):
+            ctx.log.info("not done: %s on %s (the user said no)", what, chosen.describe())
+            raise FamiliarError("nothing was done")
+    for holder in holders:
+        if not ports.stop(holder):
+            raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
+        ctx.log.info("user action: familiar monitor of %s stopped", chosen.describe())
+    for name in ctx.ui.take_port(device, stoppable_here):
+        ctx.log.info("user action: %s of %s stopped", name, chosen.describe())
+
+
+def identify(ctx, device, type_name=None, yes=False):
+    """Read the identifier of the board on device with the read_id of its type, after a yes: it uses the port, and
+    for most types it resets the board. (runner.Result, the port, the board type); the identifier itself is only
+    in the output of read_id, never in a message or the log."""
+    port = find_port(device)
+    board_type = type_for(types(ctx), port, type_name)
+    if not board_type.read_id:
+        hint = f"; read it by hand: {board_type.id_hint.replace('{port}', port.device)}" if board_type.id_hint else ""
+        raise UsageError(f"type '{board_type.name}' has no read_id{hint}")
+    step = [a.replace("{port}", port.device) for a in board_type.read_id]  # {port} is its only value
+    known = boards.board_of(port, boards.load())
+    who = f"board {known.name}" if known else port.describe()
+    effect = ("The board resets: what runs on it stops, e.g. a test or a monitor." if board_type.read_id_resets
+              else "The port is used for a moment: close other programs on it first, e.g. a monitor.")
+    details = [f"familiar: this runs: {project.show(step)}", f"familiar: {effect}"]
+    if not ctx.ui.confirm(f"Read the identifier of the {who}?", details, yes):
+        ctx.log.info("identify not done: %s (the user said no)", who)
+        raise FamiliarError("nothing was done")
+    ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
+                 ", the board resets" if board_type.read_id_resets else "")
+    result = runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
+    if result.status != "ok":
+        ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
+    else:
+        ctx.log.info("identify: %s: done", who)
+    return result, port, board_type
+
+
+def reset_of(ctx, chosen):
+    """How to restart the board of a target: the reset of its board type ("rts" or a list of arguments)."""
+    known = types(ctx)
+    if chosen.board is not None and chosen.board.type in known:
+        board_type = known[chosen.board.type]
+    else:
+        matching = boards.types_of(chosen.port, known)
+        if len(matching) != 1:
+            raise UsageError(f"--reset: no single board type for {chosen.describe()}, so familiar does not know "
+                             "how to restart it; see: familiar board types")
+        board_type = matching[0]
+    if board_type.reset is None:
+        raise UsageError(f"--reset: board type '{board_type.name}' has no reset, so familiar does not restart it "
+                         '(reset = "rts" or a command in the type)')
+    return board_type.reset

@@ -129,6 +129,17 @@ def set_role(name, board, role):
     _write(name, data.get("profile", {}), dict(sorted(current.items())), data.get("paths", {}))
 
 
+def set_path(name, path_name, folder):
+    """A folder of [paths] in a profile, e.g. scripts (folder: an absolute path); folder None takes it away."""
+    data = load(name)
+    current = dict(data.get("paths", {}))
+    if folder is None:
+        current.pop(path_name, None)
+    else:
+        current[path_name] = folder
+    _write(name, data.get("profile", {}), dict(data.get("roles", {})), dict(sorted(current.items())))
+
+
 def rename_board(old, new):
     """After a board got a new name in the collection: its roles in every profile follow it."""
     for name in names():

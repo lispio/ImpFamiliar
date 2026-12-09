@@ -3,14 +3,26 @@
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, log, paths, profiles, project, runner
+from . import config, log, paths, profiles, project, runner, ui
 from .errors import ConfigError, UsageError
 
 USER_FILE = "config.toml"
 WARN_AFTER = "24h"
+BOARDS_REFRESH = "2s"
+MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
+
+
+@dataclass(frozen=True)
+class Options:
+    """What one run is opened with, from the command line or from a view of the TUI."""
+
+    profile: str | None = None  # --profile; None: chosen as familiar profile list describes
+    config: str | None = None  # --config FILE
+    path_flags: list | None = None  # --path NAME=DIR, as given
+    debug: bool = False  # --debug: identifiers in the log
 
 
 @dataclass
@@ -23,11 +35,14 @@ class Context:
     project: project.Project | None
     project_path: Path | None  # None: no project configuration
     log: object
-    json: bool
+    json: bool  # the CLI's --json: results as JSON
     debug: bool
     warn_after: int | None = None  # seconds; a save that may be longer gets a warning; None: no warning
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
     cwd: Path = None
+    ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
+    mode: str = MODES[0]  # [familiar] mode of the user configuration
+    boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -57,6 +72,19 @@ def _project_path(flag, profile_data, cwd):
     return config.find_project_file(cwd)
 
 
+def _mode(user, user_path):
+    mode = user.get("familiar", {}).get("mode", MODES[0])
+    if mode not in MODES:
+        raise ConfigError(f'{user_path}: [familiar] mode must be "cli" or "tui"')
+    return mode
+
+
+def user_mode():
+    """(mode, the user configuration file or None): what a bare `familiar` opens, before a run is opened."""
+    user, user_path = _user_config()
+    return _mode(user, user_path), user_path
+
+
 def _log_settings(user, user_path):
     settings = user.get("log", {})
     max_kib = settings.get("max_kib", log.MAX_KIB)
@@ -76,6 +104,17 @@ def _warn_after(user, user_path):
         raise ConfigError(f'{user_path}: [save] warn_after must be a time like 24h or 2d, or "off"') from None
 
 
+def _boards_refresh(user, user_path):
+    text = user.get("tui", {}).get("boards_refresh", BOARDS_REFRESH)
+    try:
+        seconds = runner.parse_duration(text)
+    except UsageError:
+        seconds = 0
+    if seconds < 1:
+        raise ConfigError(f"{user_path}: [tui] boards_refresh must be a time of at least 1s, like 2s or 1m")
+    return seconds
+
+
 def parse_path_flags(flags):
     """--path NAME=DIR (given any number of times): {name: dir}."""
     found = {}
@@ -87,19 +126,21 @@ def parse_path_flags(flags):
     return found
 
 
-def open_context(args, environ=None, cwd=None):
+def open_context(options, environ=None, cwd=None):
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else Path(cwd)
     user, user_path = _user_config()
+    mode = _mode(user, user_path)
     profiles.ensure_default()
-    name, chosen_by = profiles.select(args.profile, environ, cwd, user)
+    name, chosen_by = profiles.select(options.profile, environ, cwd, user)
     profile_data = profiles.load(name)
-    project_path = _project_path(args.config, profile_data, cwd)
-    flag_paths = parse_path_flags(getattr(args, "path", None))
+    project_path = _project_path(options.config, profile_data, cwd)
+    flag_paths = parse_path_flags(options.path_flags)
     project_def = (project.load(project_path, profile_data.get("paths"), flag_paths, cwd) if project_path
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
-    logger = log.open_log(name, max_kib, backups, args.debug)
-    return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, args.json,
-                   args.debug, warn_after, flag_paths, cwd)
+    boards_refresh = _boards_refresh(user, user_path)
+    logger = log.open_log(name, max_kib, backups, options.debug)
+    return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
+                   options.debug, warn_after, flag_paths, cwd, mode=mode, boards_refresh=boards_refresh)

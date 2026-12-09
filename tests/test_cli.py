@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 import json
+import sys
+import types
 
 import pytest
 
-from familiar import __version__, log
+from familiar import __version__, boards, log, paths, ports, tui
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
 
@@ -84,3 +86,125 @@ def test_failure_is_logged_without_its_message(capsys, home):
     text = log.path_of("default").read_text()
     assert "profile show failed (UsageError), exit code 2" in text
     assert "nope" not in text
+
+
+# --- the mode: what a bare familiar opens --------------------------------------------------------------------------
+
+def user_config(text):
+    path = paths.config_dir() / "config.toml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('[familiar]\nformat = "v1"\n' + text)
+    return path
+
+
+@pytest.fixture
+def opened(monkeypatch):
+    """Textual is there (a module in its place) and the TUI is recorded instead of opened: the profiles it got."""
+    monkeypatch.setitem(sys.modules, "textual", types.ModuleType("textual"))
+    calls = []
+    monkeypatch.setattr(tui, "main", lambda ctx: calls.append(ctx.profile) or EXIT_OK)
+    return calls
+
+
+def test_with_mode_tui_a_bare_familiar_opens_the_tui(capsys, opened):
+    user_config('mode = "tui"\n')
+    assert run(capsys)[0] == EXIT_OK and opened == ["default"]
+
+
+def test_familiar_tui_opens_it_whatever_the_mode(capsys, opened):
+    assert run(capsys, "tui")[0] == EXIT_OK and opened == ["default"]
+
+
+def test_familiar_cli_and_every_command_given_stay_in_the_command_line(capsys, opened):
+    user_config('mode = "tui"\n')
+    code, out, err = run(capsys, "cli")
+    assert code == EXIT_USAGE and "COMMAND" in err
+    assert run(capsys, "profile", "list")[0] == EXIT_OK
+    assert run(capsys, "board")[0] == EXIT_USAGE  # a group: its help, not the TUI
+    assert opened == []
+
+
+def test_the_default_mode_is_cli(capsys, opened):
+    code, out, err = run(capsys)
+    assert code == EXIT_USAGE and "COMMAND" in err and opened == []
+
+
+def test_without_textual_the_tui_says_how_to_get_it(capsys, monkeypatch):
+    monkeypatch.setitem(sys.modules, "textual", None)  # import textual fails
+    code, out, err = run(capsys, "tui")
+    assert code == EXIT_USAGE and 'pip install "imp-familiar[tui]"' in err and "mode" not in err
+    path = user_config('mode = "tui"\n')
+    code, out, err = run(capsys)
+    assert code == EXIT_USAGE and f'or set mode = "cli" in {path}' in err
+
+
+def test_an_unknown_mode_is_a_configuration_error(capsys):
+    user_config('mode = "gui"\n')
+    for argv in ((), ("profile", "list")):
+        code, out, err = run(capsys, *argv)
+        assert code == EXIT_CONFIG and '[familiar] mode must be "cli" or "tui"' in err
+
+
+def test_config_check_shows_the_mode(capsys):
+    user_config('mode = "tui"\n')
+    assert "mode:           tui (a bare familiar opens it)" in run(capsys, "config", "check")[1]
+    assert json.loads(run(capsys, "--json", "config", "check")[1])["mode"] == "tui"
+
+
+def test_board_list_says_what_uses_a_port(capsys, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", None, "Espressif")])
+    monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "picocom", False)])
+    code, out, err = run(capsys, "board", "list")
+    assert code == EXIT_OK and out.strip().endswith(", in use by picocom")
+    assert json.loads(run(capsys, "--json", "board", "list")[1])[0]["in_use"] == ["picocom"]
+
+
+def test_boards_refresh_is_2s_or_what_the_user_configuration_says(open_ctx):
+    assert open_ctx().boards_refresh == 2
+    user_config('[tui]\nboards_refresh = "1m"\n')
+    assert open_ctx().boards_refresh == 60
+
+
+@pytest.mark.parametrize("value", ['"0s"', '"fast"', '"2"'])
+def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
+    user_config(f"[tui]\nboards_refresh = {value}\n")
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
+
+
+def test_board_note_and_board_list_with_it(capsys, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", "AA:01", "Espressif")])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp", "AA:01")})
+    code, out, err = run(capsys, "board", "note", "desk", "loose USB socket")
+    assert code == EXIT_OK and out.strip() == "board 'desk' has a new note"
+    assert run(capsys, "board", "list")[1].strip() == "/dev/ttyACM0: desk (esp); note: loose USB socket"
+    assert json.loads(run(capsys, "--json", "board", "list")[1])[0]["note"] == "loose USB socket"
+    assert run(capsys, "board", "note", "desk", "--clear")[1].strip() == "board 'desk' has no note"
+    code, out, err = run(capsys, "board", "note", "desk")
+    assert code == EXIT_USAGE and "give a NOTE, or --clear" in err
+
+
+def test_profile_path_sets_a_folder_shows_it_and_clear_takes_it_away(capsys, home):
+    tools = (home / "tools").resolve()
+    tools.mkdir()
+    code, out, err = run(capsys, "profile", "path", "scripts", str(tools))
+    assert code == 0 and out.strip() == f"profile default: scripts = {tools}"
+    code, out, err = run(capsys, "profile", "show")
+    assert out.splitlines()[-2:] == ["paths:", f"  scripts  {tools}"]
+    text = log.path_of("default").read_text()
+    assert "profile path set: scripts" in text and str(tools) not in text  # the folder only with --debug
+    code, out, err = run(capsys, "profile", "path", "scripts", "--clear")
+    assert code == 0 and out.strip() == "profile default has no path scripts"
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("workdir", "."), "invalid path name 'workdir'"),
+    (("Scripts", "."), "invalid path name 'Scripts'"),
+    (("scripts", "nope"), "no such folder"),
+    (("scripts",), "give a FOLDER, or --clear"),
+    (("scripts", ".", "--clear"), "give a FOLDER, or --clear"),
+])
+def test_profile_path_is_checked(capsys, home, argv, message):
+    code, out, err = run(capsys, "profile", "path", *argv)
+    assert code == EXIT_USAGE and message in err

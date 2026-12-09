@@ -47,15 +47,19 @@ def reset_rts(port):
     port.rts = False
 
 
-def run(port, out, save=None, duration=None):
-    """Read until the time is up ("stopped"), Ctrl+C ("interrupted") or the board goes away ("disconnected")."""
+def run(port, out, save=None, duration=None, stop=None):
+    """Read until the time is up ("stopped"), Ctrl+C or a stop from the view (stop, an Event: "interrupted") or
+    the board goes away ("disconnected")."""
     import serial
 
     deadline = time.monotonic() + duration if duration else None
     pending = b""
-    status = "interrupted"
+    status = "stopped"
     try:
         while deadline is None or time.monotonic() < deadline:
+            if stop is not None and stop.is_set():
+                status = "interrupted"
+                break
             data = port.read(4096)
             if not data:
                 continue
@@ -67,7 +71,6 @@ def run(port, out, save=None, duration=None):
                 for line in lines:
                     save.write(_stamp() + b" " + line + b"\n")
                 save.flush()
-        status = "stopped"
     except KeyboardInterrupt:
         status = "interrupted"
     except serial.SerialException:

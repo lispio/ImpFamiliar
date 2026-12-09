@@ -3,6 +3,8 @@ import io
 import json
 import re
 import stat
+import threading
+import time
 
 import pytest
 
@@ -286,3 +288,70 @@ def test_a_single_step_that_fails_says_its_exit_code(capfd, lab):
     lab.write_text(LAB + '\n[[commands]]\nname = "one"\nrun = ["sh", "-c", "exit 4"]\n')
     code, out, err = cli(capfd, "run", "one", "--yes")
     assert code == EXIT_FAILED and "one: failed with exit code 4" in err
+
+
+# --- a stop from the view, and the output through the pipe (the TUI) ---------------------------------------------
+
+def _stop_after(seconds):
+    stop = threading.Event()
+    threading.Timer(seconds, stop.set).start()
+    return stop
+
+
+def test_a_stop_from_the_view_ends_the_program_like_ctrl_c(tmp_path):
+    started = time.monotonic()
+    result = runner.run([["sleep", "30"], ["touch", "next"]], tmp_path, stop=_stop_after(0.3))
+    assert (result.status, result.step) == ("interrupted", 1)
+    assert time.monotonic() - started < 5 and not (tmp_path / "next").exists()
+
+
+def test_a_stop_given_before_runs_nothing(tmp_path):
+    stop = threading.Event()
+    stop.set()
+    assert runner.run([["touch", "made"]], tmp_path, stop=stop).status == "interrupted"
+    assert not (tmp_path / "made").exists()
+
+
+def test_without_a_stop_the_time_limit_still_ends_it(tmp_path):
+    assert runner.run([["sleep", "30"]], tmp_path, duration=0.3, stop=threading.Event()).status == "stopped"
+
+
+def test_not_direct_the_output_comes_through_the_pipe_without_a_save(tmp_path, capfd):
+    out = io.BytesIO()
+    assert runner.run([["sh", "-c", "echo one; echo two >&2"]], tmp_path, out=out, direct=False).status == "ok"
+    assert sorted(out.getvalue().splitlines()) == [b"one", b"two"] and capfd.readouterr().out == ""
+
+
+GROUPS = """\
+[familiar]
+format = "v1"
+
+[[commands]]
+name = "talk"
+group = "try"
+help = "says hi"
+run = ["echo", "hi"]
+
+[[commands]]
+name = "lint"
+run = ["true"]
+
+[[commands]]
+name = "build"
+group = "build"
+run = ["true"]
+
+[[commands]]
+name = "long"
+group = "try"
+run = ["sleep", "1"]
+"""
+
+
+def test_commands_with_a_group_are_listed_by_group_and_those_without_one_last(capfd, home):
+    (home / "work" / "familiar.toml").write_text(GROUPS)
+    code, out, err = cli(capfd, "run")
+    assert code == EXIT_OK
+    assert out.splitlines() == ["try:", "  talk   says hi", "  long", "build:", "  build", "other:", "  lint"]
+    rows = json.loads(cli(capfd, "--json", "run", "--list")[1])
+    assert [r["group"] for r in rows] == ["try", None, "build", "try"]

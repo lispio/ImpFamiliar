@@ -93,7 +93,7 @@ BUILTINS = ("project", "workdir", "cpus", "cpus_half")
 BUILDS = "build"
 PATH_SOURCES = ("default", "project", "profile", "--path")
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
-                 "board", "interrupts", "args", "default_args")
+                 "board", "interrupts", "args", "default_args", "group")
 BOARD_VALUES = ("port", "board", "role")  # in the steps of a command with board = true
 _PROJECT_KEYS = {"workdir": str}
 
@@ -120,6 +120,7 @@ class CommandDef:
     interrupts: str | None = None  # what happens to the board: shown, and asked before it runs
     args: bool = False  # takes arguments after --
     default_args: tuple = ()  # templates: the arguments when none are given
+    group: str | None = None  # the section it is shown in (familiar run, the TUI); None: none given
 
 
 @dataclass(frozen=True)
@@ -209,9 +210,11 @@ def _commands(path, data, sets, names):
         for key in entry:
             if key not in _COMMAND_KEYS:
                 _fail(path, where, f"unknown key '{key}' (allowed: {', '.join(sorted(_COMMAND_KEYS))})")
-        for key in ("help", "variant", "output", "needs", "interrupts"):
+        for key in ("help", "variant", "output", "needs", "interrupts", "group"):
             if key in entry and not isinstance(entry[key], str):
                 _fail(path, where, f"{key} must be a string")
+        if "group" in entry and not NAME.fullmatch(entry["group"]):
+            _fail(path, where, "group must be a name: letters, digits, - and _ (e.g. build, board, checks)")
         for key in ("shell", "low_priority", "endless", "board", "args"):
             if key in entry and not isinstance(entry[key], bool):
                 _fail(path, where, f"{key} must be true or false")
@@ -229,7 +232,7 @@ def _commands(path, data, sets, names):
         command = CommandDef(name, entry.get("help", ""), variant, _steps(path, where, entry, shell), shell,
                              entry.get("low_priority", False), entry.get("endless", False), entry.get("output"),
                              entry.get("needs"), entry.get("board", False), entry.get("interrupts"),
-                             entry.get("args", False), tuple(default_args))
+                             entry.get("args", False), tuple(default_args), entry.get("group"))
         for template, board_values in _templates(command):
             for key in placeholders(template):
                 set_name, _, field = key.partition(".")
@@ -251,7 +254,17 @@ def _commands(path, data, sets, names):
     return commands
 
 
-def _holds_home(folder):
+def paths_used(proj, command):
+    """The names of the paths command uses (e.g. scripts, builds), in the order they first come in it."""
+    found = []
+    for template, _ in _templates(command):
+        for key in placeholders(template):
+            if key in proj.paths and key not in found:
+                found.append(key)
+    return found
+
+
+def holds_home(folder):
     home = Path.home()
     return folder == Path("/") or folder == home or folder in home.parents
 
@@ -277,7 +290,7 @@ def _paths(path, table, folder, workdir, profile_paths, flag_paths, cwd):
             value = expand(value, {"project": str(folder), "workdir": str(workdir)})
             paths[name] = Path(os.path.normpath(base / Path(value).expanduser()))
             sources[name] = source
-    if _holds_home(paths["builds"]):
+    if holds_home(paths["builds"]):
         _fail(path, f"builds ({sources['builds']})",
               f"{paths['builds']} is / or holds your home folder: give a folder for the builds only")
     return paths, sources
@@ -288,7 +301,7 @@ def output_problem(project, folder):
     roots = (project.workdir, project.builds)
     if folder in roots or not any(root in folder.parents for root in roots):
         return "must be a folder inside workdir or builds (not one of them itself)"
-    if folder == project.folder or folder in project.folder.parents or _holds_home(folder):
+    if folder == project.folder or folder in project.folder.parents or holds_home(folder):
         return "must not hold the project folder or your home folder"
     return None
 
