@@ -13,6 +13,16 @@ USER_FILE = "config.toml"
 WARN_AFTER = "24h"
 
 
+@dataclass(frozen=True)
+class Options:
+    """What one run is opened with, from the command line or from a view of the TUI."""
+
+    profile: str | None = None  # --profile; None: chosen as familiar profile list describes
+    config: str | None = None  # --config FILE
+    path_flags: list | None = None  # --path NAME=DIR, as given
+    debug: bool = False  # --debug: identifiers in the log
+
+
 @dataclass
 class Context:
     profile: str
@@ -23,7 +33,7 @@ class Context:
     project: project.Project | None
     project_path: Path | None  # None: no project configuration
     log: object
-    json: bool
+    json: bool  # the CLI's --json: results as JSON
     debug: bool
     warn_after: int | None = None  # seconds; a save that may be longer gets a warning; None: no warning
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
@@ -88,19 +98,19 @@ def parse_path_flags(flags):
     return found
 
 
-def open_context(args, environ=None, cwd=None):
+def open_context(options, environ=None, cwd=None):
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else Path(cwd)
     user, user_path = _user_config()
     profiles.ensure_default()
-    name, chosen_by = profiles.select(args.profile, environ, cwd, user)
+    name, chosen_by = profiles.select(options.profile, environ, cwd, user)
     profile_data = profiles.load(name)
-    project_path = _project_path(args.config, profile_data, cwd)
-    flag_paths = parse_path_flags(getattr(args, "path", None))
+    project_path = _project_path(options.config, profile_data, cwd)
+    flag_paths = parse_path_flags(options.path_flags)
     project_def = (project.load(project_path, profile_data.get("paths"), flag_paths, cwd) if project_path
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
-    logger = log.open_log(name, max_kib, backups, args.debug)
-    return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, args.json,
-                   args.debug, warn_after, flag_paths, cwd)
+    logger = log.open_log(name, max_kib, backups, options.debug)
+    return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
+                   options.debug, warn_after, flag_paths, cwd)

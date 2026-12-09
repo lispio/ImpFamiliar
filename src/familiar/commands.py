@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import boards, doctor, monitor, paths, pick, ports, profiles, project, runner, trust
-from .cli import Command, Param
+from .spec import Command, Param
 from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, ConfigError, FamiliarError, UsageError
 
 GROUPS = {
