@@ -2,10 +2,53 @@
 
 *[Wersja polska](doc/CHANGELOG.pl.md)*
 
-Notable changes of ImpFamiliar, newest first. Each heading is exactly the git tag of the release, `vX.Y.Z`.
+Notable changes of ImpFamiliar, newest first. Each heading is exactly the git tag of the release, `vX.Y.Z`;
+`Unreleased` is what is done for the next one.
 `v0.0.1` is the same code as `familiar/v0.0.1` in the Imp Lab repo, which keeps the history of its changes.
 
 Categories: Added, Changed, Fixed, Removed, Security, Compatibility, Known limitations.
+
+## Unreleased
+
+What comes in 0.0.2. Described in [getting started](doc/getting-started.md).
+
+### Added
+
+- The TUI (`familiar tui`, the extra `[tui]` with Textual): the boards in sections (connected, busy, unknown, not
+  connected), the commands in their groups and their variants with what is built, in one window, with the mouse or
+  the keyboard. Runs, dry runs and monitors in tabs, or in tiles in two columns; several at once, not the same one
+  twice. The same questions and warnings as the command line, as dialogs, one at a time, each with the action that
+  asks. Before an action on a board whose monitor runs in the TUI: a warning, and the monitor is stopped after a
+  yes.
+- In the TUI: the details of a board (the identifier hidden until Show id), Add board with a role, Set role, Edit
+  note, Remove; the details of a command (its steps and where its paths are); Switch profile for that window only;
+  Set a folder in `[paths]` of the profile; Trust the configuration.
+- `[familiar] mode = "tui"`: a bare `familiar` opens the TUI; `familiar cli` shows the help of the command line.
+- `[tui] boards_refresh` (default `2s`): how often the TUI reads the boards again.
+- `familiar board note NAME "NOTE"` / `--clear`: your note on a board, in `boards.toml`, never in the log.
+- `familiar board list` says which programs use the port (`in use by picocom`) and shows the note.
+- `group` of a command: `familiar run` and the TUI list the commands in their groups.
+- `familiar profile path NAME FOLDER` / `--clear`: a folder in `[paths]` of the profile; `familiar profile show`
+  lists them.
+- The example `examples/zephyr-samples`: the commands `talk` and `long` (no board, no build) and groups.
+
+### Changed
+
+- JSON: `familiar run --list` rows have `group`, `board` and `paths` (where each path is, which place gives it,
+  whether it is there); `familiar board list` rows have `in_use` and `note`; `familiar profile show` has `paths`.
+  The fields that were there stay as they were.
+
+### Compatibility
+
+- familiar 0.0.1 refuses a `boards.toml` with a note, and a project configuration with `group`: unknown keys for
+  it. A profile with `[paths]` works with both.
+
+### Known limitations
+
+- The TUI does not do yet, in the command line: `board rename`, `board identify`, adding a board that does not
+  present itself, `output`, `script`, `config check`, `doctor`, and `--save`, `--duration`, `--yes` and the
+  arguments after `--` of a run.
+- The TUI is not checked on real boards yet ([tested boards](doc/tested-boards.md)).
 
 ## v0.0.1 — 2026-12-09
 
