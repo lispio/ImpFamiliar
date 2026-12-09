@@ -37,6 +37,8 @@ KEYS = (
     "r            run the highlighted command: its highlighted variant, on the highlighted board",
     "d            dry run: what would run, in a new tab; nothing runs",
     "s            stop the run",
+    "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
+    "M            the monitor with a restart of the board first (asks; Shift+m)",
     "x            close the tab shown (not while it runs)",
     "Tab          the next item (Shift+Tab: the one before)",
     "Enter        open a menu, choose an item; on a board: its details and its note",
@@ -121,7 +123,8 @@ class FamiliarApp(App):
     #outputs { height: 1fr; display: none; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
-                ("d", "dry_run", "Dry run"), ("s", "stop", "Stop"), ("x", "close_tab", "Close tab")]
+                ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
+                ("s", "stop", "Stop"), ("x", "close_tab", "Close tab")]
 
     def __init__(self, ctx):
         super().__init__()
@@ -130,6 +133,8 @@ class FamiliarApp(App):
         self.busy = None  # the name of the action that runs now
         self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
         self.tabs_made = 0
+        self.monitor_port = None  # the port of the monitor of this TUI: ports.holders never names this process
+        self.ports = {}  # the port of each row of the Boards panel (None: not connected)
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="menubar"):
@@ -166,6 +171,10 @@ class FamiliarApp(App):
             panel.show([], str(e))
             return
         self.boards_error = None
+        for row in rows:
+            if self.monitor_port and row["port"] == self.monitor_port:
+                row["in_use"] = row["in_use"] + ["monitor here"]
+        self.ports = {r["board"] or r["port"]: r["port"] for r in rows}
         panel.show(board_rows(rows), "" if any(r["port"] for r in rows) else "no USB serial port connected")
 
     def refresh_panels(self):
@@ -391,6 +400,50 @@ class FamiliarApp(App):
 
     def action_dry_run(self):
         self._start(dry=True)
+
+    def _monitor(self, reset):
+        key = self.query_one("#boards", Panel).current()
+        if key is None:
+            self.notify("no board to monitor", severity="warning")
+            return
+        board, port = (None, key) if key.startswith("/") else (key, None)
+        device = self.ports.get(key)
+
+        def action(ctx):
+            ctx.ui.stop.clear()
+            out = self.from_thread(self._new_tab, f"monitor {key}")
+            ctx.ui.output = out
+            self.from_thread(self._monitoring, device)
+            try:
+                status = actions.monitor.watch(ctx, board, None, port, reset=reset)
+            except FamiliarError as e:
+                out.note(f"familiar: {e}")
+                self.from_thread(self._mark, out.pane, "error")
+                raise
+            finally:
+                out.close()
+                ctx.ui.output = None
+                self.from_thread(self._monitoring, None)
+            if status == "interrupted":
+                out.note(f"familiar: monitor ended ({ctx.ui.stop_key})")
+            return out, status
+
+        def done(result):
+            out, state = result
+            self._mark(out.pane, state)
+
+        self.work(f"monitor {key}", action, done)
+
+    def _monitoring(self, device):
+        """The port of the monitor of this TUI (None: none runs); the Boards panel shows it at once."""
+        self.monitor_port = device
+        self.refresh_boards()
+
+    def action_monitor(self):
+        self._monitor(reset=False)
+
+    def action_monitor_reset(self):
+        self._monitor(reset=True)
 
     def action_stop(self):
         if self.ctx.ui.output is None:

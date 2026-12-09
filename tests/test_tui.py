@@ -2,12 +2,16 @@
 """The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
 
 import asyncio
+import time
 
 import pytest
 
 pytest.importorskip("textual")
 
+import serial  # noqa: E402
+
 from familiar import __version__, boards, ports, profiles, trust  # noqa: E402
+from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
@@ -645,5 +649,94 @@ def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
         assert boards.load()["desk"].note == "old note" and len(app.screen_stack) == 1
         await edit_note(app, pilot, "")
         assert boards.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+# --- the monitor: m, M ------------------------------------------------------------------------------------------------
+
+class FakeSerial:
+    """A port in place of a real one: read gives the pieces, then nothing (or the board goes away: gone)."""
+
+    def __init__(self, pieces, gone=False):
+        self.pieces, self.gone, self.closed = list(pieces), gone, False
+
+    def read(self, size):
+        if self.pieces:
+            return self.pieces.pop(0)
+        if self.gone:
+            raise serial.SerialException("the device went away")
+        time.sleep(0.02)
+        return b""
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.fixture
+def board_writes(monkeypatch, lab):
+    """board_writes(*pieces, gone=False): what desk writes to the monitor; the fake port is returned."""
+    def make(*pieces, gone=False):
+        port = FakeSerial(pieces, gone)
+        monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: port)
+        return port
+    return make
+
+
+def test_m_shows_what_the_board_writes_in_whole_lines_and_the_board_is_busy(open_ctx, runs, board_writes):
+    z = "ż".encode()  # two bytes: the pieces cut it in two, and a line too
+    port = board_writes(b"Hello Wo", b"rld! za" + z[:1], z[1:] + "ółć\r\nse".encode(), b"cond\r\n")
+
+    async def scenario(app, pilot):
+        await pilot.press("m")  # desk is highlighted
+        await until(pilot, lambda: shown_tab(app) is not None and len(shown_tab(app).lines()) >= 3)
+        assert shown_tab(app).title_text == "monitor desk"
+        assert shown_tab(app).lines() == [
+            "familiar: monitor of desk (role nexus) on /dev/ttyACM0, 115200 baud; s ends it",
+            "Hello World! zażółć", "second"]
+        assert panel(app, "boards").rows()[0][3] == "busy (monitor here)"
+        await pilot.press("s")
+        tab = await ended(pilot, app)
+        assert tab.state == "interrupted" and tab.lines()[-1] == "familiar: monitor ended (s)"
+        assert port.closed and panel(app, "boards").rows()[0][3] == "connected"
+
+    drive(open_ctx(), scenario)
+
+
+def test_nothing_else_runs_while_the_monitor_does(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: app.ctx.ui.output is not None)
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        assert "monitor desk is running: wait until it ends" in app.notified
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_that_goes_away_ends_the_monitor_and_says_so(open_ctx, runs, board_writes):
+    board_writes(b"last words\n", gone=True)
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        tab = await ended(pilot, app)
+        assert tab.state == "disconnected"
+        assert tab.lines()[-2:] == ["last words", "familiar: monitor: desk (role nexus) went away (disconnected)"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_shift_m_without_a_reset_in_the_board_type_is_refused_and_opens_nothing(open_ctx, runs, board_writes):
+    port = board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("M")
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and "board type 'esp32c6-usb' has no reset" in tab.lines()[-1]
+        assert not port.closed  # never opened
 
     drive(open_ctx(), scenario)
