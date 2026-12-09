@@ -18,21 +18,21 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, OptionList, Static, TabbedContent
+from textual.widgets import Button, Footer, Input, OptionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
-from .. import __version__, actions, boards, context, log, project
+from .. import __version__, actions, boards, context, log, profiles, project
 from ..errors import FamiliarError
 from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
 from .output import Output, OutputPane, TabOutput, Tile
-from .panels import Panel, board_rows, variant_rows
+from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
-                            ("trust", "Trust the configuration"))),
+                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
@@ -54,8 +54,9 @@ KEYS = (
     "x            close the tab or tile chosen (not while it runs)",
     "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
     "Tab          the next item (Shift+Tab: the one before)",
-    "Enter        open a menu, choose an item; on a board: its details and its note",
-    "             (a double click on a board too)",
+    "Enter        open a menu, choose an item; on a board: its details and its note;",
+    "             on a command: what it runs, where its scripts and builds are",
+    "             (a double click on a board or a command too)",
     "Esc          close a menu or a dialog",
     "Mouse        click the menu bar, the items and the keys at the bottom",
 )
@@ -122,6 +123,58 @@ class InfoScreen(ModalScreen):
 
     def on_button_pressed(self, event):
         self.dismiss(None)
+
+
+class PathScreen(ModalScreen):
+    """A folder of [paths] in the profile: its name (e.g. scripts) and the folder; dismissed with (name, folder)
+    (Enter in the folder, Save; an empty folder takes the path away), or None (Esc, Cancel)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    PathScreen { align: center middle; }
+    PathScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                            background: $surface; }
+    PathScreen .title { text-style: bold; margin-bottom: 1; }
+    PathScreen Horizontal { height: auto; margin-top: 1; }
+    PathScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, profile, folders):
+        super().__init__()
+        self.profile, self.folders = profile, dict(folders)
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"a folder of profile {self.profile}: over the one of the project, e.g. {{scripts}} in "
+                         "its commands; an empty folder takes the path away", classes="title", markup=False)
+            yield Input("scripts", placeholder="the name, e.g. scripts", id="name")
+            yield Input(self.folders.get("scripts", ""), placeholder="the folder, e.g. ~/dev/scripts", id="folder")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one("#name", Input).focus()
+
+    def on_input_changed(self, event):
+        """The folder of the name typed, if the profile has it already."""
+        if event.input.id == "name" and event.value in self.folders:
+            self.query_one("#folder", Input).value = self.folders[event.value]
+
+    def on_input_submitted(self, event):
+        if event.input.id == "name":
+            self.query_one("#folder", Input).focus()
+        else:
+            self._done()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "save":
+            self._done()
+        else:
+            self.dismiss(None)
+
+    def _done(self):
+        self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
 
 
 class FamiliarApp(App):
@@ -220,7 +273,7 @@ class FamiliarApp(App):
             self._failed("commands", e)
             panel.show([], str(e))
         else:
-            panel.show([(r["name"], (r["name"], r["help"] or "")) for r in rows], "" if rows else "no commands")
+            panel.show(command_rows(rows), "" if rows else "no commands")
         self.show_variants(panel.current())
 
     def show_variants(self, name):
@@ -239,8 +292,8 @@ class FamiliarApp(App):
         panel.show(*variant_rows(command, kind, rows))
 
     def on_data_table_row_highlighted(self, event):
-        if event.data_table.parent.id == "commands":
-            self.show_variants(event.row_key.value)
+        if event.data_table.parent.id == "commands":  # a heading never comes here: the panel stops it
+            self.show_variants(event.data_table.parent.current())
 
     def action_refresh(self):
         self.refresh_panels()
@@ -250,6 +303,18 @@ class FamiliarApp(App):
     def on_panel_opened(self, event):
         if event.panel.id == "boards":
             self.show_board(event.key)
+        elif event.panel.id == "commands":
+            self.show_command(event.key)
+
+    def show_command(self, name):
+        """What the command runs and where the paths it uses are (its scripts, its builds)."""
+        try:
+            data = actions.run.command(self.ctx, name)
+        except FamiliarError as e:
+            self._failed("command details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.push_screen(InfoScreen(f"command {name}", command_lines(data)))
 
     def show_board(self, key):
         """The details of the board key (a name, or the port of an unknown board): Set role and Edit note for a
@@ -476,7 +541,39 @@ class FamiliarApp(App):
             f"project folder:         {data['project'] or '-'}",
             f"project configuration:  {ctx.project_path or 'none found'}",
             f"log:                    {log.path_of(ctx.profile)}",
-        )))
+        ) + tuple(f"{'path ' + name + ':':<24}{folder}" for name, folder in data["paths"].items())))
+
+    def action_profile_path(self):
+        """A folder of [paths] in the profile of this TUI; the commands use it at once."""
+        def answered(found):
+            if found is None:  # Esc, Cancel
+                return
+            name, folder = found
+
+            def done(data):
+                self._reload_project()
+                self.notify(f"profile {data['profile']}: " +
+                            (f"{data['name']} = {data['path']}" if data["path"] else f"no path {data['name']}"))
+
+            self.work("profile path", lambda ctx: actions.profile.set_path(ctx, name, folder or None,
+                                                                           clear=not folder), done)
+
+        self.push_screen(PathScreen(self.ctx.profile, self.ctx.profile_data.get("paths", {})), answered)
+
+    def _reload_project(self):
+        """The project configuration again, with the [paths] of the profile as they are now (the --config and the
+        --path of the start stay)."""
+        ctx = self.ctx
+        try:
+            data = profiles.load(ctx.profile)
+            proj = (project.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
+                    else None)
+        except FamiliarError as e:
+            self._failed("project reload", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.ctx = dataclasses.replace(ctx, profile_data=data, project=proj)
+        self.refresh_panels()
 
     def action_switch_profile(self):
         """Another profile for this TUI only (a profile is never switched for other runs): its project, its roles,

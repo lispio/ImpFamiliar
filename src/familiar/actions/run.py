@@ -9,10 +9,42 @@ from ..errors import ConfigError, UsageError
 from . import board, config, output, running
 
 
+OTHER = "other"  # the group of the commands without one, when others have one
+
+
+def _row(proj, command):
+    return {"name": command.name, "help": command.help, "variant": command.variant, "group": command.group,
+            "board": command.board,
+            "paths": [{"name": name, "path": str(proj.paths[name]), "from": proj.paths_from[name],
+                       "exists": proj.paths[name].is_dir()} for name in project.paths_used(proj, command)]}
+
+
 def commands(ctx):
-    """The commands of the project: name, help, the set of variants it needs."""
+    """The commands of the project: name, help, the set of variants it needs, its group (None: not given), whether
+    it runs on a board, and the paths it uses: where they are, which place gives them (default, project, profile,
+    --path), whether the folder is there."""
     proj = config.need_project(ctx)
-    return [{"name": c.name, "help": c.help, "variant": c.variant} for c in proj.commands.values()]
+    return [_row(proj, c) for c in proj.commands.values()]
+
+
+def command(ctx, name):
+    """One command as commands gives it, with its steps as written in the file (the values not filled in)."""
+    proj = config.need_project(ctx)
+    found = output.command_of(proj, name)
+    return dict(_row(proj, found), steps=[project.show(step) for step in found.steps])
+
+
+def grouped(rows):
+    """The rows of commands by group: [(group, rows)], the groups in the order they first come, OTHER last; one
+    (None, rows) when no command has a group."""
+    if not any(r["group"] for r in rows):
+        return [(None, rows)] if rows else []
+    groups = {}
+    for r in rows:
+        groups.setdefault(r["group"] or OTHER, []).append(r)
+    if OTHER in groups:
+        groups[OTHER] = groups.pop(OTHER)
+    return list(groups.items())
 
 
 def _built_rows(proj, command, built_only):

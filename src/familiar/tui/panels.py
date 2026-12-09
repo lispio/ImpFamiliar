@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The panels of the TUI: a table with a title, and a note under it when there is something to say instead.
 
-A table may have sections (the Boards panel): a heading row over the rows of each, only when it has some. The cursor
+A table may have sections (the Boards panel; the Commands panel when the commands have a group): a heading row
+over the rows of each, only when it has some. The cursor
 never stays on a heading: Up and Down go over it, and a heading is never "the highlighted row".
 """
 
@@ -129,6 +130,45 @@ class Panel(Vertical):
         widget = self.query_one(".note", Static)
         widget.update(note)
         widget.display = bool(note)
+
+
+def command_rows(rows):
+    """The rows of familiar run: (command, help), a key for each; under the heading of their group, e.g.
+    "── build (2) ──", when the commands have a group."""
+    found = []
+    for group, entries in actions.run.grouped(rows):
+        if group is not None:
+            found.append((SECTION + group, (f"── {group} ({len(entries)}) ──", "")))
+        found.extend((r["name"], (r["name"], r["help"] or "")) for r in entries)
+    return found
+
+
+PATH_FROM = {"default": "the default", "project": "[paths] of the project", "profile": "[paths] of the profile",
+             "--path": "--path of this run"}
+
+
+def command_lines(data):
+    """The details of a command (actions.run.command): what it is, what it runs as written in the file, and where
+    the paths it uses are (the scripts, the builds), with the place that gives them."""
+    if data["variant"]:
+        variant = f"one of the set '{data['variant']}' (the highlighted one)"
+    else:
+        variant = "none"
+    lines = [
+        f"help:      {data['help'] or '-'}",
+        f"group:     {data['group'] or '-'}",
+        f"variant:   {variant}",
+        f"board:     {'the highlighted one (it asks first)' if data['board'] else 'none'}",
+        "",
+        "runs (as written in the file):",
+    ]
+    lines += [f"  {step}" for step in data["steps"]]
+    if data["paths"]:
+        width = max(len(p["name"]) for p in data["paths"])
+        lines += ["", "the paths it uses:"]
+        lines += [f"  {p['name']:<{width}}  {p['path']}  (from {PATH_FROM[p['from']]}"
+                  f"{'' if p['exists'] else '; no such folder yet'})" for p in data["paths"]]
+    return lines
 
 
 def board_state(row):

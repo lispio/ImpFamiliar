@@ -811,3 +811,23 @@ def test_the_stop_is_told_with_the_key_of_the_view(open_ctx, lab):
     ctx.ui.stop.set()
     actions.run.run(ctx, actions.run.plan(ctx, "long"))
     assert ctx.ui.notices[-1] == "long: stopped (s)" and "run: long: stopped by the user (s)" in _log(ctx)
+
+
+def test_a_command_tells_its_group_its_steps_and_where_its_paths_are(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(
+        '[familiar]\nformat = "v1"\n\n[paths]\nscripts = "tools"\n\n'
+        '[[commands]]\nname = "check"\ngroup = "checks"\nrun = ["{scripts}/check.sh", "{builds}"]\n')
+    (home / "work" / "tools").mkdir()
+    data = actions.run.command(open_ctx(), "check")
+    assert data["group"] == "checks" and data["steps"] == ["'{scripts}/check.sh' '{builds}'"]
+    assert data["paths"] == [
+        {"name": "scripts", "path": str(home / "work" / "tools"), "from": "project", "exists": True},
+        {"name": "builds", "path": str(home / "work" / "build"), "from": "default", "exists": False}]
+
+
+def test_grouped_keeps_the_order_of_the_groups_and_puts_the_commands_without_one_last():
+    rows = [{"name": "a", "group": None}, {"name": "b", "group": "x"}, {"name": "c", "group": "other"}]
+    assert [(g, [r["name"] for r in found]) for g, found in actions.run.grouped(rows)] == [
+        ("x", ["b"]), ("other", ["a", "c"])]
+    assert actions.run.grouped(rows[:1]) == [(None, rows[:1])]
+    assert actions.run.grouped([]) == []

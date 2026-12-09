@@ -10,10 +10,10 @@ pytest.importorskip("textual")
 
 import serial  # noqa: E402
 
-from familiar import __version__, boards, log, ports, profiles, trust  # noqa: E402
+from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
-from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
+from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, TabbedContent  # noqa: E402
@@ -1123,5 +1123,73 @@ def test_no_switch_while_an_action_runs(open_ctx, runs):
         assert not isinstance(app.screen, ChooseScreen)
         await pilot.press("s")
         await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the groups of the commands, their details ---------------------------------------------------------------------
+
+GROUPED = """\
+[familiar]
+format = "v1"
+
+[paths]
+scripts = "tools"
+
+[[commands]]
+name = "talk"
+group = "try"
+run = ["echo", "hi"]
+
+[[commands]]
+name = "check"
+help = "the checks"
+run = ["{scripts}/check.sh"]
+
+[[commands]]
+name = "long"
+group = "try"
+run = ["sleep", "1"]
+"""
+
+
+def test_the_commands_are_in_their_groups_and_enter_shows_where_their_scripts_are(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(GROUPED)
+
+    async def scenario(app, pilot):
+        commands = panel(app, "commands")
+        assert commands.headings() == ["── try (2) ──", "── other (1) ──"]
+        assert [r[0] for r in commands.rows()] == ["talk", "long", "check"]
+        assert commands.current() == "talk"
+        await highlight(app, pilot, "commands", "check")
+        commands.query_one(DataTable).focus()
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "command check"
+        assert "  '{scripts}/check.sh'" in app.screen.lines
+        assert (f"  scripts  {home / 'work' / 'tools'}  (from [paths] of the project; no such folder yet)"
+                in app.screen.lines)
+
+    drive(open_ctx(), scenario)
+
+
+
+def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(GROUPED)
+    mine = (home / "mine").resolve()
+    mine.mkdir()
+
+    async def scenario(app, pilot):
+        await pilot.click("#menu-profile")
+        await pilot.pause()
+        await pilot.press("down", "down", "down", "enter")  # Set a folder (paths)
+        await until(pilot, lambda: isinstance(app.screen, PathScreen))
+        await pilot.press("enter")  # the name: scripts
+        app.screen.query_one("#folder").value = str(mine)
+        await pilot.press("enter")
+        await until(pilot, lambda: not app.busy and app.ctx.project.paths["scripts"] == mine)
+        assert profiles.load("default")["paths"] == {"scripts": str(mine)}
+        assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
+        assert any(f"scripts = {mine}" in m for m in app.notified)
 
     drive(open_ctx(), scenario)

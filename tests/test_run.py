@@ -320,3 +320,38 @@ def test_not_direct_the_output_comes_through_the_pipe_without_a_save(tmp_path, c
     out = io.BytesIO()
     assert runner.run([["sh", "-c", "echo one; echo two >&2"]], tmp_path, out=out, direct=False).status == "ok"
     assert sorted(out.getvalue().splitlines()) == [b"one", b"two"] and capfd.readouterr().out == ""
+
+
+GROUPS = """\
+[familiar]
+format = "v1"
+
+[[commands]]
+name = "talk"
+group = "try"
+help = "says hi"
+run = ["echo", "hi"]
+
+[[commands]]
+name = "lint"
+run = ["true"]
+
+[[commands]]
+name = "build"
+group = "build"
+run = ["true"]
+
+[[commands]]
+name = "long"
+group = "try"
+run = ["sleep", "1"]
+"""
+
+
+def test_commands_with_a_group_are_listed_by_group_and_those_without_one_last(capfd, home):
+    (home / "work" / "familiar.toml").write_text(GROUPS)
+    code, out, err = cli(capfd, "run")
+    assert code == EXIT_OK
+    assert out.splitlines() == ["try:", "  talk   says hi", "  long", "build:", "  build", "other:", "  lint"]
+    rows = json.loads(cli(capfd, "--json", "run", "--list")[1])
+    assert [r["group"] for r in rows] == ["try", None, "build", "try"]

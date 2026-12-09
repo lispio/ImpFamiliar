@@ -183,3 +183,28 @@ def test_board_note_and_board_list_with_it(capsys, monkeypatch):
     assert run(capsys, "board", "note", "desk", "--clear")[1].strip() == "board 'desk' has no note"
     code, out, err = run(capsys, "board", "note", "desk")
     assert code == EXIT_USAGE and "give a NOTE, or --clear" in err
+
+
+def test_profile_path_sets_a_folder_shows_it_and_clear_takes_it_away(capsys, home):
+    tools = (home / "tools").resolve()
+    tools.mkdir()
+    code, out, err = run(capsys, "profile", "path", "scripts", str(tools))
+    assert code == 0 and out.strip() == f"profile default: scripts = {tools}"
+    code, out, err = run(capsys, "profile", "show")
+    assert out.splitlines()[-2:] == ["paths:", f"  scripts  {tools}"]
+    text = log.path_of("default").read_text()
+    assert "profile path set: scripts" in text and str(tools) not in text  # the folder only with --debug
+    code, out, err = run(capsys, "profile", "path", "scripts", "--clear")
+    assert code == 0 and out.strip() == "profile default has no path scripts"
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("workdir", "."), "invalid path name 'workdir'"),
+    (("Scripts", "."), "invalid path name 'Scripts'"),
+    (("scripts", "nope"), "no such folder"),
+    (("scripts",), "give a FOLDER, or --clear"),
+    (("scripts", ".", "--clear"), "give a FOLDER, or --clear"),
+])
+def test_profile_path_is_checked(capsys, home, argv, message):
+    code, out, err = run(capsys, "profile", "path", *argv)
+    assert code == EXIT_USAGE and message in err

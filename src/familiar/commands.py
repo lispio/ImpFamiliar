@@ -40,7 +40,18 @@ def profile_show(ctx, args):
     row = actions.profile.show(ctx, args.name)
     text = [f"profile: {row['name']}{' (active)' if row['active'] else ''}", f"file:    {row['file']}",
             f"project: {row['project'] or '-'}", f"config:  {row['config'] or '-'}"]
+    if row["paths"]:
+        width = max(len(name) for name in row["paths"])
+        text += ["paths:"] + [f"  {name:<{width}}  {folder}" for name, folder in row["paths"].items()]
     ctx.emit(row, "\n".join(text))
+
+
+def profile_path(ctx, args):
+    data = actions.profile.set_path(ctx, args.name, args.folder, args.clear)
+    if data["path"] is None:
+        ctx.emit(data, f"profile {data['profile']} has no path {data['name']}")
+    else:
+        ctx.emit(data, f"profile {data['profile']}: {data['name']} = {data['path']}")
 
 
 def config_check(ctx, args):
@@ -97,7 +108,16 @@ def _columns(rows, *parts, strip=True):
 def _list(ctx, name, built_only=False):
     if name is None:
         rows = actions.run.commands(ctx)
-        ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False) or "no commands")
+        groups = actions.run.grouped(rows)
+        if not groups or groups[0][0] is None:
+            ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False) or "no commands")
+            return
+        width = max(len(r["name"]) for r in rows)
+        lines = []
+        for group, entries in groups:
+            lines.append(f"{group}:")
+            lines.extend(f"  {r['name']:<{width}}  {r['help']}".rstrip() for r in entries)
+        ctx.emit(rows, "\n".join(lines))
         return
     command, kind, rows = actions.run.variants(ctx, name, built_only)
     if kind == "none":
@@ -309,6 +329,12 @@ COMMANDS = (
     Command("profile show", "show a profile (default: the one this run uses)", profile_show, (
         Param("name", "the profile", optional=True, metavar="NAME"),
     )),
+    Command("profile path", "set or clear a folder of [paths] in this profile, e.g. scripts (over the project's)",
+            profile_path, (
+                Param("name", "the path, e.g. scripts: lowercase letters, digits and _", metavar="NAME"),
+                Param("folder", "the folder; it must be there", optional=True, metavar="FOLDER"),
+                Param("--clear", "take the path away", type=bool),
+            )),
     Command("config check", "check every configuration file this run uses and show which ones they are",
             config_check),
     Command("config trust", "show the commands of the project configuration and trust it", config_trust, (
