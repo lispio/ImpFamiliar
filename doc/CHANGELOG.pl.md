@@ -47,7 +47,7 @@ To, co przyjdzie w 0.0.2. Opisane w [pierwszych krokach](getting-started.pl.md).
 - TUI jeszcze nie robi, w wierszu poleceń: `board rename`, `board identify`, dodanie płytki, która się nie
   przedstawia, `output`, `script`, `config check`, `doctor` oraz `--save`, `--duration`, `--yes` i argumenty po
   `--` przy uruchomieniu.
-- TUI nie jest jeszcze sprawdzone na prawdziwych płytkach ([sprawdzone płytki](tested-boards.pl.md)).
+- TUI jest częściowo sprawdzone na prawdziwych płytkach: dwie XIAO ESP32-C6 naraz ([sprawdzone płytki](tested-boards.pl.md)).
 
 ## v0.0.1 — 2026-12-09
 

@@ -48,7 +48,7 @@ What comes in 0.0.2. Described in [getting started](doc/getting-started.md).
 - The TUI does not do yet, in the command line: `board rename`, `board identify`, adding a board that does not
   present itself, `output`, `script`, `config check`, `doctor`, and `--save`, `--duration`, `--yes` and the
   arguments after `--` of a run.
-- The TUI is not checked on real boards yet ([tested boards](doc/tested-boards.md)).
+- The TUI is partly checked on real boards: two XIAO ESP32-C6 at once ([tested boards](doc/tested-boards.md)).
 
 ## v0.0.1 — 2026-12-09
 

@@ -6,8 +6,8 @@ Lokalny, konfigurowalny interfejs do narzędzi twojego labu: jedno miejsce na bu
 dowolnego projektu i dowolnych płytek. ImpFamiliar nie zastępuje twoich narzędzi (west, esptool, ssh, …), tylko je
 uruchamia tak, jak mówi twoja konfiguracja, z wiersza poleceń albo z okna.
 
-![TUI ImpFamiliar: płytki w sekcjach, polecenia projektu w ich grupach i warianty polecenia build z tym, co jest
-zbudowane](doc/media/tui.svg)
+![TUI ImpFamiliar: dwie płytki zajęte przez swoje monitory, polecenia projektu w ich grupach i cztery kafle:
+skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
 ## Co robi
 

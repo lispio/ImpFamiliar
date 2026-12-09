@@ -6,8 +6,8 @@ A local, configurable interface over the tools of your lab: one place for builds
 any project and any boards. ImpFamiliar does not replace your tools (west, esptool, ssh, …); it runs them, as your
 configuration says, from the command line or from a window.
 
-![The TUI of ImpFamiliar: the boards in sections, the commands of the project in their groups, and the variants of
-build with what is built](doc/media/tui.svg)
+![The TUI of ImpFamiliar: two boards busy with their monitors, the commands of the project in their groups, and
+four tiles: a finished flash and a running monitor for each board](doc/media/tui.svg)
 
 ## What it does
 
