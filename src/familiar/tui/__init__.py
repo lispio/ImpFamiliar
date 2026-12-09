@@ -11,5 +11,6 @@ def main(ctx):
     """Open the TUI for the run ctx; its exit code, when it is closed."""
     from .app import FamiliarApp
 
-    FamiliarApp(ctx).run()
-    return EXIT_OK
+    app = FamiliarApp(ctx)
+    app.run()
+    return app.return_code or EXIT_OK  # not 0 when the app ended with an error (a bug)

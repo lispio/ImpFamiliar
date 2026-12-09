@@ -1,0 +1,122 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The Ui of the TUI (familiar.ui.Ui): the questions of the actions as dialogs, notices as notifications.
+
+The actions run in a worker thread; a question is moved to the app thread (call_from_thread) and the worker waits
+for the answer. A dialog has the same meaning as the question in the terminal: No is the default, Esc is no.
+"""
+
+import threading
+
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.screen import ModalScreen
+from textual.widgets import Button, OptionList, Static
+
+from ..errors import UsageError
+
+WAIT_S = 0.1  # how often a waiting worker checks that the app is still there
+
+
+class ConfirmScreen(ModalScreen):
+    """The details (warnings, what would happen) and a question: dismissed with True (Yes) or False (No, Esc)."""
+
+    BINDINGS = [("escape", "answer(False)", "No"), ("n", "answer(False)", "No"), ("y", "answer(True)", "Yes")]
+    DEFAULT_CSS = """
+    ConfirmScreen { align: center middle; }
+    ConfirmScreen > Vertical { width: 90; max-width: 95%; height: auto; max-height: 90%; border: round $warning;
+                               padding: 1 2; background: $surface; }
+    ConfirmScreen VerticalScroll { height: auto; max-height: 20; }
+    ConfirmScreen .question { text-style: bold; margin-top: 1; }
+    ConfirmScreen Horizontal { height: auto; margin-top: 1; }
+    ConfirmScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, question, details=()):
+        super().__init__()
+        self.question, self.details = question, list(details)
+
+    def compose(self):
+        with Vertical():
+            if self.details:
+                with VerticalScroll():
+                    yield Static("\n".join(self.details), markup=False)
+            yield Static(self.question, classes="question", markup=False)
+            with Horizontal():
+                yield Button("No", id="no")
+                yield Button("Yes", id="yes", variant="warning")
+
+    def on_mount(self):
+        self.query_one("#no").focus()
+
+    def on_button_pressed(self, event):
+        self.dismiss(event.button.id == "yes")
+
+    def action_answer(self, answer):
+        self.dismiss(answer)
+
+
+class ChooseScreen(ModalScreen):
+    """A question and its options: dismissed with the index of the chosen one, or None (Esc)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ChooseScreen { align: center middle; }
+    ChooseScreen > Vertical { width: 90; max-width: 95%; height: auto; max-height: 90%; border: round $accent;
+                              padding: 1 2; background: $surface; }
+    ChooseScreen .question { text-style: bold; margin-bottom: 1; }
+    ChooseScreen OptionList { height: auto; max-height: 15; }
+    """
+
+    def __init__(self, question, options):
+        super().__init__()
+        self.question, self.options = question, [str(o) for o in options]
+
+    def compose(self):
+        with Vertical():
+            yield Static(self.question, classes="question", markup=False)
+            yield OptionList(*self.options)
+
+    def on_mount(self):
+        options = self.query_one(OptionList)
+        options.highlighted = 0
+        options.focus()
+
+    def on_option_list_option_selected(self, event):
+        self.dismiss(event.option_index)
+
+
+class TuiUi:
+    """The view of the TUI app for the actions; asked from a worker thread, never from the app thread."""
+
+    def __init__(self, app):
+        self.app = app
+        self.stop = threading.Event()
+        self.direct = False  # no terminal for the programs: their output always comes to output
+        self.output = None  # the output tabs come with the runs (T4)
+
+    def _ask(self, screen):
+        """Show screen on the app thread and wait for its result; None if the app closes meanwhile."""
+        done, result = threading.Event(), []
+
+        def answered(value):
+            result.append(value)
+            done.set()
+
+        self.app.call_from_thread(self.app.push_screen, screen, answered)
+        while not done.wait(WAIT_S):
+            if not self.app.is_running:
+                return None
+        return result[0]
+
+    def confirm(self, question, details=(), yes=False):
+        if yes:
+            return True
+        return bool(self._ask(ConfirmScreen(question, details)))
+
+    def choose(self, question, options, hint):
+        index = self._ask(ChooseScreen(question, options))
+        if index is None:
+            raise UsageError(f"{question}: no answer")
+        return index
+
+    def notice(self, text):
+        self.app.call_from_thread(self.app.notify, text)

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The TUI application: the menu bar, its menus and the dialogs that show information.
+"""The TUI application: the menu bar, its menus, the dialogs that show information, and the actions it runs.
 
 Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
+An action runs in a worker thread, one at a time: its questions come as dialogs (TuiUi), its errors as notifications.
 """
 
 from textual.app import App, ComposeResult
@@ -11,11 +12,13 @@ from textual.widgets import Button, Footer, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import __version__, actions, log
+from ..errors import FamiliarError
+from .ui import TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
-    ("profile", "Profile", (("profile", "Show the profile"),)),
+    ("profile", "Profile", (("profile", "Show the profile"), ("trust", "Trust the configuration"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
 
@@ -105,6 +108,8 @@ class FamiliarApp(App):
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
+        ctx.ui = TuiUi(self)
+        self.busy = None  # the name of the action that runs now
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="menubar"):
@@ -125,6 +130,34 @@ class FamiliarApp(App):
         if action:
             self.call_later(self.run_action, action)
 
+    def work(self, name, action, done):
+        """Run action(ctx) in a worker thread; done(result) on the app thread. One action at a time."""
+        if self.busy:
+            self.notify(f"{self.busy} is running: wait until it ends", severity="warning")
+            return
+        self.busy = name
+        self.ctx.log.info("tui: %s", name)
+
+        def job():
+            try:
+                result = action(self.ctx)
+            except FamiliarError as e:
+                # As in the command line: the kind of the error in the log, its text (paths) only with --debug.
+                self.ctx.log.error("tui: %s failed (%s)", name, type(e).__name__)
+                self.ctx.log.debug("error: %s", e)
+                self.call_from_thread(self._ended, None, (str(e), "error"))
+                return
+            self.call_from_thread(self._ended, lambda: done(result), None)
+
+        self.run_worker(job, thread=True)  # anything but a FamiliarError is a bug: the app ends and shows it
+
+    def _ended(self, then, error):
+        self.busy = None
+        if error:
+            self.notify(error[0], severity=error[1], timeout=10)
+        if then:
+            then()
+
     def action_about(self):
         self.push_screen(InfoScreen("familiar", (
             f"version {__version__}",
@@ -141,6 +174,13 @@ class FamiliarApp(App):
             f"project configuration:  {ctx.project_path or 'none found'}",
             f"log:                    {log.path_of(ctx.profile)}",
         )))
+
+    def action_trust(self):
+        def done(result):
+            data, already = result
+            self.notify(f"{data['file']} is trusted {'already' if already else 'now'}")
+
+        self.work("trust", actions.config.trust, done)
 
     def action_keys(self):
         self.push_screen(InfoScreen("keys", KEYS))
