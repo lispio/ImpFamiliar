@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The built-in commands: profiles, the configuration, the doctor, running the project's commands and boards."""
+"""The commands of the command line, described once (COMMANDS) for the parser.
+
+Each handler reads its arguments, calls its action (familiar.actions, the core) and shows the result: text for a
+person, or JSON with --json; and it chooses the exit code. Everything else is in the actions.
+"""
 
 import dataclasses
-from pathlib import Path
 
-from . import actions, boards, monitor, project, runner
+from . import actions, boards, project, runner
 from .spec import Command, Param
-from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, FamiliarError, UsageError
+from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 
 GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
@@ -238,90 +241,20 @@ def board_role(ctx, args):
 
 
 def board_identify(ctx, args):
-    port = actions.board.find_port(args.port)
-    board_type = actions.board.type_for(actions.board.types(ctx), port, args.type)
-    if not board_type.read_id:
-        hint = f"; read it by hand: {board_type.id_hint.replace('{port}', port.device)}" if board_type.id_hint else ""
-        raise UsageError(f"type '{board_type.name}' has no read_id{hint}")
-    step = [a.replace("{port}", port.device) for a in board_type.read_id]  # {port} is its only value
-    known = boards.board_of(port, boards.load())
-    who = f"board {known.name}" if known else port.describe()
-    effect = ("The board resets: what runs on it stops, e.g. a test or a monitor." if board_type.read_id_resets
-              else "The port is used for a moment: close other programs on it first, e.g. a monitor.")
-    details = [f"familiar: this runs: {project.show(step)}", f"familiar: {effect}"]
-    if not ctx.ui.confirm(f"Read the identifier of the {who}?", details, args.yes):
-        ctx.log.info("identify not done: %s (the user said no)", who)
-        raise FamiliarError("nothing was done")
-    ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
-                 ", the board resets" if board_type.read_id_resets else "")
-    result = runner.run([step], Path.cwd())
+    result, port, board_type = actions.board.identify(ctx, args.port, args.type, args.yes)
     if result.status != "ok":
-        ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
-        return {"failed": EXIT_FAILED, "interrupted": EXIT_INTERRUPTED}.get(result.status, EXIT_FAILED)
-    ctx.log.info("identify: %s: done", who)
+        return _exit_code(result) or EXIT_FAILED
     ctx.ui.notice(f"add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID")
+
+
+_MONITOR_EXIT_CODES = {"disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    if args.baud < 1:
-        raise UsageError("--baud must be a positive number, e.g. 115200")
-    target = actions.board.target(ctx, None, args.board, args.role, args.port)
-    reset = _reset_of(ctx, target) if args.reset else None
-    warnings = []
-    if reset == "rts":
-        warnings.append("--reset: familiar restarts the board right after it opens the port: what runs on the "
-                        "board stops, and the monitor shows its start from the first line.")
-    elif reset is not None:
-        warnings.append(f"--reset: familiar restarts the board with {project.show(list(reset))} before it opens "
-                        "the port: what runs on the board stops (the first lines of its start may be missed).")
-    actions.board.before_board(ctx, target, "Monitor with a reset" if reset else "Monitor", warnings, args.yes)
-    name = target.board.name if target.board else target.port.device.rsplit("/", 1)[-1]
-    if reset is not None:
-        ctx.log.info("user action: reset of %s for the monitor", target.describe())
-    if reset is not None and reset != "rts":
-        step = [a.replace("{port}", target.port.device) for a in reset]
-        if runner.run([step], ctx.cwd).status != "ok":
-            raise FamiliarError(f"the reset of {target.describe()} failed: the monitor was not started")
-    port = monitor.open_port(target.port.device, args.baud)
-    if reset == "rts":
-        monitor.reset_rts(port)
-    save = actions.running.open_save(ctx, ("monitor", name), args.save, duration, True)
-    ctx.ui.notice(f"monitor of {target.describe()} on {target.port.device}, {args.baud} baud; Ctrl+C ends it")
-    ctx.log.info("monitor: %s", target.describe())
-    try:
-        status = monitor.run(port, ctx.ui.output, save, duration)
-    finally:
-        port.close()
-        if save is not None:
-            save.close()
-    if status == "disconnected":
-        ctx.ui.notice(f"monitor: {target.describe()} went away (disconnected)")
-        ctx.log.info("monitor: %s: disconnected", target.describe())
-        return EXIT_FAILED
-    if status == "stopped":
-        ctx.ui.notice(f"monitor: stopped after {args.duration} (--duration)")
-        ctx.log.info("monitor: %s: stopped after %s (--duration)", target.describe(), args.duration)
-        return EXIT_STOPPED
-    ctx.log.info("monitor: %s: ended (Ctrl+C)", target.describe())
-    return EXIT_INTERRUPTED
-
-
-def _reset_of(ctx, target):
-    """How to restart the board of a target: the reset of its board type."""
-    types = boards.all_types(ctx.project)
-    if target.board is not None and target.board.type in types:
-        board_type = types[target.board.type]
-    else:
-        matching = boards.types_of(target.port, types)
-        if len(matching) != 1:
-            raise UsageError(f"--reset: no single board type for {target.describe()}, so familiar does not know "
-                             "how to restart it; see: familiar board types")
-        board_type = matching[0]
-    if board_type.reset is None:
-        raise UsageError(f"--reset: board type '{board_type.name}' has no reset, so familiar does not restart it "
-                         '(reset = "rts" or a command in the type)')
-    return board_type.reset
+    status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
+                                   args.duration, args.yes)
+    return _MONITOR_EXIT_CODES[status]
 
 
 def _board_params():

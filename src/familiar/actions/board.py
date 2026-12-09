@@ -5,7 +5,7 @@ The identifier of a board (MAC, USB serial number) never goes to a message or to
 are named by your name for them, their port or their maker.
 """
 
-from .. import boards, pick, ports, profiles
+from .. import boards, pick, ports, profiles, project, runner
 from ..errors import FamiliarError, UsageError
 
 
@@ -204,3 +204,48 @@ def before_board(ctx, chosen, what, warnings, yes=False):
         if not ports.stop(holder):
             raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
         ctx.log.info("user action: familiar monitor of %s stopped", chosen.describe())
+
+
+def identify(ctx, device, type_name=None, yes=False):
+    """Read the identifier of the board on device with the read_id of its type, after a yes: it uses the port, and
+    for most types it resets the board. (runner.Result, the port, the board type); the identifier itself is only
+    in the output of read_id, never in a message or the log."""
+    port = find_port(device)
+    board_type = type_for(types(ctx), port, type_name)
+    if not board_type.read_id:
+        hint = f"; read it by hand: {board_type.id_hint.replace('{port}', port.device)}" if board_type.id_hint else ""
+        raise UsageError(f"type '{board_type.name}' has no read_id{hint}")
+    step = [a.replace("{port}", port.device) for a in board_type.read_id]  # {port} is its only value
+    known = boards.board_of(port, boards.load())
+    who = f"board {known.name}" if known else port.describe()
+    effect = ("The board resets: what runs on it stops, e.g. a test or a monitor." if board_type.read_id_resets
+              else "The port is used for a moment: close other programs on it first, e.g. a monitor.")
+    details = [f"familiar: this runs: {project.show(step)}", f"familiar: {effect}"]
+    if not ctx.ui.confirm(f"Read the identifier of the {who}?", details, yes):
+        ctx.log.info("identify not done: %s (the user said no)", who)
+        raise FamiliarError("nothing was done")
+    ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
+                 ", the board resets" if board_type.read_id_resets else "")
+    result = runner.run([step], ctx.cwd)
+    if result.status != "ok":
+        ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
+    else:
+        ctx.log.info("identify: %s: done", who)
+    return result, port, board_type
+
+
+def reset_of(ctx, chosen):
+    """How to restart the board of a target: the reset of its board type ("rts" or a list of arguments)."""
+    known = types(ctx)
+    if chosen.board is not None and chosen.board.type in known:
+        board_type = known[chosen.board.type]
+    else:
+        matching = boards.types_of(chosen.port, known)
+        if len(matching) != 1:
+            raise UsageError(f"--reset: no single board type for {chosen.describe()}, so familiar does not know "
+                             "how to restart it; see: familiar board types")
+        board_type = matching[0]
+    if board_type.reset is None:
+        raise UsageError(f"--reset: board type '{board_type.name}' has no reset, so familiar does not restart it "
+                         '(reset = "rts" or a command in the type)')
+    return board_type.reset

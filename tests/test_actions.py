@@ -6,6 +6,7 @@ import os
 import pytest
 
 from familiar import actions, boards, log, ports, profiles, trust
+from familiar import monitor as serial_monitor
 from familiar.errors import ConfigError, FamiliarError, UsageError
 
 PROJECT = '''[familiar]
@@ -456,6 +457,7 @@ def lab(monkeypatch, home):
     monkeypatch.setattr(boards, "scan", lambda: [ESP])
     monkeypatch.setattr(ports, "holders", lambda device: [])
     boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    profiles.ensure_default()  # as the first run of familiar does: the role goes into this profile
     profiles.set_role("default", "desk", "nexus")
     return home / "work"
 
@@ -583,3 +585,126 @@ def test_a_port_used_by_another_program_is_refused(open_ctx, lab, monkeypatch):
     with pytest.raises(FamiliarError, match="port /dev/ttyACM0 is in use by screen \\(PID 123\\): close it first"):
         actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
     assert not (lab / "flashed.txt").exists()
+
+
+# --- identify and the monitor --------------------------------------------------------------------------------------
+
+READ_ID_PROJECT = '''[familiar]
+format = "v1"
+
+[[types]]
+name = "ch340"
+vid = "1a86"
+pid = "7523"
+id = "ask"
+read_id = ["sh", "-c", "echo id of $0", "{port}"]
+reset = ["sh", "-c", "echo reset $0 > reset.txt", "{port}"]
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+'''
+
+
+@pytest.fixture
+def bench(monkeypatch, home):
+    """A board that does not present itself (CH, type ch340 with read_id and a reset command) and the board desk
+    (ESP, reset "rts"), on free ports."""
+    (home / "work" / "familiar.toml").write_text(READ_ID_PROJECT)
+    monkeypatch.setattr(boards, "scan", lambda: [ESP, CH])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    return home / "work"
+
+
+def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench, capfd):
+    ctx = open_ctx(False)
+    with pytest.raises(FamiliarError, match="nothing was done"):
+        actions.board.identify(ctx, "/dev/ttyUSB0")
+    question, details = ctx.ui.asked[0]
+    assert question == "Read the identifier of the unknown board on /dev/ttyUSB0 (QinHeng)?"
+    assert details == ["familiar: this runs: sh -c 'echo id of $0' /dev/ttyUSB0",
+                       "familiar: The board resets: what runs on it stops, e.g. a test or a monitor."]
+    assert capfd.readouterr().out == ""
+
+
+def test_identify_after_a_yes_reads_it_and_logs_a_user_action(open_ctx, bench, capfd):
+    ctx = open_ctx(True)
+    result, port, board_type = actions.board.identify(ctx, "/dev/ttyUSB0")
+    assert result.status == "ok" and board_type.name == "ch340"
+    assert capfd.readouterr().out == "id of /dev/ttyUSB0\n"
+    assert "user action: read the identifier of the unknown board on /dev/ttyUSB0 (QinHeng) (ch340), the board " \
+           "resets" in _log(ctx)
+
+
+def test_identify_needs_a_read_id(open_ctx, bench):
+    with pytest.raises(UsageError, match="type 'esp32c6-usb' has no read_id"):
+        actions.board.identify(open_ctx(), "/dev/ttyACM0")
+
+
+class _Port:
+    """A serial port in place of a real one: read gives nothing, so the monitor runs until its time is up."""
+
+    def __init__(self, events):
+        self.events = events
+
+    def read(self, size):
+        return b""
+
+    def close(self):
+        self.events.append("close")
+
+
+@pytest.fixture
+def serial_port(monkeypatch):
+    """Opening, resetting and closing the port are recorded in events, in their order."""
+    events = []
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: events.append(f"open {device}") or
+                        _Port(events))
+    monkeypatch.setattr(serial_monitor, "reset_rts", lambda port: events.append("reset rts"))
+    return events
+
+
+def test_the_monitor_never_resets_or_asks_without_reset(open_ctx, bench, serial_port):
+    ctx = open_ctx()  # no answers: a question would fail
+    status = actions.monitor.watch(ctx, board_name="desk", duration=0.2, duration_text="1s")
+    assert status == "stopped" and serial_port == ["open /dev/ttyACM0", "close"]
+    assert ctx.ui.notices == ["monitor of desk on /dev/ttyACM0, 115200 baud; Ctrl+C ends it",
+                              "monitor: stopped after 1s (--duration)"]
+
+
+def test_a_reset_is_said_and_a_no_opens_nothing(open_ctx, bench, serial_port):
+    ctx = open_ctx(False)
+    with pytest.raises(FamiliarError, match="nothing was done"):
+        actions.monitor.watch(ctx, board_name="desk", reset=True, duration=0.2)
+    assert ctx.ui.asked[0][0] == "Monitor with a reset on desk?"
+    assert "restarts the board right after it opens the port" in ctx.ui.asked[0][1][0]
+    assert serial_port == []
+
+
+def test_a_reset_with_rts_comes_after_the_port_is_open(open_ctx, bench, serial_port):
+    ctx = open_ctx(True)
+    actions.monitor.watch(ctx, board_name="desk", reset=True, duration=0.2)
+    assert serial_port == ["open /dev/ttyACM0", "reset rts", "close"]
+    assert "user action: reset of desk for the monitor" in _log(ctx) and ESP_ID not in _log(ctx)
+
+
+def test_a_reset_with_a_command_comes_before_the_port_is_open(open_ctx, bench, serial_port):
+    ctx = open_ctx(True)
+    actions.monitor.watch(ctx, port="/dev/ttyUSB0", reset=True, duration=0.2)
+    assert (bench / "reset.txt").read_text() == "reset /dev/ttyUSB0\n" and serial_port[0] == "open /dev/ttyUSB0"
+
+
+def test_a_board_that_goes_away_ends_the_monitor(open_ctx, bench, monkeypatch, serial_port):
+    monkeypatch.setattr(serial_monitor, "run", lambda port, out, save, duration: "disconnected")
+    ctx = open_ctx()
+    assert actions.monitor.watch(ctx, board_name="desk") == "disconnected"
+    assert ctx.ui.notices[-1] == "monitor: desk went away (disconnected)"
+
+
+def test_the_speed_must_be_positive(open_ctx, bench):
+    with pytest.raises(UsageError, match="--baud must be a positive number"):
+        actions.monitor.watch(open_ctx(), board_name="desk", baud=0)
