@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Running programs: the file of --save, and the end of a run (what the user is told, what goes to the log)."""
+
+import shutil
+from datetime import datetime
+from pathlib import Path
+
+from .. import paths, runner
+
+
+def _gib(size):
+    return f"{size / 2**30:.1f} GiB"
+
+
+def save_path(ctx, parts, given):
+    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time."""
+    if given:
+        return Path(given).expanduser()
+    stamp = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    name = "-".join([p for p in parts if p] + [stamp]) + ".log"
+    return paths.private_dir(paths.data_dir() / ctx.profile) / name
+
+
+def warn_long_save(ctx, path, duration, endless):
+    """One line before a save that may grow large: longer than [save] warn_after, or without an end."""
+    if ctx.warn_after is None:
+        return
+    if duration is not None and duration > ctx.warn_after:
+        why = "it may run for a long time (--duration is longer than [save] warn_after)"
+    elif duration is None and endless:
+        why = "it never ends by itself and has no --duration: the file grows until you stop it (Ctrl+C)"
+    else:
+        return
+    free = shutil.disk_usage(path.parent).free
+    ctx.ui.notice(f"warning: the saved output may grow large: {why}; free space there now: {_gib(free)}")
+    ctx.log.warning("long save: %s", "longer than warn_after" if duration is not None else "no end")
+
+
+def open_save(ctx, parts, given, duration, endless):
+    """The save file of --save (None without it: given is None), with the warning of a long save."""
+    if given is None:
+        return None
+    path = save_path(ctx, parts, given)
+    save = runner.open_save_file(path)
+    warn_long_save(ctx, path, duration, endless)
+    ctx.ui.notice(f"saving the output to {path}")
+    ctx.log.info("output saved to %s", path.name)
+    ctx.log.debug("output path: %s", path)
+    return save
+
+
+def finish(ctx, kind, label, result, total, duration_text):
+    """The end of a run (runner.Result): the user is told how it ended, unless it ended well, and it is logged."""
+    if result.status == "failed":
+        message = f"step {result.step} of {total} failed with exit code {result.code}" if total > 1 else (
+            f"failed with exit code {result.code}")
+        ctx.ui.notice(f"{label}: {message}")
+        ctx.log.info("%s: %s: %s", kind, label, message)
+    elif result.status == "stopped":
+        ctx.ui.notice(f"{label}: stopped after {duration_text} (--duration)")
+        ctx.log.info("%s: %s: stopped after %s (--duration), step %d of %d", kind, label, duration_text, result.step,
+                     total)
+    elif result.status == "interrupted":
+        ctx.ui.notice(f"{label}: stopped (Ctrl+C)")
+        ctx.log.info("%s: %s: stopped by the user (Ctrl+C), step %d of %d", kind, label, result.step, total)
+    else:
+        ctx.log.info("%s: %s: done", kind, label)

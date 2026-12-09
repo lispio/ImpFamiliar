@@ -1,7 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """Every test runs with its own empty home: config, state and data folders in tmp_path, working folder there too."""
 
+import io
+import threading
+
 import pytest
+
+from familiar import context, log
 
 
 @pytest.fixture(autouse=True)
@@ -14,3 +19,41 @@ def home(tmp_path, monkeypatch):
     work.mkdir()
     monkeypatch.chdir(work)
     return tmp_path
+
+
+class FakeUi:
+    """A view for the tests of the actions: the answers are given in advance, what was asked and told is kept."""
+
+    def __init__(self, answers=()):
+        self.answers = list(answers)  # confirm: True or False; choose: an index; in the order they are asked
+        self.asked = []  # (question, details or options)
+        self.notices = []
+        self.stop = threading.Event()
+        self.output = io.BytesIO()
+
+    def confirm(self, question, details=(), yes=False):
+        self.asked.append((question, list(details)))
+        return True if yes else self.answers.pop(0)
+
+    def choose(self, question, options, hint):
+        self.asked.append((question, list(options)))
+        return self.answers.pop(0)
+
+    def notice(self, text):
+        self.notices.append(text)
+
+
+@pytest.fixture
+def open_ctx(home):
+    """open_ctx(*answers): the Context of a run in the working folder, with a FakeUi; its log is closed after."""
+    opened = []
+
+    def make(*answers):
+        ctx = context.open_context(context.Options(), environ={}, cwd=home / "work")
+        ctx.ui = FakeUi(answers)
+        opened.append(ctx)
+        return ctx
+
+    yield make
+    for ctx in opened:
+        log.close(ctx.log)

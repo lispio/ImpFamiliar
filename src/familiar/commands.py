@@ -3,12 +3,9 @@
 
 import dataclasses
 import os
-import shutil
-import sys
-from datetime import datetime
 from pathlib import Path
 
-from . import boards, doctor, monitor, paths, pick, ports, profiles, project, runner, trust
+from . import actions, boards, monitor, pick, ports, profiles, project, runner
 from .spec import Command, Param
 from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, ConfigError, FamiliarError, UsageError
 
@@ -21,19 +18,8 @@ GROUPS = {
 }
 
 
-def _profile_row(ctx, name):
-    settings = profiles.load(name).get("profile", {})
-    return {
-        "name": name,
-        "active": name == ctx.profile,
-        "file": str(profiles.path_of(name)),
-        "project": settings.get("project"),
-        "config": settings.get("config"),
-    }
-
-
 def profile_list(ctx, args):
-    rows = [_profile_row(ctx, name) for name in profiles.names()]
+    rows = actions.profile.list_all(ctx)
     lines = []
     for row in rows:
         line = f"{'*' if row['active'] else ' '} {row['name']}"
@@ -44,41 +30,27 @@ def profile_list(ctx, args):
 
 
 def profile_create(ctx, args):
-    path = profiles.create(args.name, args.project, args.project_config)
-    ctx.log.info("profile created: %s", args.name)
-    ctx.emit({"name": args.name, "file": str(path)}, f"profile '{args.name}' created: {path}")
+    data = actions.profile.create(ctx, args.name, args.project, args.project_config)
+    ctx.emit(data, f"profile '{data['name']}' created: {data['file']}")
 
 
 def profile_show(ctx, args):
-    name = args.name or ctx.profile
-    profiles.check_name(name)
-    if not profiles.exists(name):
-        raise UsageError(f"no profile '{name}'; see: familiar profile list")
-    row = _profile_row(ctx, name)
+    row = actions.profile.show(ctx, args.name)
     text = [f"profile: {row['name']}{' (active)' if row['active'] else ''}", f"file:    {row['file']}",
             f"project: {row['project'] or '-'}", f"config:  {row['config'] or '-'}"]
     ctx.emit(row, "\n".join(text))
 
 
 def config_check(ctx, args):
-    trusted = trust.is_trusted(ctx.profile, ctx.project_path) if ctx.project_path else None
-    data = {
-        "profile": ctx.profile,
-        "chosen_by": ctx.chosen_by,
-        "profile_file": str(profiles.path_of(ctx.profile)),
-        "user_config": str(ctx.user_path) if ctx.user_path else None,
-        "project_config": str(ctx.project_path) if ctx.project_path else None,
-        "project_trusted": trusted,
-        "paths": {name: {"path": str(folder), "from": ctx.project.paths_from[name]}
-                  for name, folder in ctx.project.paths.items()} if ctx.project else None,
-    }
+    data = actions.config.check(ctx)
     text = [
         f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
         f"profile file:   {data['profile_file']}",
         f"user config:    {data['user_config'] or 'none, defaults used'}",
         f"project config: {data['project_config'] or 'none found (familiar.toml here or above, or --config FILE)'}",
     ]
-    if ctx.project_path:
+    if data["project_config"]:
+        trusted = data["project_trusted"]
         text.append(f"trusted:        {'yes' if trusted else 'no (asked before the first run; familiar config trust)'}")
         for name, entry in data["paths"].items():
             text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
@@ -87,7 +59,7 @@ def config_check(ctx, args):
 
 
 def doctor_command(ctx, args):
-    found = doctor.run(ctx)
+    found = actions.doctor.check(ctx)
     problems = sum(f.status == "problem" for f in found)
     warnings = sum(f.status == "warning" for f in found)
     lines = [f"{f.status:<8} {f.message}" + (f"; {f.hint}" if f.hint and f.status != "ok" else "") for f in found]
@@ -96,50 +68,12 @@ def doctor_command(ctx, args):
     else:
         lines.append("all OK")
     ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(lines))
-    ctx.log.info("doctor: %d problem(s), %d warning(s)", problems, warnings)
-    for f in found:
-        if f.status in ("problem", "warning"):
-            ctx.log.debug("doctor: %s: %s", f.status, f.message)
     return EXIT_FAILED if problems else None
 
 
-def _need_project(ctx):
-    if ctx.project is None:
-        raise ConfigError("no project configuration: familiar.toml here or above, --config FILE, "
-                          "or config in the profile")
-    return ctx.project
-
-
-def _command_lines(proj):
-    """The commands of a project configuration, as they are shown before it is trusted."""
-    lines = [f"{proj.path} defines these commands:"]
-    for command in proj.commands.values():
-        marks = [m for m, on in (("shell", command.shell), ("low priority", command.low_priority)) if on]
-        lines.append(f"  {command.name}{' (' + ', '.join(marks) + ')' if marks else ''}:")
-        lines.extend(f"    {project.show(step)}" for step in command.steps)
-    if not proj.commands:
-        lines.append("  (none)")
-    return lines
-
-
-def _ensure_trusted(ctx, proj, yes):
-    if trust.is_trusted(ctx.profile, proj.path):
-        return
-    question = f"Trust {proj.path.name} and let familiar run these commands in profile {ctx.profile}?"
-    if not ctx.ui.confirm(question, _command_lines(proj), yes):
-        ctx.log.info("configuration not trusted: %s", proj.path.name)
-        raise FamiliarError(f"{proj.path.name} is not trusted: nothing was run")
-    trust.trust(ctx.profile, proj.path)
-    ctx.log.info("configuration trusted: %s", proj.path.name)
-
-
 def config_trust(ctx, args):
-    proj = _need_project(ctx)
-    if trust.is_trusted(ctx.profile, proj.path):
-        ctx.emit({"file": str(proj.path), "trusted": True}, f"{proj.path} is trusted already")
-        return
-    _ensure_trusted(ctx, proj, args.yes)
-    ctx.emit({"file": str(proj.path), "trusted": True}, f"{proj.path} is trusted now")
+    data, already = actions.config.trust(ctx, args.yes)
+    ctx.emit(data, f"{data['file']} is trusted {'already' if already else 'now'}")
 
 
 def _list_outputs(ctx, proj, command, built_only):
@@ -151,9 +85,9 @@ def _list_outputs(ctx, proj, command, built_only):
         if built_only and not built:
             continue
         rows.append({"name": variant.name, "help": variant.help,
-                     "built": _time(path.lstat().st_mtime) if built else None,
-                     "size": _size(path) if built else None})
-    states = [f"built {r['built']}  {_mib(r['size'])}" if r["built"] else "-" for r in rows]
+                     "built": actions.output.time_text(path.lstat().st_mtime) if built else None,
+                     "size": actions.output.size(path) if built else None})
+    states = [f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-" for r in rows]
     width = max((len(r["name"]) for r in rows), default=0)
     state_width = max((len(s) for s in states), default=0)
     text = "\n".join(f"{r['name']:<{width}}  {s:<{state_width}}  {r['help']}".rstrip() for r, s in zip(rows, states))
@@ -167,7 +101,7 @@ def _list(ctx, proj, name, built_only=False):
         text = "\n".join(f"{r['name']:<{width}}  {r['help']}" for r in rows) or "no commands"
         ctx.emit(rows, text)
         return
-    command = _command(proj, name)
+    command = actions.output.command_of(proj, name)
     if built_only and command.output is None:
         raise UsageError(f"command '{name}' has no output, so nothing is built by it (--built)")
     if command.variant is None:
@@ -177,7 +111,8 @@ def _list(ctx, proj, name, built_only=False):
         _list_outputs(ctx, proj, command, built_only)
         return
     if command.needs is not None:
-        rows = [{"name": v.name, "help": v.help, "made": _time(made)} for v, made in project.ready(proj, command)]
+        rows = [{"name": v.name, "help": v.help, "made": actions.output.time_text(made)}
+                for v, made in project.ready(proj, command)]
         width = max((len(r["name"]) for r in rows), default=0)
         text = "\n".join(f"{r['name']:<{width}}  made {r['made']}  {r['help']}".rstrip() for r in rows)
         ctx.emit(rows, text or f"nothing ready for '{name}': it needs {command.needs}")
@@ -185,15 +120,6 @@ def _list(ctx, proj, name, built_only=False):
     rows = [{"name": v.name, "help": v.help} for v in proj.variants[command.variant].values()]
     width = max(len(r["name"]) for r in rows)
     ctx.emit(rows, "\n".join(f"{r['name']:<{width}}  {r['help']}" for r in rows))
-
-
-def _time(timestamp):
-    return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")
-
-
-def _shown(proj, path):
-    """A path for the screen: relative to workdir when it is inside."""
-    return str(path.relative_to(proj.workdir)) if proj.workdir in path.parents else str(path)
 
 
 def _maker_hint(proj, path):
@@ -217,7 +143,7 @@ def _variant_for(ctx, proj, command, name):
     if len(found) == 1:
         ctx.ui.notice(f"{command.name}: {found[0][0].name} (the only one ready)")
         return found[0][0]
-    options = [f"{v.name}  made {_time(made)}" for v, made in found]
+    options = [f"{v.name}  made {actions.output.time_text(made)}" for v, made in found]
     index = ctx.ui.choose(f"Which one for '{command.name}'?", options,
                        f"give it: familiar run {command.name} VARIANT")
     return found[index][0]
@@ -226,35 +152,7 @@ def _variant_for(ctx, proj, command, name):
 def _check_needs(proj, command, variant):
     path = project.needs_path(proj, command, variant)
     if path is not None and not path.is_file():
-        raise UsageError(f"{_shown(proj, path)} does not exist{_maker_hint(proj, path)}")
-
-
-def _command(proj, name):
-    if name not in proj.commands:
-        raise UsageError(f"no command '{name}' in {proj.path.name}; see: familiar run --list")
-    return proj.commands[name]
-
-
-def _save_path(ctx, parts, given):
-    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time."""
-    if given:
-        return Path(given).expanduser()
-    stamp = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
-    name = "-".join([p for p in parts if p] + [stamp]) + ".log"
-    return paths.private_dir(paths.data_dir() / ctx.profile) / name
-
-
-def _open_save(ctx, parts, given, duration, endless):
-    """The save file of --save (None without it), with the warning of a long save."""
-    if given is None:
-        return None
-    save_path = _save_path(ctx, parts, given)
-    save = runner.open_save_file(save_path)
-    warn_long_save(ctx, save_path, duration, endless)
-    ctx.ui.notice(f"saving the output to {save_path}")
-    ctx.log.info("output saved to %s", save_path.name)
-    ctx.log.debug("output path: %s", save_path)
-    return save
+        raise UsageError(f"{actions.output.shown(proj, path)} does not exist{_maker_hint(proj, path)}")
 
 
 def _target(ctx, args, command=None):
@@ -289,33 +187,22 @@ def _before_board(ctx, target, what, warnings, yes):
         ctx.log.info("user action: familiar monitor of %s stopped", target.describe())
 
 
-def _gib(size):
-    return f"{size / 2**30:.1f} GiB"
+_EXIT_CODES = {"failed": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
-def warn_long_save(ctx, save_path, duration, endless):
-    """One line before a save that may grow large: longer than [save] warn_after, or without an end."""
-    if ctx.warn_after is None:
-        return
-    if duration is not None and duration > ctx.warn_after:
-        why = "it may run for a long time (--duration is longer than [save] warn_after)"
-    elif duration is None and endless:
-        why = "it never ends by itself and has no --duration: the file grows until you stop it (Ctrl+C)"
-    else:
-        return
-    free = shutil.disk_usage(save_path.parent).free
-    ctx.ui.notice(f"warning: the saved output may grow large: {why}; free space there now: {_gib(free)}")
-    ctx.log.warning("long save: %s", "longer than warn_after" if duration is not None else "no end")
+def _exit_code(result):
+    """The exit code of a run (runner.Result): None when it ended well."""
+    return _EXIT_CODES.get(result.status)
 
 
 def run(ctx, args):
-    proj = _need_project(ctx)
+    proj = actions.config.need_project(ctx)
     if args.built and args.name is None:
         raise UsageError("--built needs a command: familiar run COMMAND --built")
     if args.list or args.built or args.name is None:
         _list(ctx, proj, args.name, args.built)
         return
-    command = _command(proj, args.name)
+    command = actions.output.command_of(proj, args.name)
     variant = _variant_for(ctx, proj, command, args.variant)
     target = _target(ctx, args, command)
     if args.extra is not None and not command.args:
@@ -333,7 +220,7 @@ def run(ctx, args):
     if not proj.workdir.is_dir():
         raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
     _check_needs(proj, command, variant)
-    _ensure_trusted(ctx, proj, args.yes)
+    actions.config.ensure_trusted(ctx, proj, args.yes)
     if target is not None:
         warnings = [command.interrupts] if command.interrupts else []
         build_role = variant.values.get("role") if variant else None
@@ -344,259 +231,62 @@ def run(ctx, args):
         if target.board is not None:
             ctx.log.debug("board %s: id %s", target.board.name, target.board.id)
     board_name = (target.board.name if target.board else target.port.device.rsplit("/", 1)[-1]) if target else None
-    save = _open_save(ctx, (command.name, variant.name if variant else None, board_name), args.save, duration,
-                      command.endless)
+    save = actions.running.open_save(ctx, (command.name, variant.name if variant else None, board_name), args.save,
+                                     duration, command.endless)
     ctx.log.info("run: %s (%d step%s)", label, len(steps), "" if len(steps) == 1 else "s")
     try:
         result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save, duration)
     finally:
         if save is not None:
             save.close()
-    return _finish(ctx, "run", label, result, len(steps), args.duration)
-
-
-def _finish(ctx, kind, label, result, total, duration_text):
-    """The exit code of a run, with its message and its line in the log."""
-    if result.status == "failed":
-        message = f"step {result.step} of {total} failed with exit code {result.code}" if total > 1 else (
-            f"failed with exit code {result.code}")
-        ctx.ui.notice(f"{label}: {message}")
-        ctx.log.info("%s: %s: %s", kind, label, message)
-        return EXIT_FAILED
-    if result.status == "stopped":
-        ctx.ui.notice(f"{label}: stopped after {duration_text} (--duration)")
-        ctx.log.info("%s: %s: stopped after %s (--duration), step %d of %d", kind, label, duration_text, result.step,
-                     total)
-        return EXIT_STOPPED
-    if result.status == "interrupted":
-        ctx.ui.notice(f"{label}: stopped (Ctrl+C)")
-        ctx.log.info("%s: %s: stopped by the user (Ctrl+C), step %d of %d", kind, label, result.step, total)
-        return EXIT_INTERRUPTED
-    ctx.log.info("%s: %s: done", kind, label)
-    return None
+    actions.running.finish(ctx, "run", label, result, len(steps), args.duration)
+    return _exit_code(result)
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
 
-_SKIP = ("__pycache__",)
-
-
-def _scripts_dir(ctx):
-    """The folder of the scripts: the path scripts of the project (also from the profile or --path), or --path
-    scripts=DIR without a project."""
-    if ctx.project is not None and "scripts" in ctx.project.paths:
-        folder = ctx.project.paths["scripts"]
-    elif ctx.flag_paths and "scripts" in ctx.flag_paths:
-        folder = (ctx.cwd / Path(ctx.flag_paths["scripts"]).expanduser()).resolve()
-    else:
-        raise ConfigError("no scripts folder: scripts in [paths] of the project or the profile, "
-                          "or --path scripts=DIR")
-    if not folder.is_dir():
-        raise ConfigError(f"the scripts folder {folder} is not a folder")
-    return folder
-
-
-def _scripts(folder):
-    return sorted(p for p in folder.iterdir()
-                  if p.is_file() and not p.name.startswith(".") and p.name not in _SKIP and p.suffix != ".pyc")
-
-
-def describe_script(path):
-    """The first line that says what a script does: a comment after #! and SPDX, or a Python docstring."""
-    try:
-        with path.open(encoding="utf-8", errors="replace") as f:
-            lines = [next(f, "") for _ in range(30)]
-    except OSError:
-        return ""
-    for line in lines:
-        text = line.strip()
-        if not text or text.startswith("#!") or "SPDX-License-Identifier" in text:
-            continue
-        for quote in ('"""', "'''"):
-            if text.startswith(quote):
-                text = text[3:].split(quote)[0].strip()
-                return text or ""
-        if text.startswith("#"):
-            text = text.lstrip("#").strip()
-            if text:
-                return text
-            continue
-        return ""
-    return ""
-
-
 def script_list(ctx, args):
-    folder = _scripts_dir(ctx)
-    rows = [{"name": p.name, "help": describe_script(p)} for p in _scripts(folder)]
+    rows, folder = actions.script.list_all(ctx)
     width = max((len(r["name"]) for r in rows), default=0)
     text = "\n".join(f"{r['name']:<{width}}  {r['help']}".rstrip() for r in rows)
     ctx.emit(rows, text or f"no scripts in {folder}")
 
 
-def _script(folder, name):
-    if not name or "/" in name or name in (".", ".."):
-        raise UsageError(f"'{name}': give the name of a script in {folder} (see: familiar script list)")
-    path = folder / name
-    if path.is_file():
-        return path
-    found = [p for p in _scripts(folder) if p.stem == name]
-    if len(found) == 1:
-        return found[0]
-    if found:
-        raise UsageError(f"several scripts are named '{name}': {', '.join(p.name for p in found)}; give the whole name")
-    raise UsageError(f"no script '{name}' in {folder}; see: familiar script list")
-
-
-def _script_command(path):
-    if os.access(path, os.X_OK):
-        return [str(path)]
-    if path.suffix == ".py":
-        return [sys.executable, str(path)]
-    if path.suffix == ".sh":
-        return ["bash", str(path)]
-    raise UsageError(f"{path.name} is not executable: chmod +x it, or name it .py or .sh")
-
-
 def script_run(ctx, args):
-    folder = _scripts_dir(ctx)
-    path = _script(folder, args.name)
-    step = _script_command(path) + list(args.extra or [])
-    cwd = ctx.project.workdir if ctx.project is not None else ctx.cwd
+    planned = actions.script.plan(ctx, args.name, args.extra)
     if args.dry_run:
-        ctx.emit({"script": path.name, "workdir": str(cwd), "steps": [step]},
-                 f"in {cwd}:\n  {project.show(step)}")
+        ctx.emit({"script": planned.path.name, "workdir": str(planned.cwd), "steps": [planned.step]},
+                 f"in {planned.cwd}:\n  {project.show(planned.step)}")
         return None
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    save = _open_save(ctx, ("script", path.stem), args.save, duration, False)
-    ctx.log.info("script: %s (%d argument%s)", path.name, len(args.extra or []),
-                 "" if len(args.extra or []) == 1 else "s")
-    ctx.log.debug("script path: %s", path)
-    try:
-        result = runner.run([step], cwd, save=save, duration=duration)
-    finally:
-        if save is not None:
-            save.close()
-    return _finish(ctx, "script", path.name, result, 1, args.duration)
-
+    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration))
 
 
 # --- outputs ----------------------------------------------------------------------------------------------------
-
-def _size(path):
-    if path.is_symlink() or not path.is_dir():
-        return path.lstat().st_size
-    total = 0
-    for folder, _, files in os.walk(path):  # does not follow links
-        for name in files:
-            try:
-                total += os.lstat(os.path.join(folder, name)).st_size
-            except OSError:
-                pass
-    return total
-
-
-def _mib(size):
-    return f"{size / 2**20:.1f} MiB"
-
-
-def _outputs(proj, command, variants=None):
-    """Rows of the outputs of one command that exist; variants: only these (names)."""
-    if command.variant:
-        chosen = proj.variants[command.variant]
-        variants = [chosen[n] for n in variants] if variants else list(chosen.values())
-    else:
-        variants = [None]
-    rows = []
-    for variant in variants:
-        path = project.output_path(proj, command, variant)
-        if os.path.lexists(path):
-            rows.append({"command": command.name, "variant": variant.name if variant else None, "path": path,
-                         "size": _size(path), "modified": _time(path.lstat().st_mtime)})
-    return rows
-
-
-def _output_line(proj, row):
-    label = f"{row['command']} {row['variant'] or ''}".rstrip()
-    return f"{label}  {_shown(proj, row['path'])}  {_mib(row['size'])}  modified {row['modified']}"
-
-
-def _with_output(proj, name):
-    command = _command(proj, name)
-    if command.output is None:
-        raise UsageError(f"command '{name}' has no output (output = \"...\" in {proj.path.name})")
-    return command
-
 
 def _json_rows(rows):
     return [dict(r, path=str(r["path"])) for r in rows]
 
 
 def output_list(ctx, args):
-    proj = _need_project(ctx)
-    commands = [_with_output(proj, args.command)] if args.command else [
-        c for c in proj.commands.values() if c.output is not None]
-    rows = [row for c in commands for row in _outputs(proj, c)]
-    ctx.emit(_json_rows(rows), "\n".join(_output_line(proj, r) for r in rows) or "no outputs")
-
-
-def _to_remove(ctx, proj, args):
-    if args.all and args.variants:
-        raise UsageError("give the variants, or --all, not both")
-    if args.command is None:
-        if not args.all:
-            raise UsageError("give a COMMAND, or --all for the outputs of every command")
-        return [row for c in proj.commands.values() if c.output is not None for row in _outputs(proj, c)]
-    command = _with_output(proj, args.command)
-    if args.variants:
-        if command.variant is None:
-            raise UsageError(f"command '{command.name}' takes no variant")
-        for name in args.variants:
-            project.choose_variant(proj, command, name)  # an unknown name is an error
-        rows = _outputs(proj, command, args.variants)
-        missing = set(args.variants) - {r["variant"] for r in rows}
-        for name in sorted(missing):
-            ctx.ui.notice(f"{command.name} {name}: no output, nothing to remove")
-        return rows
-    if command.variant is not None and not args.all:
-        raise UsageError(f"give the variants of '{command.name}' to remove, or --all; "
-                         f"see: familiar output list {command.name}")
-    return _outputs(proj, command)
+    proj = actions.config.need_project(ctx)
+    rows = actions.output.list_all(ctx, args.command)
+    ctx.emit(_json_rows(rows), "\n".join(actions.output.line(proj, r) for r in rows) or "no outputs")
 
 
 def output_remove(ctx, args):
-    proj = _need_project(ctx)
-    rows = _to_remove(ctx, proj, args)
+    proj = actions.config.need_project(ctx)
+    rows = actions.output.plan_remove(ctx, args.command, args.variants, args.all)
     if not rows:
         ctx.emit([], "nothing to remove")
         return
-    total = sum(r["size"] for r in rows)
-    listing = "\n".join(_output_line(proj, r) for r in rows)
+    total = actions.output.mib(sum(r["size"] for r in rows))
     if args.dry_run:
-        ctx.emit(_json_rows(rows), f"{listing}\nwould remove {len(rows)} folder(s), {_mib(total)}")
+        listing = "\n".join(actions.output.line(proj, r) for r in rows)
+        ctx.emit(_json_rows(rows), f"{listing}\nwould remove {len(rows)} folder(s), {total}")
         return
-    _ensure_trusted(ctx, proj, args.yes)
-    real = dataclasses.replace(proj, builds=proj.builds.resolve())  # links in the way are followed for the check
-    for row in rows:
-        path = row["path"]
-        problem = project.output_problem(real, path.parent.resolve() / path.name)
-        if problem:
-            raise ConfigError(f"{_shown(proj, path)}: an output {problem}: nothing was removed")
-    question = f"Remove these {len(rows)} folder(s) ({_mib(total)})? This cannot be undone."
-    if not ctx.ui.confirm(question, [listing], args.yes):
-        ctx.log.info("outputs not removed (the user said no)")
-        raise FamiliarError("nothing was removed")
-    for row in rows:
-        path = row["path"]
-        try:
-            if path.is_symlink() or not path.is_dir():
-                path.unlink()  # a link: only the link goes, not what it points to
-            else:
-                shutil.rmtree(path)
-        except OSError as e:
-            raise FamiliarError(f"{_shown(proj, path)}: cannot be removed ({e.strerror})") from None
-    names = ", ".join(f"{r['command']} {r['variant'] or ''}".rstrip() for r in rows)
-    ctx.log.info("outputs removed: %s (%d folder(s), %s)", names, len(rows), _mib(total))
-    ctx.emit(_json_rows(rows), f"removed {len(rows)} folder(s), {_mib(total)}")
+    actions.output.remove(ctx, rows, args.yes)
+    ctx.emit(_json_rows(rows), f"removed {len(rows)} folder(s), {total}")
 
 
 # --- boards -----------------------------------------------------------------------------------------------------
@@ -836,7 +526,7 @@ def board_monitor(ctx, args):
     port = monitor.open_port(target.port.device, args.baud)
     if reset == "rts":
         monitor.reset_rts(port)
-    save = _open_save(ctx, ("monitor", name), args.save, duration, True)
+    save = actions.running.open_save(ctx, ("monitor", name), args.save, duration, True)
     ctx.ui.notice(f"monitor of {target.describe()} on {target.port.device}, {args.baud} baud; Ctrl+C ends it")
     ctx.log.info("monitor: %s", target.describe())
     try:
