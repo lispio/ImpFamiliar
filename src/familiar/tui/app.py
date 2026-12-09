@@ -3,13 +3,20 @@
 output of the runs, the dialogs that show information, and the actions it runs.
 
 Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
-An action runs in a worker thread, one at a time: its questions come as dialogs (TuiUi), its errors as notifications.
+Every action runs in its own worker thread, several at once (not the same one twice): its questions come as dialogs
+(TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
+monitor gives its port to another action after a yes.
 A run works on what is highlighted: the command, its variant, and the board (for a command with board = true).
+The outputs are tabs, or tiles in two columns (v); s and x work on the tab or tile chosen.
 """
+
+import dataclasses
+import threading
+import time
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, Footer, OptionList, Static, TabbedContent
 from textual.widgets.option_list import Option
@@ -17,7 +24,7 @@ from textual.widgets.option_list import Option
 from .. import __version__, actions, boards, log, project
 from ..errors import FamiliarError
 from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
-from .output import OutputPane, TabOutput
+from .output import Output, OutputPane, TabOutput, Tile
 from .panels import Panel, board_rows, variant_rows
 from .ui import ConfirmScreen, TuiUi
 
@@ -25,7 +32,7 @@ from .ui import ConfirmScreen, TuiUi
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("trust", "Trust the configuration"))),
-    ("view", "View", (("refresh", "Refresh  F5"),)),
+    ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
 
@@ -37,18 +44,22 @@ KEYS = (
     "Up, Down     the row before, the next row in a panel",
     "r            run the highlighted command: its highlighted variant, on the highlighted board",
     "d            dry run: what would run, in a new tab; nothing runs",
-    "s            stop the run",
+    "s            stop the action of the tab or tile chosen",
     "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
     "M            the monitor with a restart of the board first (asks; Shift+m)",
     "a            add the highlighted unknown board to your collection, with a role",
     "Delete       remove the highlighted board from your collection (asks first)",
-    "x            close the tab shown (not while it runs)",
+    "x            close the tab or tile chosen (not while it runs)",
+    "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
     "Tab          the next item (Shift+Tab: the one before)",
     "Enter        open a menu, choose an item; on a board: its details and its note",
     "             (a double click on a board too)",
     "Esc          close a menu or a dialog",
     "Mouse        click the menu bar, the items and the keys at the bottom",
 )
+
+TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
+WAIT_S = 0.05
 
 
 class MenuScreen(ModalScreen):
@@ -124,21 +135,32 @@ class FamiliarApp(App):
     #panels { height: 1fr; }
     #boards, #right { width: 1fr; }
     #outputs { height: 1fr; display: none; }
+    #tabs { height: 1fr; }
+    #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
-                ("s", "stop", "Stop"), ("x", "close_tab", "Close tab")]
+                ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles")]
 
     def __init__(self, ctx):
         super().__init__()
         self.ctx = ctx
-        ctx.ui = TuiUi(self)
-        self.busy = None  # the name of the action that runs now
+        ctx.ui = TuiUi(self, "familiar")  # what the app reads itself; every action has its own TuiUi
         self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
-        self.tabs_made = 0
-        self.monitor_port = None  # the port of the monitor of this TUI: ports.holders never names this process
-        self.ports = {}  # the port of each row of the Boards panel (None: not connected)
+        self.running = []  # the TuiUi of every action that runs now
+        self.dialog_lock = threading.Lock()  # one dialog of an action at a time
+        self.port_lock = threading.Lock()
+        self.taken = {}  # port -> the TuiUi of the action that uses it: ports.holders never names this process
+        self.outputs = []  # every Output, in the order they came
+        self.outputs_made = 0
+        self.selected = None  # the Output of the tab or tile chosen
+        self.view = "tabs"  # or "tiles"
+
+    @property
+    def busy(self):
+        """The names of the actions that run now, or None."""
+        return ", ".join(ui.name for ui in self.running) or None
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="menubar"):
@@ -151,7 +173,8 @@ class FamiliarApp(App):
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
-        yield TabbedContent(id="outputs")
+        with Vertical(id="outputs"):
+            yield TabbedContent(id="tabs")
         yield Footer()
 
     def on_mount(self):
@@ -175,10 +198,12 @@ class FamiliarApp(App):
             panel.show([], str(e))
             return
         self.boards_error = None
+        with self.port_lock:
+            taken = dict(self.taken)
         for row in rows:
-            if self.monitor_port and row["port"] == self.monitor_port:
-                row["in_use"] = row["in_use"] + ["monitor here"]
-        self.ports = {r["board"] or r["port"]: r["port"] for r in rows}
+            ui = taken.get(row["port"])
+            if ui is not None:
+                row["in_use"] = row["in_use"] + [f"{ui.here} here"]
         panel.show(board_rows(rows), "" if any(r["port"] for r in rows) else "no USB serial port connected")
 
     def refresh_panels(self):
@@ -355,22 +380,30 @@ class FamiliarApp(App):
         if action:
             self.call_later(self.run_action, action)
 
-    def work(self, name, action, done):
-        """Run action(ctx) in a worker thread; done(result) on the app thread. One action at a time."""
-        if self.busy:
-            self.notify(f"{self.busy} is running: wait until it ends", severity="warning")
+    def work(self, name, action, done, here=None, stoppable=False):
+        """Run action(ctx) in a worker thread, with its own TuiUi (name; here and stoppable: see TuiUi); done(result)
+        on the app thread. Several actions at once, but not the same one twice."""
+        if any(ui.name == name for ui in self.running):
+            self.notify(f"{name} is running: wait until it ends", severity="warning")
             return
-        self.busy = name
+        ui = TuiUi(self, name, here, stoppable)
+        ctx = dataclasses.replace(self.ctx, ui=ui)
+        self.running.append(ui)
         self.ctx.log.info("tui: %s", name)
 
         def job():
+            error = None
             try:
-                result = action(self.ctx)
+                result = action(ctx)
             except FamiliarError as e:
                 self._failed(name, e)
-                self.from_thread(self._ended, None, (str(e), "error"))
-                return
-            self.from_thread(self._ended, lambda: done(result), None)
+                error = e
+            finally:
+                self._release(ui)
+            if error is not None:
+                self.from_thread(self._ended, ui, None, (str(error), "error"))
+            else:
+                self.from_thread(self._ended, ui, lambda: done(result), None)
 
         self.run_worker(job, thread=True)  # anything but a FamiliarError is a bug: the app ends and shows it
 
@@ -381,12 +414,48 @@ class FamiliarApp(App):
         except RuntimeError:
             return None
 
-    def _ended(self, then, error):
-        self.busy = None
+    def _ended(self, ui, then, error):
+        if ui in self.running:
+            self.running.remove(ui)
         if error:
             self.notify(error[0], severity=error[1], timeout=10)
         if then:
             then()
+        self.refresh_boards()  # its port is free now
+
+    # --- the ports of the actions of this TUI ----------------------------------------------------------------------
+
+    def port_users(self, device, ui):
+        """[(name, stoppable)] of the action of this TUI that uses device, if it is not ui."""
+        with self.port_lock:
+            other = self.taken.get(device)
+        return [] if other is None or other is ui else [(other.name, other.stoppable)]
+
+    def take_port(self, device, ui, stop):
+        """device is used by ui from now on; the action that uses it is stopped first if its name is in stop (the user
+        said yes), and waited for. Called from the worker of ui. The names stopped."""
+        stopped, deadline = [], time.monotonic() + TAKE_WAIT_S
+        while True:
+            with self.port_lock:
+                other = self.taken.get(device)
+                if other is None or other is ui:
+                    self.taken[device] = ui
+                    break
+                if other.name not in stop:
+                    raise FamiliarError(f"port {device} is in use here by {other.name}: wait until it ends")
+                other.stop.set()
+                if other.name not in stopped:
+                    stopped.append(other.name)
+            if time.monotonic() > deadline:
+                raise FamiliarError(f"port {device}: {other.name} did not stop: nothing was done")
+            time.sleep(WAIT_S)
+        self.from_thread(self.refresh_boards)
+        return stopped
+
+    def _release(self, ui):
+        with self.port_lock:
+            for device in [d for d, user in self.taken.items() if user is ui]:
+                del self.taken[device]
 
     def action_about(self):
         self.push_screen(InfoScreen("familiar", (
@@ -415,6 +484,65 @@ class FamiliarApp(App):
     def action_keys(self):
         self.push_screen(InfoScreen("keys", KEYS))
 
+    # --- the outputs: tabs or tiles -------------------------------------------------------------------------------
+
+    async def _new_output(self, ui, title):
+        """A new Output of the action of ui, shown and chosen at once; its TabOutput (ui.output too)."""
+        self.outputs_made += 1
+        output = Output(self.outputs_made, title, ui)
+        self.outputs.append(output)
+        self.query_one("#outputs").display = True
+        if self.view == "tabs":
+            await self.query_one("#tabs", TabbedContent).add_pane(OutputPane(output))
+        else:
+            await self.query_one("#tiles", Grid).mount(Tile(output))
+        self.select_output(output)
+        ui.output = TabOutput(self, output)
+        return ui.output
+
+    def _mark(self, output, state):
+        output.state = state
+        for pane in self.query(OutputPane):
+            if pane.output is output:
+                self.query_one("#tabs", TabbedContent).get_tab(pane.id).label = output.mark
+        for tile in self.query(Tile):
+            if tile.output is output:
+                tile.border_title = output.mark
+
+    def select_output(self, output):
+        """The tab or tile of output is the one chosen: s and x work on it."""
+        self.selected = output
+        for tile in self.query(Tile):
+            tile.set_class(tile.output is output, "chosen")
+        for tabs in self.query("#tabs").results(TabbedContent):
+            if tabs.active != output.id:
+                tabs.active = output.id
+
+    def on_tabbed_content_tab_activated(self, event):
+        output = getattr(event.pane, "output", None)
+        if output is not None:
+            self.selected = output
+
+    async def _show_outputs(self):
+        """Show every Output again, in the view of the moment (their lines stay)."""
+        box = self.query_one("#outputs")
+        await box.remove_children()
+        if self.view == "tabs":
+            tabs = TabbedContent(id="tabs")
+            await box.mount(tabs)
+            for output in self.outputs:
+                await tabs.add_pane(OutputPane(output))
+        else:
+            await box.mount(Grid(*(Tile(output) for output in self.outputs), id="tiles"))
+        box.display = bool(self.outputs)
+        if self.selected is not None:
+            self.select_output(self.selected)
+
+    async def action_view_toggle(self):
+        self.view = "tiles" if self.view == "tabs" else "tabs"
+        await self._show_outputs()
+        self.notify(f"the outputs as {self.view}")
+
     # --- runs ------------------------------------------------------------------------------------------------------
 
     def _highlighted(self):
@@ -429,58 +557,43 @@ class FamiliarApp(App):
             board, port = (None, key) if key and key.startswith("/") else (key, None)
         return command, variant, board, port
 
-    async def _new_tab(self, title):
-        """A new tab for the output of a run, shown at once; its TabOutput."""
-        self.tabs_made += 1
-        pane = OutputPane(title, id=f"tab-{self.tabs_made}")
-        tabs = self.query_one("#outputs", TabbedContent)
-        tabs.display = True
-        await tabs.add_pane(pane)
-        tabs.active = pane.id
-        return TabOutput(self, pane)
-
-    def _mark(self, pane, state):
-        pane.state = state
-        self.query_one("#outputs", TabbedContent).get_tab(pane.id).label = f"{pane.MARKS[state]} {pane.title_text}"
-
     def _start(self, dry):
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")
             return
         command, variant, board, port = found
+        name = " ".join(x for x in ("dry run" if dry else "run", command, variant) if x)
+        if board or port:
+            name += f" on {board or port}"
 
         def action(ctx):
-            ctx.ui.stop.clear()
             planned = actions.run.plan(ctx, command, variant, board, None, port)
             title = planned.label + (f" · {planned.target.describe()}" if planned.target else "")
             if dry:
                 data = actions.run.dry_run(ctx, planned)
-                out = self.from_thread(self._new_tab, f"dry run: {title}")
+                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
                 where = f" (board: {data['board']})" if data["board"] else ""
                 for line in [f"in {data['workdir']}{where}:"] + [f"  {project.show(s)}" for s in data["steps"]]:
                     out.line(line)
                 return out, "ok"
-            out = self.from_thread(self._new_tab, title)
-            ctx.ui.output = out
+            out = self.from_thread(self._new_output, ctx.ui, title)
             try:
                 result = actions.run.run(ctx, planned)
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
-                self.from_thread(self._mark, out.pane, "error")
+                self.from_thread(self._mark, out.output, "error")
                 raise
-            finally:
-                ctx.ui.output = None
             if result.status == "ok":
                 out.note(f"familiar: {planned.label}: done")
             return out, result.status
 
         def done(result):
             out, state = result
-            self._mark(out.pane, state)
+            self._mark(out.output, state)
             self.refresh_panels()  # what is built now
 
-        self.work(f"dry run {command}" if dry else f"run {command}", action, done)
+        self.work(name, action, done, here=command)
 
     def action_run(self):
         self._start(dry=False)
@@ -494,37 +607,26 @@ class FamiliarApp(App):
             self.notify("no board to monitor", severity="warning")
             return
         board, port = (None, key) if key.startswith("/") else (key, None)
-        device = self.ports.get(key)
 
         def action(ctx):
-            ctx.ui.stop.clear()
-            out = self.from_thread(self._new_tab, f"monitor {key}")
-            ctx.ui.output = out
-            self.from_thread(self._monitoring, device)
+            out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")
             try:
                 status = actions.monitor.watch(ctx, board, None, port, reset=reset)
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
-                self.from_thread(self._mark, out.pane, "error")
+                self.from_thread(self._mark, out.output, "error")
                 raise
             finally:
                 out.close()
-                ctx.ui.output = None
-                self.from_thread(self._monitoring, None)
             if status == "interrupted":
                 out.note(f"familiar: monitor ended ({ctx.ui.stop_key})")
             return out, status
 
         def done(result):
             out, state = result
-            self._mark(out.pane, state)
+            self._mark(out.output, state)
 
-        self.work(f"monitor {key}", action, done)
-
-    def _monitoring(self, device):
-        """The port of the monitor of this TUI (None: none runs); the Boards panel shows it at once."""
-        self.monitor_port = device
-        self.refresh_boards()
+        self.work(f"monitor {key}", action, done, here="monitor", stoppable=True)
 
     def action_monitor(self):
         self._monitor(reset=False)
@@ -533,32 +635,45 @@ class FamiliarApp(App):
         self._monitor(reset=True)
 
     def action_stop(self):
-        if self.ctx.ui.output is None:
-            self.notify("nothing runs now", severity="warning")
+        output = self.selected
+        if output is None or output.state != "running":
+            self.notify("nothing runs in the tab or tile chosen", severity="warning")
             return
-        self.ctx.ui.stop.set()
-        self.notify(f"stopping {self.busy}")
+        output.ui.stop.set()
+        self.notify(f"stopping {output.ui.name}")
 
     async def action_close_tab(self):
-        tabs = self.query_one("#outputs", TabbedContent)
-        if not tabs.active:
+        output = self.selected
+        if output is None:
             return
-        pane = tabs.get_pane(tabs.active)
-        if pane.state == "running":
-            self.notify(f"it is running: stop it first ({self.ctx.ui.stop_key})", severity="warning")
+        if output.state == "running":
+            self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
             return
-        await tabs.remove_pane(pane.id)
-        if tabs.tab_count == 0:
-            tabs.display = False
+        self.outputs.remove(output)
+        self.selected = None
+        if self.view == "tabs":
+            await self.query_one("#tabs", TabbedContent).remove_pane(output.id)
+        else:
+            await self.query_one(f"#tile-{output.id}", Tile).remove()
+        if self.outputs:
+            self.select_output(self.outputs[-1])
+        else:
+            self.query_one("#outputs").display = False
 
     async def action_quit(self):
-        if not self.busy:
+        names = [ui.name for ui in self.running]
+        if not names:
             self.exit()
             return
 
         def answered(yes):
             if yes:
-                self.ctx.ui.stop.set()
+                for ui in self.running:
+                    ui.stop.set()
                 self.exit()
 
-        self.push_screen(ConfirmScreen(f"{self.busy} is running. Stop it and quit?"), answered)
+        if len(names) == 1:
+            question = f"{names[0]} is running. Stop it and quit?"
+        else:
+            question = f"{len(names)} actions are running ({', '.join(names)}). Stop them and quit?"
+        self.push_screen(ConfirmScreen(question), answered)

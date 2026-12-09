@@ -680,6 +680,31 @@ def bench(monkeypatch, home):
     return home / "work"
 
 
+def test_a_port_used_here_by_an_action_that_cannot_stop_is_refused(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx(True)  # trust the project; the board is never asked about
+    ctx.ui.here = [("run flash small", False)]
+    with pytest.raises(FamiliarError, match="port /dev/ttyACM0 is in use here by run flash small: wait until it ends"):
+        actions.run.run(ctx, actions.run.plan(ctx, "flash", "small", board_name="desk"))
+    assert len(ctx.ui.asked) == 1 and not (lab / "flashed.txt").exists()
+
+
+def test_a_monitor_here_is_told_asked_about_and_stopped_after_a_yes(open_ctx, lab):
+    _built(lab, "small")
+    ctx = open_ctx(True, False)  # trust the project, then no to the board
+    ctx.ui.here = [("monitor desk", True)]
+    with pytest.raises(FamiliarError, match="nothing was done"):
+        actions.run.run(ctx, actions.run.plan(ctx, "flash", "small", board_name="desk"))
+    assert ctx.ui.asked[1][1][-1] == ("familiar: desk (role nexus): The port is used here by monitor desk: it will "
+                                      "be stopped (its saved output stays).")
+    assert not hasattr(ctx.ui, "taken")  # a no: nothing is stopped
+    ctx = open_ctx(True, True)
+    ctx.ui.here = [("monitor desk", True)]
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "small", board_name="desk"))
+    assert ctx.ui.taken == ("/dev/ttyACM0", ["monitor desk"])
+    assert "user action: monitor desk of desk (role nexus) stopped" in _log(ctx)
+
+
 def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench):
     ctx = open_ctx(False)
     with pytest.raises(FamiliarError, match="nothing was done"):

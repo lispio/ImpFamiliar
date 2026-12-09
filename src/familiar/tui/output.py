@@ -1,48 +1,111 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The output of a run or a monitor in a tab: the lines as they come (with their colours), and lines of familiar.
+"""The output of a run or a monitor: the lines as they come (with their colours), and lines of familiar.
+
+An Output keeps the lines of one action (the last MAX_LINES) with its title and state; the view of the moment shows
+it, as a tab (OutputPane) or a tile (Tile), so changing the view loses nothing. The whole output is in the file of a
+save.
 
 The runner and the monitor write from their own thread: TabOutput makes whole lines of what comes (the monitor reads
 pieces that may cut a line, or a letter) and moves every line to the app thread. A line without its end yet is
-shown when it ends, or at the end. The tab keeps the last MAX_LINES lines; the whole output is in the file of a save.
+shown when it ends, or at the end.
 """
 
+from collections import deque
+
 from rich.text import Text
+from textual.containers import Vertical
 from textual.widgets import RichLog, TabPane
 
 MAX_LINES = 10_000
+MARKS = {"running": "…", "ok": "✓", "failed": "✗", "stopped": "■", "interrupted": "■", "error": "✗",
+         "disconnected": "✗"}
+
+
+class Output:
+    """The output of one action: id, title, state, its lines, the TuiUi of the action (its stop); log: the RichLog
+    that shows it now, or None."""
+
+    def __init__(self, number, title, ui):
+        self.id, self.title_text, self.ui = f"out-{number}", title, ui
+        self.state = "running"
+        self.texts = deque(maxlen=MAX_LINES)
+        self.log = None
+
+    @property
+    def mark(self):
+        return f"{MARKS[self.state]} {self.title_text}"
+
+    def add(self, text):
+        """A line (on the app thread)."""
+        self.texts.append(text)
+        if self.log is not None:
+            self.log.write(text)
+
+    def lines(self):
+        """The lines as text (for the tests)."""
+        return [text.plain for text in self.texts]
+
+
+class OutputLog(RichLog):
+    """The lines of an Output: those there already, then each new one."""
+
+    def __init__(self, output):
+        super().__init__(max_lines=MAX_LINES, wrap=False, markup=False, highlight=False)
+        self.output = output
+
+    def on_mount(self):
+        for text in self.output.texts:
+            self.write(text)
+        self.output.log = self
+
+    def on_unmount(self):
+        if self.output.log is self:
+            self.output.log = None
+
+    def on_focus(self):
+        self.app.select_output(self.output)
 
 
 class OutputPane(TabPane):
-    """A tab with the output of one run; title: what runs, mark: how it is now."""
+    """An Output as a tab."""
 
-    MARKS = {"running": "…", "ok": "✓", "failed": "✗", "stopped": "■", "interrupted": "■", "error": "✗",
-             "disconnected": "✗"}
-
-    def __init__(self, title, id):
-        super().__init__(f"{self.MARKS['running']} {title}", id=id)
-        self.title_text, self.state = title, "running"
+    def __init__(self, output):
+        super().__init__(output.mark, id=output.id)
+        self.output = output
 
     def compose(self):
-        yield RichLog(max_lines=MAX_LINES, wrap=False, markup=False, highlight=False)
+        yield OutputLog(self.output)
 
-    def lines(self):
-        """The lines in the tab, as text (for the tests)."""
-        return [strip.text for strip in self.query_one(RichLog).lines]
+
+class Tile(Vertical):
+    """An Output as a tile: its mark and title on the border; a click chooses it (s and x work on it)."""
+
+    DEFAULT_CSS = """
+    Tile { border: round $primary; height: 1fr; }
+    Tile.chosen { border: round $accent; }
+    """
+
+    def __init__(self, output):
+        super().__init__(id=f"tile-{output.id}")
+        self.output = output
+        self.border_title = output.mark
+
+    def compose(self):
+        yield OutputLog(self.output)
+
+    def on_click(self):
+        self.app.select_output(self.output)
 
 
 class TabOutput:
-    """A binary stream for the runner, written from its thread: every line goes to the RichLog of the pane."""
+    """A binary stream for the runner or the monitor, written from its thread: every line goes to the Output."""
 
-    def __init__(self, app, pane):
-        self.app, self.pane = app, pane
-        self.log = pane.query_one(RichLog)  # made on the app thread: the runner's thread does not query the DOM
+    def __init__(self, app, output):
+        self.app, self.output = app, output
         self.pending = b""  # the start of a line whose end has not come yet
 
     def _write(self, text):
-        try:
-            self.app.call_from_thread(self.log.write, text)
-        except RuntimeError:  # the app is closing
-            pass
+        self.app.from_thread(self.output.add, text)
 
     def _show(self, line):
         self._write(Text.from_ansi(line.decode(errors="replace").rstrip("\r")))
@@ -54,14 +117,14 @@ class TabOutput:
             self._show(line)
         return len(data)
 
+    def flush(self):
+        pass
+
     def close(self):
         """The end: a line without its end is shown as it is."""
         if self.pending:
             self._show(self.pending)
             self.pending = b""
-
-    def flush(self):
-        pass
 
     def line(self, text):
         """A line of plain text, as a program would write it."""

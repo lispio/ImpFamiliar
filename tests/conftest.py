@@ -44,6 +44,15 @@ class FakeUi:
     def notice(self, text):
         self.notices.append(text)
 
+    here = ()  # the other actions of the view on a port, as port_users gives them: [(name, stoppable)]
+
+    def port_users(self, device):
+        return list(self.here)
+
+    def take_port(self, device, stop):
+        self.taken = (device, list(stop))
+        return list(stop)
+
 
 @pytest.fixture
 def open_ctx(home):

@@ -30,6 +30,13 @@ class Ui(Protocol):
     def notice(self, text: str) -> None:
         """A line for the user about what familiar does, not a result."""
 
+    def port_users(self, device: str) -> list:
+        """The other actions of this view that use the port now: [(name, stoppable)]; stoppable: a monitor."""
+
+    def take_port(self, device: str, stop: list) -> list:
+        """The port is this action's until it ends; the actions named in stop (told and agreed to) are stopped
+        first. The names of those stopped; FamiliarError if another action has taken the port meanwhile."""
+
 
 class TerminalUi:
     """The terminal: questions only with a terminal (else --yes or the option in the hint), notices on stderr."""
@@ -53,3 +60,9 @@ class TerminalUi:
 
     def notice(self, text):
         print(f"familiar: {text}", file=sys.stderr)
+
+    def port_users(self, device):
+        return []  # one command per process: another familiar on the port is found by ports.holders
+
+    def take_port(self, device, stop):
+        return []

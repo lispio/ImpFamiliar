@@ -14,10 +14,11 @@ from familiar import __version__, boards, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen  # noqa: E402
+from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, TabbedContent  # noqa: E402
 from familiar.tui.board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen  # noqa: E402
-from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
+from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
 PROJECT = '''[familiar]
@@ -58,13 +59,13 @@ async def until(pilot, condition, tries=100):
     raise AssertionError("it did not happen")
 
 
-def ask_in_worker(app, question):
-    """Ask question(ui) in a worker thread, as an action does; its answer (or the error) lands in the list."""
-    answers = []
+def ask_in_worker(app, question, name="test"):
+    """Ask question(ui) in a worker thread, as the action name does; its answer (or the error) lands in the list."""
+    answers, ui = [], TuiUi(app, name)
 
     def job():
         try:
-            answers.append(question(app.ctx.ui))
+            answers.append(question(ui))
         except UsageError as e:
             answers.append(e)
 
@@ -412,12 +413,17 @@ async def highlight(app, pilot, name, key):
 
 
 def shown_tab(app):
-    tabs = app.query_one("#outputs", TabbedContent)
-    return tabs.get_pane(tabs.active) if tabs.active else None
+    """The Output of the tab or tile chosen, or None."""
+    return app.selected
+
+
+def runs_now(app):
+    """The tab or tile chosen is of an action that runs."""
+    return app.selected is not None and app.selected.state == "running"
 
 
 async def ended(pilot, app):
-    """The tab shown, once its run has ended."""
+    """The Output chosen, once its run has ended and nothing runs any more."""
     await until(pilot, lambda: shown_tab(app) is not None and shown_tab(app).state != "running" and not app.busy)
     await pilot.pause()
     return shown_tab(app)
@@ -443,7 +449,7 @@ def test_r_runs_the_command_and_its_tab_shows_the_output_and_the_end(open_ctx, r
         await pilot.press("r")
         tab = await ended(pilot, app)
         assert tab.state == "ok" and tab.lines() == ["one", "two", "familiar: talk: done"]
-        tabs = app.query_one("#outputs", TabbedContent)
+        tabs = app.query_one("#tabs", TabbedContent)
         assert str(tabs.get_tab(tab.id).label) == "✓ talk"
 
     drive(open_ctx(), scenario)
@@ -464,7 +470,7 @@ def test_s_stops_a_run_and_it_is_told_with_s(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "long")
         await pilot.press("r")
-        await until(pilot, lambda: app.ctx.ui.output is not None)
+        await until(pilot, lambda: runs_now(app))
         await pilot.press("s")
         tab = await ended(pilot, app)
         assert tab.state == "interrupted" and tab.lines() == ["familiar: long: stopped (s)"]
@@ -515,7 +521,7 @@ def test_q_while_a_run_goes_on_asks_and_no_keeps_it(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "long")
         await pilot.press("r")
-        await until(pilot, lambda: app.ctx.ui.output is not None)
+        await until(pilot, lambda: runs_now(app))
         await pilot.press("q")
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         assert app.screen.question == "run long is running. Stop it and quit?"
@@ -532,7 +538,7 @@ def test_x_closes_a_tab_that_ended_but_not_one_that_runs(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "long")
         await pilot.press("r")
-        await until(pilot, lambda: app.ctx.ui.output is not None)
+        await until(pilot, lambda: runs_now(app))
         await pilot.press("x")
         await pilot.pause()
         assert shown_tab(app) is not None and any("stop it first (s)" in m for m in app.notified)
@@ -709,17 +715,127 @@ def test_m_shows_what_the_board_writes_in_whole_lines_and_the_board_is_busy(open
     drive(open_ctx(), scenario)
 
 
-def test_nothing_else_runs_while_the_monitor_does(open_ctx, runs, board_writes):
+def test_another_action_runs_while_the_monitor_does_but_not_the_same_one_twice(open_ctx, runs, board_writes):
     board_writes()
 
     async def scenario(app, pilot):
         await pilot.press("m")
-        await until(pilot, lambda: app.ctx.ui.output is not None)
+        await until(pilot, lambda: runs_now(app))
+        monitor = app.selected
+        await pilot.press("m")
+        assert "monitor desk is running: wait until it ends" in app.notified
         await highlight(app, pilot, "commands", "talk")
         await pilot.press("r")
-        assert "monitor desk is running: wait until it ends" in app.notified
+        await until(pilot, lambda: app.selected is not monitor and app.selected.state == "ok")
+        assert app.selected.lines() == ["one", "two", "familiar: talk: done"] and monitor.state == "running"
+        app.select_output(monitor)
         await pilot.press("s")
         await ended(pilot, app)
+        assert monitor.state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def test_flash_on_a_board_with_its_monitor_warns_no_keeps_it_yes_stops_it(open_ctx, runs, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: panel(app, "boards").rows()[0][3] == "busy (monitor here)")
+        monitor = app.selected
+        await highlight(app, pilot, "commands", "flash")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.source == "run flash small on desk"
+        assert ("familiar: desk (role nexus): The port is used here by monitor desk: it will be stopped "
+                "(its saved output stays).") in app.screen.details
+        await pilot.press("n")
+        await until(pilot, lambda: app.busy == "monitor desk")
+        assert app.selected.state == "error" and monitor.state == "running"
+        assert not (runs / "flashed.txt").exists()
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        flash = await ended(pilot, app)
+        assert flash.state == "ok" and (runs / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
+        assert monitor.state == "interrupted" and monitor.lines()[-1] == "familiar: monitor ended (s)"
+
+    drive(open_ctx(), scenario)
+
+
+def test_two_monitors_at_once_s_stops_the_chosen_one_and_q_asks_once(open_ctx, runs, lab, monkeypatch):
+    opened = {}
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: opened.setdefault(
+        device, FakeSerial([f"hi from {device}\n".encode()])))
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: runs_now(app))
+        lab.append(ESP2)
+        app.refresh_boards()
+        await highlight(app, pilot, "boards", "/dev/ttyACM1")
+        await pilot.press("m")
+        await until(pilot, lambda: len(app.outputs) == 2)
+        desk, other = app.outputs
+        await until(pilot, lambda: "hi from /dev/ttyACM0" in desk.lines() and "hi from /dev/ttyACM1" in other.lines())
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == ("2 actions are running (monitor desk, monitor /dev/ttyACM1). "
+                                       "Stop them and quit?")
+        await pilot.press("n")
+        app.select_output(desk)
+        await pilot.press("s")
+        await until(pilot, lambda: desk.state == "interrupted" and app.busy == "monitor /dev/ttyACM1")
+        assert other.state == "running" and opened["/dev/ttyACM0"].closed and not opened["/dev/ttyACM1"].closed
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "monitor /dev/ttyACM1 is running. Stop it and quit?"
+        await pilot.press("y")
+        await until(pilot, lambda: other.ui.stop.is_set())
+
+    drive(open_ctx(), scenario)
+
+
+def test_dialogs_of_two_actions_come_one_after_the_other_and_say_who_asks(open_ctx):
+    async def scenario(app, pilot):
+        first = ask_in_worker(app, lambda ui: ui.confirm("first?"), "action one")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        second = ask_in_worker(app, lambda ui: ui.confirm("second?"), "action two")
+        await pilot.pause(0.3)
+        assert app.screen.question == "first?" and app.screen.source == "action one"
+        await pilot.press("y")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen) and app.screen.question == "second?")
+        assert first == [True] and app.screen.source == "action two"
+        await pilot.press("n")
+        await until(pilot, lambda: second == [False])
+
+    drive(open_ctx(), scenario)
+
+
+def test_v_shows_the_outputs_as_tiles_and_back_and_a_click_chooses_a_tile(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        first = await ended(pilot, app)
+        await highlight(app, pilot, "commands", "bad")
+        await pilot.press("r")
+        second = await ended(pilot, app)
+        await pilot.press("v")
+        await pilot.pause()
+        tiles = list(app.query(Tile))
+        assert [str(t.border_title) for t in tiles] == ["✓ talk", "✗ bad"] and not app.query("#tabs")
+        assert tiles[1].has_class("chosen") and not tiles[0].has_class("chosen")
+        await pilot.click(f"#tile-{first.id}")
+        await pilot.pause()
+        assert app.selected is first and tiles[0].has_class("chosen") and not tiles[1].has_class("chosen")
+        await pilot.press("x")
+        await pilot.pause()
+        assert [t.output for t in app.query(Tile)] == [second] and app.selected is second
+        await pilot.press("v")
+        await pilot.pause()
+        tabs = app.query_one("#tabs", TabbedContent)
+        assert tabs.tab_count == 1 and tabs.active == second.id and app.selected is second
+        assert second.lines() == ["familiar: bad: failed with exit code 1"]
 
     drive(open_ctx(), scenario)
 

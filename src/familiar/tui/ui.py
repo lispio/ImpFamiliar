@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The Ui of the TUI (familiar.ui.Ui): the questions of the actions as dialogs, notices as notifications.
 
-The actions run in a worker thread; a question is moved to the app thread (call_from_thread) and the worker waits
-for the answer. A dialog has the same meaning as the question in the terminal: No is the default, Esc is no.
+Every action runs in its own worker thread with its own TuiUi: its own stop, its own output. A question is moved to
+the app thread (call_from_thread) and the worker waits for the answer; questions of several actions wait for each
+other (one dialog at a time), and each dialog says which action asks. A dialog has the same meaning as the question
+in the terminal: No is the default, Esc is no.
 """
 
 import threading
@@ -26,16 +28,19 @@ class ConfirmScreen(ModalScreen):
                                padding: 1 2; background: $surface; }
     ConfirmScreen VerticalScroll { height: auto; max-height: 20; }
     ConfirmScreen .question { text-style: bold; margin-top: 1; }
+    ConfirmScreen .source, ChooseScreen .source { color: $text-muted; margin-bottom: 1; }
     ConfirmScreen Horizontal { height: auto; margin-top: 1; }
     ConfirmScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, question, details=()):
+    def __init__(self, question, details=(), source=None):
         super().__init__()
-        self.question, self.details = question, list(details)
+        self.question, self.details, self.source = question, list(details), source
 
     def compose(self):
         with Vertical():
+            if self.source:
+                yield Static(f"asked by: {self.source}", classes="source", markup=False)
             if self.details:
                 with VerticalScroll():
                     yield Static("\n".join(self.details), markup=False)
@@ -66,12 +71,14 @@ class ChooseScreen(ModalScreen):
     ChooseScreen OptionList { height: auto; max-height: 15; }
     """
 
-    def __init__(self, question, options):
+    def __init__(self, question, options, source=None):
         super().__init__()
-        self.question, self.options = question, [str(o) for o in options]
+        self.question, self.options, self.source = question, [str(o) for o in options], source
 
     def compose(self):
         with Vertical():
+            if self.source:
+                yield Static(f"asked by: {self.source}", classes="source", markup=False)
             yield Static(self.question, classes="question", markup=False)
             yield OptionList(*self.options)
 
@@ -85,36 +92,45 @@ class ChooseScreen(ModalScreen):
 
 
 class TuiUi:
-    """The view of the TUI app for the actions; asked from a worker thread, never from the app thread."""
+    """The view of the TUI for one action: name (e.g. "run flash small"), here: what the Boards panel says of a port
+    it uses ("monitor", "flash"), stoppable: another action may stop it to take its port (a monitor, after a yes).
+    Asked from the worker thread of the action, never from the app thread."""
 
-    def __init__(self, app):
-        self.app = app
+    def __init__(self, app, name, here=None, stoppable=False):
+        self.app, self.name, self.here, self.stoppable = app, name, here or name, stoppable
         self.stop = threading.Event()
         self.direct = False  # no terminal for the programs: their output always comes to output
         self.stop_key = "s"
-        self.output = None  # the TabOutput of the run going on, None between runs
+        self.output = None  # the TabOutput of the action, once it has one
 
     def _ask(self, screen):
-        """Show screen on the app thread and wait for its result; None if the app closes meanwhile."""
+        """Show screen on the app thread and wait for its result, after the dialogs of other actions; None if the
+        app closes meanwhile."""
         done, result = threading.Event(), []
 
         def answered(value):
             result.append(value)
             done.set()
 
-        self.app.from_thread(self.app.push_screen, screen, answered)
-        while not done.wait(WAIT_S):
+        while not self.app.dialog_lock.acquire(timeout=WAIT_S):
             if not self.app.is_running:
                 return None
-        return result[0]
+        try:
+            self.app.from_thread(self.app.push_screen, screen, answered)
+            while not done.wait(WAIT_S):
+                if not self.app.is_running:
+                    return None
+            return result[0]
+        finally:
+            self.app.dialog_lock.release()
 
     def confirm(self, question, details=(), yes=False):
         if yes:
             return True
-        return bool(self._ask(ConfirmScreen(question, details)))
+        return bool(self._ask(ConfirmScreen(question, details, self.name)))
 
     def choose(self, question, options, hint):
-        index = self._ask(ChooseScreen(question, options))
+        index = self._ask(ChooseScreen(question, options, self.name))
         if index is None:
             raise UsageError(f"{question}: no answer")
         return index
@@ -124,3 +140,9 @@ class TuiUi:
         if self.output is not None:
             self.output.note(f"familiar: {text}")
         self.app.from_thread(self.app.notify, text)
+
+    def port_users(self, device):
+        return self.app.port_users(device, self)
+
+    def take_port(self, device, stop):
+        return self.app.take_port(device, self, stop)
