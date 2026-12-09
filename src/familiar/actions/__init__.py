@@ -9,4 +9,4 @@ Safety lives here, so no view can skip it: trust in the project configuration, t
 action that interrupts a board, the "user action" lines in the log, no secrets in the log.
 """
 
-from . import config, doctor, output, profile, running, script  # noqa: F401
+from . import board, config, doctor, output, profile, running, script  # noqa: F401

@@ -5,7 +5,7 @@ import os
 
 import pytest
 
-from familiar import actions, log, trust
+from familiar import actions, boards, log, trust
 from familiar.errors import ConfigError, FamiliarError, UsageError
 
 PROJECT = '''[familiar]
@@ -262,3 +262,133 @@ def test_a_failed_script_is_told_with_its_exit_code(open_ctx, scripts):
     assert (result.status, result.code) == ("failed", 3)
     assert ctx.ui.notices == ["fail.sh: failed with exit code 3"]
     assert "script: fail.sh: failed with exit code 3" in _log(ctx)
+
+
+# --- boards --------------------------------------------------------------------------------------------------------
+
+ESP_ID = "AA:BB:CC:00:00:01"
+ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
+ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
+CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
+
+BOARD_PROJECT = '''[familiar]
+format = "v1"
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+
+[[types]]
+name = "ch340"
+vid = "1a86"
+pid = "7523"
+id = "ask"
+id_hint = "esptool --port {port} read-mac"
+
+[[roles]]
+name = "nexus"
+
+[[roles]]
+name = "node"
+'''
+
+
+@pytest.fixture
+def connected(monkeypatch, home):
+    """The ports familiar sees (put in place of the real ones), in a project with board types and roles."""
+    (home / "work" / "familiar.toml").write_text(BOARD_PROJECT)
+    ports = []
+    monkeypatch.setattr(boards, "scan", lambda: list(ports))
+    return ports
+
+
+def test_an_unknown_board_that_presents_itself_is_listed_with_its_id_to_add_it(open_ctx, connected):
+    connected.extend([ESP, CH])
+    rows = actions.board.list_all(open_ctx())
+    assert [(r["port"], r["board"], r["types"], r["id"]) for r in rows] == [
+        ("/dev/ttyACM0", None, ["esp32c6-usb"], ESP_ID), ("/dev/ttyUSB0", None, ["ch340"], None)]
+
+
+def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connected):
+    connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
+    ctx = open_ctx()
+    assert actions.board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb"}
+    assert boards.load()["desk"].id == ESP_ID
+    assert "board added: desk (esp32c6-usb)" in _log(ctx) and ESP_ID not in _log(ctx)  # no identifier without --debug
+
+
+@pytest.mark.parametrize("ports, kwargs, error", [
+    ([], {}, "no unknown board connected"),
+    ([ESP, ESP2], {}, "several unknown boards connected"),
+    ([CH], {"port": "/dev/ttyUSB0"},
+     "does not present itself: read its identifier \\(e.g. esptool --port /dev/ttyUSB0 read-mac\\)"),
+    ([], {"board_id": "X"}, "with --id and without --port, give --type too"),
+    ([], {"board_id": "X", "type_name": "nope"}, "no board type 'nope'"),
+    ([], {"port": "/dev/ttyACM9"}, "no USB serial port /dev/ttyACM9 now"),
+])
+def test_add_says_what_is_missing(open_ctx, connected, ports, kwargs, error):
+    connected.extend(ports)
+    with pytest.raises(UsageError, match=error):
+        actions.board.add(open_ctx(), "desk", **kwargs)
+    assert boards.load() == {}
+
+
+def test_a_board_is_added_once_and_a_name_like_an_id_is_warned_about(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "aabbcc000001", port="/dev/ttyACM0")
+    assert ctx.ui.notices[0].startswith("warning: the name 'aabbcc000001' looks like an identifier")
+    with pytest.raises(UsageError, match="in the collection already, under another name"):
+        actions.board.add(ctx, "desk", port="/dev/ttyACM0")
+
+
+def test_a_board_that_does_not_present_itself_is_added_with_its_id_and_type(open_ctx, connected):
+    ctx = open_ctx()
+    assert actions.board.add(ctx, "node-1", type_name="ch340", board_id="11:22:33:44:55:66")["type"] == "ch340"
+    rows = actions.board.list_all(ctx, all_=True)
+    assert [(r["port"], r["board"]) for r in rows] == [(None, "node-1")]  # in the collection, not connected
+
+
+def test_roles_follow_the_rules_of_the_project_and_a_rename(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    with pytest.raises(UsageError, match="no role 'hub' in familiar.toml \\(roles: nexus, node\\)"):
+        actions.board.set_role(ctx, "desk", "hub")
+    with pytest.raises(UsageError, match="give a ROLE, or --clear"):
+        actions.board.set_role(ctx, "desk")
+    assert actions.board.set_role(ctx, "desk", "nexus") == {"name": "desk", "role": "nexus"}
+    actions.board.rename(ctx, "desk", "hub-1")
+    assert actions.board.list_all(ctx)[0]["board"] == "hub-1" and actions.board.role_of(ctx, "hub-1") == "nexus"
+    assert actions.board.set_role(ctx, "hub-1", clear=True)["role"] is None
+
+
+def test_remove_asks_and_a_no_keeps_the_board_and_its_role(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx(False)
+    actions.board.add(ctx, "desk")
+    actions.board.set_role(ctx, "desk", "nexus")
+    with pytest.raises(FamiliarError, match="board 'desk' was not removed"):
+        actions.board.remove(ctx, "desk")
+    assert ctx.ui.asked == [("Remove board 'desk' from the collection, with its roles in every profile?", [])]
+    assert "desk" in boards.load() and actions.board.role_of(ctx, "desk") == "nexus"
+
+
+def test_remove_after_a_yes_takes_the_roles_too(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx(True)
+    actions.board.add(ctx, "desk")
+    actions.board.set_role(ctx, "desk", "nexus")
+    assert actions.board.remove(ctx, "desk") == {"name": "desk"}
+    assert boards.load() == {} and actions.board.role_of(ctx, "desk") is None
+
+
+def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connected):
+    known = actions.board.types(open_ctx())
+    assert actions.board.type_for(known, ESP, None).name == "esp32c6-usb"
+    assert actions.board.type_for(known, ESP, "ch340").name == "ch340"
+    with pytest.raises(UsageError, match="no board type for USB 0403:6001"):
+        actions.board.type_for(known, boards.Port("/dev/ttyUSB1", "0403", "6001", "X", None), None)
+    assert [r["name"] for r in actions.board.type_rows(open_ctx())] == ["esp32c6-usb", "ch340"]
