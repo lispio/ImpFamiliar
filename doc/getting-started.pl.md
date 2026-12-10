@@ -18,10 +18,10 @@ każdym nowym poleceniem.
 8. [Uruchamianie poleceń](#8-uruchamianie-poleceń)
 9. [Płytki](#9-płytki)
 10. [TUI](#10-tui)
-10. [Log profilu](#11-log-profilu)
-11. [Kody wyjścia i wynik w JSON](#12-kody-wyjścia-i-wynik-w-json)
-12. [Typowe problemy](#13-typowe-problemy)
-13. [Testy](#14-testy)
+11. [Log profilu](#11-log-profilu)
+12. [Kody wyjścia i wynik w JSON](#12-kody-wyjścia-i-wynik-w-json)
+13. [Typowe problemy](#13-typowe-problemy)
+14. [Testy](#14-testy)
 
 ## 1. Szybki start
 
@@ -128,7 +128,7 @@ Podaje się je **przed** poleceniem: `familiar --profile lab config check`, a ni
 | `--config PLIK` | Plik konfiguracji projektu w tym uruchomieniu, o dowolnej nazwie. Musi istnieć i być poprawną konfiguracją. |
 | `--path NAZWA=KATALOG` | Ścieżka tylko w tym uruchomieniu, ważniejsza od projektu i profilu, np. `--path logs=/media/card` ([ścieżki](#ścieżki)). `KATALOG` względem bieżącego katalogu. Można podać kilka razy. |
 | `--json` | Wypisuje wynik jako JSON zamiast tekstu ([JSON](#12-kody-wyjścia-i-wynik-w-json)). |
-| `--debug` | Zapisuje do logu także identyfikatory: ścieżki, a później numery seryjne, adresy MAC i nazwy hostów. Wypisuje ostrzeżenie. Takiego logu nie udostępniaj publicznie bez przejrzenia. |
+| `--debug` | Zapisuje do logu także identyfikatory: ścieżki, numery seryjne i adresy MAC. Wypisuje ostrzeżenie. Takiego logu nie udostępniaj publicznie bez przejrzenia. |
 
 ## 5. Polecenia
 
@@ -243,7 +243,7 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 | `--dry-run` | Pokazuje kroki z wstawionymi wartościami i katalog, w którym ruszą; nic nie uruchamia. |
 | `--save [PLIK]` | Zapisuje też wyjście, każdą linię z czasem komputera ([zapisywanie](#zapisywanie-wyjścia)). |
 | `--duration CZAS` | Zatrzymuje polecenie po tym czasie: `30s`, `15m`, `2h`, `2d`. |
-| `--board NAZWA`, `--role ROLA`, `--port PORT` | Dla polecenia, które działa na płytce: która płytka ([wybór płytki](#wybór-płytki)). |
+| `--board NAZWA`, `--role ROLA [--extra]`, `--port PORT` | Dla polecenia, które działa na płytce: która płytka ([wybór płytki](#wybór-płytki)). |
 | `--yes` | Odpowiada „tak” bez pytania, dla skryptów: ufa nowej albo zmienionej konfiguracji i akceptuje to, co polecenie zrobi z płytką. |
 | `-- ARGUMENTY` | Na samym końcu: argumenty dla polecenia z `args = true`, np. `familiar run check-card -- /media/card` ([argumenty](#argumenty-po---)). |
 
@@ -286,10 +286,24 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 | `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
 | `board remove NAZWA [--yes]` | Usuwa płytkę z kolekcji razem z jej rolami we wszystkich profilach. Najpierw pyta. |
-| `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. |
+| `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. Płytka z rolami dodatkowymi zachowuje rolę: najpierw trzeba usunąć dodatkowe. |
+| `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
-| `board monitor [--board NAZWA \| --role ROLA \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
+| `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
+
+### `familiar role ...`
+
+Role, które może mieć płytka: role projektu i twoje własne, w profilu ([role](#role)).
+
+| Polecenie | Co robi |
+|---|---|
+| `role list` | Każda rola: co znaczy, gdzie jest zdefiniowana (projekt albo profil) i płytki, które mają ją jako swoją rolę albo jako rolę dodatkową. Rola, którą ma płytka, ale nikt jej nie zdefiniował, dostaje ostrzeżenie. |
+| `role add NAZWA ["OPIS"]` | Definiuje rolę w profilu tego uruchomienia, z tym, co znaczy (opcjonalnie, jedna linia, najwyżej 200 znaków). |
+| `role help NAZWA ["OPIS"]` | Zmienia, co znaczy rola profilu; bez `OPIS`: bez opisu. |
+| `role remove NAZWA` | Usuwa rolę profilu; nie wtedy, gdy ma ją jakaś płytka. |
+
+Role projektu zmienia się w jego pliku, nie tymi poleceniami.
 
 ## 6. Profile
 
@@ -308,12 +322,19 @@ config = "/home/ty/konf/moj-projekt.toml"      # opcjonalnie
 builds = "/mnt/ssd/moj-projekt-buildy"
 logs = "/home/ty/kopie-karty"
 
-[roles]                                        # zapisuje familiar board role
+[defined_roles]                                # twoje własne role, z tym, co znaczą: familiar role add
+node = "a weaker board, for tests"
+
+[roles]                                        # rola każdej płytki: familiar board role
 nexus-desk = "nexus"
+xiao-2 = "node"
+
+[extra_roles]                                  # role dodatkowe: familiar board role NAZWA --add-extra ROLA
+xiao-2 = ["nexus"]
 ```
 
-familiar sam zapisuje ten plik (`profile create`, `profile path`, `board role`, `board rename`, `board remove`
-i TUI): zmiany wprowadzone ręcznie zostają, komentarze nie.
+familiar sam zapisuje ten plik (`profile create`, `profile path`, `board role`, `board rename`, `board remove`,
+`role add`, `role help`, `role remove` i TUI): zmiany wprowadzone ręcznie zostają, komentarze nie.
 
 **Którego profilu używa uruchomienie**, w tej kolejności:
 
@@ -339,7 +360,7 @@ Każdy plik konfiguracji to TOML i zaczyna się od:
 format = "v1"
 ```
 
-- `format` to `v` i liczba całkowita: `"v1"`, później `"v2"`, …; nowy numer tylko wtedy, gdy stare pliki przestają
+- `format` to `v` i liczba całkowita, teraz `"v1"`; numer zmienia się tylko wtedy, gdy stare pliki przestają
   działać.
 - Plik bez tego jest odrzucany: `not a familiar configuration`. Dzięki temu inny plik TOML, np. `pyproject.toml`,
   nigdy nie zostanie przez pomyłkę wzięty za konfigurację.
@@ -549,6 +570,31 @@ Argumenty zastępują `default_args`, nie są do nich dokładane; `--` bez nicze
 Każdy argument zostaje jednym argumentem; przy `shell = true` są ujmowane w cudzysłowy dla powłoki. Polecenie bez
 `args = true` odrzuca argumenty po `--`.
 
+**Twister: jeden scenariusz, kilka albo znowu te, które nie przeszły.** Polecenie z `args = true` przekazuje
+Twisterowi to, co wybierzesz na jedno uruchomienie. Przykładowa konfiguracja
+([examples/zephyr-samples](../examples/zephyr-samples/familiar.toml)) ma takie polecenie, na `native_sim` (bez
+płytki):
+
+```toml
+[[commands]]
+name = "twister"
+group = "test"
+args = true
+output = "{builds}/twister"
+run = ["west", "twister", "-p", "native_sim/native/64", "-O", "{builds}/twister",
+       "-T", "{zephyr}/samples/hello_world", "-T", "{zephyr}/samples/basic/blinky"]
+```
+
+```sh
+familiar run twister                                 # każdy scenariusz obu sampli
+familiar run twister -- -s sample.basic.helloworld   # jeden scenariusz
+familiar run twister -- -s A -s B                    # kilka
+familiar run twister -- --only-failed                # tylko te, które nie przeszły w ostatnim uruchomieniu
+```
+
+`--only-failed` czyta wynik ostatniego uruchomienia (`twister.json` w katalogu z `-O`), więc ten katalog jest
+zawsze ten sam; `output` robi z niego jeden z wyników (`familiar output list`, `output remove`).
+
 ### Skrypty
 
 Skrypty projektu to pliki w katalogu ścieżki `scripts` (`[paths]` projektu albo profilu, albo
@@ -656,7 +702,7 @@ familiar zna twoje płytki dzięki trzem rzeczom, każda trzymana tam, gdzie pas
 |---|---|---|
 | **Typ płytki**: jak familiar rozpoznaje płytkę i skąd bierze się jej identyfikator | `~/.config/familiar/board-types.toml` (piszesz go ty) albo `[[types]]` w konfiguracji projektu | `esp32c6-usb` |
 | **Kolekcja**: twoja nazwa płytki, jej typ i identyfikator; jedna dla wszystkich projektów | `~/.config/familiar/boards.toml` (zapisuje go familiar) | `nexus-desk` |
-| **Rola**: czym płytka jest w jednym projekcie | `[roles]` w profilu; projekt może wymienić dozwolone role | `nexus` |
+| **Rola**: czym płytka jest w jednym projekcie; role dodatkowe, do zadań od czasu do czasu | `[roles]` i `[extra_roles]` w profilu; role są zdefiniowane w projekcie (`[[roles]]`) albo w profilu (`familiar role add`) | `nexus` |
 
 Dzięki temu jedna płytka może być hubem w jednym projekcie, a węzłem testowym w innym. Płytki, na których
 familiar sprawdzono na prawdziwym sprzęcie: [sprawdzone płytki](tested-boards.pl.md).
@@ -744,14 +790,50 @@ taka sama w każdym projekcie. **Notatka nigdy nie trafia do logu**, tylko to, �
 
 ### Role
 
-`familiar board role NAZWA ROLA` nadaje płytce rolę w profilu tego uruchomienia. Gdy projekt wymienia
-swoje role, przyjmowane są tylko one, więc literówka wychodzi od razu:
+Każda płytka ma w profilu jedną rolę i może mieć role dodatkowe:
+
+```sh
+familiar board role xiao-1 nexus                  # jej rola
+familiar board role xiao-2 node                   # słabsza płytka ...
+familiar board role xiao-2 --add-extra nexus      # ... która od czasu do czasu jest nexusem
+familiar board list
+#  /dev/ttyACM0: xiao-1 (xiao-esp32c6, role nexus)
+#  /dev/ttyACM1: xiao-2 (xiao-esp32c6, role node +nexus)
+```
+
+**Płytkę wybiera się po jej roli.** `--role nexus` bierze tylko xiao-1; xiao-2 liczy się dopiero wtedy, gdy o to
+poprosisz przez `--extra`:
+
+```sh
+familiar run flash hub --role nexus --extra       # xiao-1 albo xiao-2: familiar pyta, która
+```
+
+Nie zmieniasz więc roli płytki na jeden test i nie zapominasz potem zmienić jej z powrotem. Rola dodatkowa nigdy
+nie jest rolą płytki ani nie występuje na liście dwa razy; żeby zabrać płytce rolę (`--clear`), najpierw zabierz
+jej role dodatkowe.
+
+**Jakie są role.** Rolę definiuje projekt, z którym ona przychodzi:
 
 ```toml
 [[roles]]
 name = "nexus"
 help = "the hub"
 ```
+
+albo ty, w profilu:
+
+```sh
+familiar role add node "a weaker board, for tests"
+familiar role list
+#  nexus  the hub
+#      from familiar.toml; role of: xiao-1; extra role of: xiao-2
+#  node   a weaker board, for tests
+#      from profile default; role of: xiao-2
+```
+
+Gdy role są zdefiniowane, płytka może mieć tylko je, więc literówka wychodzi od razu (`no role 'nexsu' (roles:
+nexus, node); add it: familiar role add nexsu`). Gdy żadna nie jest zdefiniowana, dowolna nazwa. Opis roli to
+twój własny tekst, tak jak notatka: nigdy nie trafia do logu.
 
 ### Wybór płytki
 
@@ -761,6 +843,7 @@ Każde polecenie, które działa na płytce (polecenie z `board = true`, `famili
 |---|---|
 | `--board NAZWA` | Płytka z kolekcji o tej nazwie. |
 | `--role ROLA` | Płytka z tą rolą w profilu. |
+| `--role ROLA --extra` | Także płytka, która ma ją jako rolę dodatkową. |
 | `--port PORT` | Płytka na tym porcie, także spoza kolekcji. |
 | brak | Podłączona płytka, gdy jest tylko jedna. |
 
@@ -793,8 +876,8 @@ familiar run flash hub --role nexus
 Jak wgrywać, decyduje projekt (west, esptool, picotool, openocd, …): familiar wybiera płytkę, ostrzega, pyta i
 podaje poleceniu `{port}`.
 
-- **Inna rola.** Gdy wariant ma `role`, a płytka inną, familiar to mówi („The build node is for il-th1, this board
-  is nexus.”) i pyta. Nie odmawia: decydujesz ty.
+- **Inna rola.** Gdy wariant ma `role`, której płytka nie ma ani jako swojej roli, ani jako roli dodatkowej,
+  familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
   familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
   familiar mówi który i nic nie robi („close it first”). `familiar board monitor` albo monitor w TUI: familiar
@@ -878,7 +961,8 @@ Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
 ### Okno
 
 - **Pasek menu:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
-  Set a folder), View (Refresh, Tabs or tiles), Help (Keys). Po prawej: profil tego okna.
+  Set a folder), Roles (Show the roles, Add a role, What a role means, Remove a role), View (Refresh, Tabs or
+  tiles), Help (Keys). Po prawej: profil tego okna.
 - **Boards:** nazwa, typ, rola, stan, port i początek notatki, w sekcjach: connected, busy, unknown, not connected
   (sekcja jest widoczna tylko wtedy, gdy ma płytki). Płytki są czytane od nowa same co `[tui] boards_refresh`
   (domyślnie `2s`) i po F5. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` dla innego programu,
@@ -902,7 +986,7 @@ Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
 | `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji, z rolą. |
 | `Delete` | Usuwa podświetloną płytkę z twojej kolekcji (najpierw pyta). |
 | `p` | Przełącza profil tego okna. |
-| `Enter`, podwójne kliknięcie | Na płytce: jej szczegóły i notatka; na poleceniu: co uruchamia, gdzie są jego skrypty i buildy. |
+| `Enter`, podwójne kliknięcie | Na płytce: jej szczegóły, role i notatka; na poleceniu: co uruchamia, gdzie są jego skrypty i buildy. |
 | `F5`, `F1`, `q` | Odświeżenie; klawisze; wyjście. |
 | `Tab`, `Esc` | Następny element; zamyka menu albo okno dialogowe. |
 
@@ -921,14 +1005,21 @@ Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
 
 ### Płytki
 
-- **Szczegóły** (Enter, podwójne kliknięcie): nazwa, typ i rola z tym, co znaczą, stan, port, producent,
-  identyfikatory USB, sposób rozpoznawania płytki i twoja notatka. **Identyfikator jest ukryty:** Show id (`i`)
-  pokazuje go tylko w tym oknie, a log dostaje `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug`
-  jest widoczny od razu.
-- **Set role**, **Edit note**, **Remove** w szczegółach; Remove najpierw pyta, z fokusem na No.
-- **Add board** (`a` albo w szczegółach): nowa płytka, która się przedstawia, z nazwą i rolą z listy projektu,
-  każdą z tym, co znaczy. Płytkę, która się nie przedstawia, dodaje się w wierszu poleceń, z `--id`
-  ([dodawanie płytek](#dodawanie-płytek)).
+- **Szczegóły** (Enter, podwójne kliknięcie): nazwa, typ z tym, co znaczy, jej rola i role dodatkowe, stan, port,
+  producent, identyfikatory USB, sposób rozpoznawania płytki i twoja notatka. **Identyfikator jest ukryty:**
+  Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje `board id shown on screen: NAZWA`, bez
+  identyfikatora. Z `--debug` jest widoczny od razu.
+- **Set role**, **Extra roles**, **Edit note**, **Remove** w szczegółach. Extra roles tylko dla płytki z rolą, z
+  pozostałymi rolami do zaznaczenia. Remove najpierw pyta, z fokusem na No.
+- **Nowa rola tam, gdzie wybiera się rolę:** Set role i Add board pokazują zdefiniowane role z tym, co znaczą, a
+  na końcu `+ new role`: jej nazwa i opis, potem płytka ją dostaje.
+- **Add board** (`a` albo w szczegółach): nowa płytka, która się przedstawia, z nazwą i rolą z listy. Płytkę,
+  która się nie przedstawia, dodaje się w wierszu poleceń, z `--id` ([dodawanie płytek](#dodawanie-płytek)).
+
+### Role w TUI
+
+Menu Roles: **Show the roles** (jak `familiar role list`), **Add a role**, **What a role means** i **Remove a
+role**; dwie ostatnie tylko dla ról profilu (role projektu zmienia się w jego pliku).
 
 ### Polecenia
 
@@ -945,11 +1036,38 @@ projekt, profil, `--path`) i `no such folder yet`, gdy go nie ma.
   Pusty katalog usuwa ścieżkę.
 - **Show the profile**: dlaczego został wybrany, jego pliki, log i ścieżki.
 
-### Czego TUI jeszcze nie robi
+### Wiersz poleceń i TUI
 
-W wierszu poleceń: `board rename`, `board identify`, dodanie płytki, która się nie przedstawia, `output list` i
-`output remove`, `script list` i `script run`, `config check`, `doctor` oraz opcje uruchomienia: `--save`,
-`--duration`, `--yes` i argumenty po `--` (polecenie z `args = true` dostaje swoje `default_args`).
+Pod oboma jest ten sam rdzeń, więc te same zasady, pytania i log; niektóre rzeczy robi tylko jeden z nich.
+
+| Co | Wiersz poleceń | TUI |
+|---|---|---|
+| Uruchomienie polecenia, próba na sucho | `run`, `run --dry-run` | `r`, `d` |
+| Argumenty po `--` | tak | nie: `default_args` |
+| `--save`, `--duration` | tak | nie |
+| Kilka akcji naraz | po jednej w każdym terminalu | tak, w zakładkach albo kaflach |
+| Monitor, z restartem | `board monitor`, `--reset` | `m`, `M` |
+| Płytki | `board list [--all]` | panel Boards, czytany od nowa sam |
+| Szczegóły płytki, jej identyfikator | `board list`; identyfikator z `--debug` | Enter; Show id |
+| Dodanie płytki, która się przedstawia | `board add` | `a` |
+| Dodanie płytki, która się nie przedstawia | `board add --id` | nie |
+| Zmiana nazwy płytki | `board rename` | nie |
+| Usunięcie płytki | `board remove` | `Delete` |
+| Rola i role dodatkowe płytki | `board role` | Set role, Extra roles |
+| Płytka według roli | `--role`, `--extra` | podświetlona płytka |
+| Role: lista, dodanie, opis, usunięcie | `role ...` | menu Roles |
+| Notatka | `board note` | Edit note |
+| Odczyt identyfikatora | `board identify` | nie |
+| Typy płytek | `board types` | typ w szczegółach płytki |
+| Profile: lista, utworzenie | `profile list`, `profile create` | lista w Switch profile (`p`); utworzenie: nie |
+| Inny profil | `--profile`, na jedno uruchomienie | `p`, dla okna |
+| Pokazanie profilu, katalog w `[paths]` | `profile show`, `profile path` | Show the profile, Set a folder |
+| Zaufanie | `config trust` | Trust the configuration |
+| Sprawdzenie konfiguracji, środowiska | `config check`, `doctor` | nie |
+| Wyniki | `output list`, `output remove` | co jest zbudowane, w panelu Variants; usuwanie: nie |
+| Skrypty | `script list`, `script run` | nie |
+| JSON | `--json` | nie |
+| Odpowiedzi dla skryptów | `--yes` | nie: pytają okna dialogowe |
 
 ## 11. Log profilu
 
@@ -970,13 +1088,13 @@ pojawia się w logu innego.
   klucze, tokeny) nigdy.
 - **Płytki** po ich nazwach z kolekcji; płytka spoza kolekcji np. jako `unknown board on /dev/ttyACM0
   (Espressif)`.
-- **Identyfikatory** (ścieżki z nazwą użytkownika, numery seryjne, adresy MAC, a później nazwy hostów): tylko z
+- **Identyfikatory** (ścieżki z nazwą użytkownika, numery seryjne, adresy MAC): tylko z
   `--debug`, jako linie `DEBUG`, łatwe do znalezienia i usunięcia przed udostępnieniem logu. Bez `--debug`
   nieudane polecenie jest zapisywane tylko z rodzajem błędu (np. `UsageError`), bo komunikat może zawierać ścieżkę.
 - **TUI** zapisuje to, co uruchamia (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), przełączenie
   profilu (`tui: profile switched to lab`, w logu obu profili) i `board id shown on screen: NAZWA` bez
   identyfikatora.
-- **Notatki** płytek nigdy: tylko `board note changed: NAZWA`.
+- **Notatki** płytek nigdy: tylko `board note changed: NAZWA`. Opisy ról też nie: tylko `role added: NAZWA`.
 - Rotacja według rozmiaru: `[log] max_kib` i `backups` w konfiguracji użytkownika.
 
 ## 12. Kody wyjścia i wynik w JSON
@@ -990,8 +1108,7 @@ pojawia się w logu innego.
 | 4 | zatrzymane po czasie z `--duration` |
 | 130 | zatrzymane przez Ctrl+C (jak w powłoce) |
 
-Kody nie zmienią się w kolejnych wersjach, więc skrypty mogą na nich polegać. Komunikaty błędów trafiają na stderr
-jako jedna linia zaczynająca się od `familiar:`.
+Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `familiar:`.
 
 `--json` wypisuje wynik jako JSON na stdout, np. `familiar --json config check`:
 
@@ -1030,7 +1147,13 @@ jako jedna linia zaczynająca się od `familiar:`.
 | `several unknown boards connected: give --port` | Wybierz płytkę przez `--port`; `familiar board list` pokazuje porty. |
 | `does not present itself` | Odczytaj jej identyfikator i podaj go w `--id` ([dodawanie płytek](#dodawanie-płytek)). |
 | `type 'x' is defined in ... too` | Ta sama nazwa typu w twoich typach płytek i w projekcie: zmień nazwę swojego. |
-| `no role 'x' in familiar.toml` | Projekt wymienia swoje role: wybierz jedną z nich. |
+| `no role 'x' (roles: ...); add it: familiar role add x` | Role są zdefiniowane: wybierz jedną z nich albo zdefiniuj tę ([role](#role)). |
+| `board 'x' has no role: give it a role first` | Rola dodatkowa wymaga roli: najpierw `familiar board role x ROLA`. |
+| `board 'x' has extra roles (...): remove them first` | `familiar board role x --remove-extra ROLA` dla każdej, potem `--clear`. |
+| `role 'x' is used by: ...` | Najpierw zabierz rolę tym płytkom, potem ją usuń. |
+| `x is a role of familiar.toml` | Role projektu zmienia się w jego pliku, nie przez `familiar role`. |
+| `--extra goes with --role` | `--extra` dokłada do `--role ROLA` płytki z rolą dodatkową. |
+| `boards with x as an extra role are chosen with --extra` | Żadna płytka nie ma x jako swojej roli; dodaj `--extra`, żeby wziąć płytkę z x jako rolą dodatkową. |
 | `no connected board fits (...)` | Żadna podłączona płytka nie ma tej nazwy ani roli: zobacz `familiar board list`. |
 | `Which board? needs your answer` | Pasuje kilka płytek albo płytka się nie przedstawia: podaj `--board` albo `--port`. |
 | `port ... is in use by ... close it first` | Zamknij program, który używa portu (np. inny monitor), i uruchom ponownie. |

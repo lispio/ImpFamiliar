@@ -8,6 +8,49 @@ Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag g
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
 
+## Unreleased
+
+### Dodane
+
+- Role dodatkowe płytki: `familiar board role NAZWA --add-extra ROLA` / `--remove-extra ROLA`, `[extra_roles]` w
+  profilu. Płytkę wybiera się po jej roli; `--role ROLA --extra` (w `run` i `board monitor`) bierze też płytkę,
+  która ma ją jako rolę dodatkową. Bez ostrzeżenia, gdy build jest dla roli dodatkowej płytki.
+- Twoje własne role w profilu, z tym, co znaczą: `familiar role list`, `role add NAZWA ["OPIS"]`,
+  `role help NAZWA ["OPIS"]`, `role remove NAZWA` (`[defined_roles]`). Role, które może mieć płytka: role
+  projektu i role profilu.
+- `familiar doctor` ostrzega o roli płytki, która nie jest zdefiniowana.
+- W TUI: menu Roles (Show the roles, Add a role, What a role means, Remove a role); Extra roles w szczegółach
+  płytki; `+ new role` w Set role i Add board.
+- Przykład `examples/zephyr-samples`: polecenie `twister` (na native_sim): jeden scenariusz, kilka albo znowu te,
+  które nie przeszły (`-- --only-failed`); rola `spare`.
+- W poradniku: tabela „Wiersz poleceń i TUI”: co robi każdy z nich.
+
+### Zmienione
+
+- Teksty mówią „role” i „extra roles”, tak jak klucze `role` i `extra_roles`.
+- Rola niezdefiniowana: `no role 'x' (roles: ...); add it: familiar role add x` (było
+  `no role 'x' in familiar.toml`).
+- `familiar board list` pokazuje role dodatkowe: `role node +nexus`; jego wiersze JSON mają `extra_roles`, tak samo
+  wynik `board role`.
+- W TUI: szczegóły płytki pokazują `role:` i `extra roles:`, bez opisu (ten jest w menu Roles); Set role i Add
+  board wybierają tylko z listy (dowolna nazwa: w wierszu poleceń, gdy żadna rola nie jest zdefiniowana).
+
+### Poprawione
+
+- TUI nie wywraca się już, gdy zamyka się w trakcie ponownego czytania płytek.
+
+### Zgodność
+
+- familiar 0.0.2 odrzuca profil z `[extra_roles]` albo `[defined_roles]`: to dla niego nieznane tabele. Profil bez
+  nich działa z obiema wersjami.
+
+### Znane ograniczenia
+
+- TUI nie robi wszystkiego, co wiersz poleceń: zobacz tabelę „Wiersz poleceń i TUI” w
+  [poradniku](getting-started.pl.md#wiersz-poleceń-i-tui).
+- Płytki innych producentów (np. Nordic, STM32) nie są sprawdzone: płytka z kilkoma portami szeregowymi
+  albo bez żadnego nie jest traktowana jak jedna płytka.
+
 ## v0.0.2 — 2026-12-09
 
 Pierwsze TUI, nad tym samym rdzeniem co wiersz poleceń, i drobne dodatki, których potrzebowało: grupy poleceń,
