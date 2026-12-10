@@ -16,8 +16,8 @@ from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
-from textual.widgets import DataTable, TabbedContent  # noqa: E402
-from familiar.tui.board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen  # noqa: E402
+from textual.widgets import DataTable, SelectionList, TabbedContent  # noqa: E402
+from familiar.tui.board import AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
@@ -574,8 +574,9 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         assert screen.title_text == "board desk" and screen.buttons == [
-            ("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
+            ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("remove", "Remove")]
         assert "role:        nexus: the hub (in profile default)" in screen.lines
+        assert "extra roles: -" in screen.lines
         assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
         assert "id:          hidden: Show id (i) shows it here" in screen.lines
         assert not any(ESP_ID in line for line in screen.lines)
@@ -967,6 +968,69 @@ def test_set_role_in_the_details_shows_the_roles_and_changes_it(open_ctx, lab):
         assert "desk" not in profiles.roles("default")
         assert "board 'desk' has no role in profile default" in app.notified
         assert "role:        - (in profile default)" in app.screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+def test_extra_roles_are_chosen_in_the_details_from_the_roles_of_the_project(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#extra")
+        await until(pilot, lambda: isinstance(app.screen, ExtraRolesScreen))
+        choices = app.screen.query_one(SelectionList)
+        assert [str(choices.get_option_at_index(i).prompt) for i in range(choices.option_count)] == ["node"]
+        choices.select("node")
+        await pilot.click("#save")
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+        assert profiles.extra_roles("default") == {"desk": ["node"]}
+        assert "board 'desk' is nexus in profile default, extra roles: node" in app.notified
+        assert "extra roles: node" in app.screen.lines
+        assert panel(app, "boards").rows()[0][2] == "nexus +node"
+        await pilot.click("#extra")
+        await until(pilot, lambda: isinstance(app.screen, ExtraRolesScreen))
+        assert app.screen.query_one(SelectionList).selected == ["node"]
+        app.screen.query_one(SelectionList).deselect("node")
+        await pilot.click("#save")
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+        assert profiles.extra_roles("default") == {}
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_without_a_role_has_no_extra_roles_button(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "old")
+        assert ("extra", "Extra roles") not in screen.buttons
+
+    drive(open_ctx(), scenario)
+
+
+def test_no_role_for_a_board_with_extra_roles_is_refused(open_ctx, lab):
+    profiles.set_extra_roles("default", "desk", ["node"])
+
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await pilot.click("#role")
+        await until(pilot, lambda: isinstance(app.screen, RoleScreen))
+        await pilot.press("up", "enter")  # (no role)
+        await until(pilot, lambda: any("remove them first" in m for m in app.notified))
+        assert profiles.roles("default") == {"desk": "nexus"}
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_roles_of_the_boards_from_the_profile_menu(open_ctx, lab):
+    profiles.set_role("default", "old", "node")
+    profiles.set_extra_roles("default", "old", ["nexus"])
+
+    async def scenario(app, pilot):
+        await pilot.click("#menu-profile")
+        await pilot.pause()
+        await pilot.press("down", "down", "down", "down", "enter")
+        await pilot.pause()
+        assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "roles of the boards in profile default"
+        assert app.screen.lines == ["nexus  the hub", "    from familiar.toml; role of: desk; extra role of: old",
+                                    "node", "    from familiar.toml; role of: old"]
 
     drive(open_ctx(), scenario)
 

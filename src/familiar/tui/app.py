@@ -23,7 +23,8 @@ from textual.widgets.option_list import Option
 
 from .. import __version__, actions, boards, context, log, profiles, project
 from ..errors import FamiliarError
-from .board import AddBoardScreen, BoardScreen, NoteScreen, RoleScreen, board_lines, presents_itself
+from .board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleScreen, board_lines,
+                    presents_itself)
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
@@ -32,7 +33,8 @@ from .ui import ChooseScreen, ConfirmScreen, TuiUi
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
-                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"))),
+                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"),
+                            ("board_roles", "Roles of the boards"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
@@ -54,7 +56,7 @@ KEYS = (
     "x            close the tab or tile chosen (not while it runs)",
     "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
     "Tab          the next item (Shift+Tab: the one before)",
-    "Enter        open a menu, choose an item; on a board: its details and its note;",
+    "Enter        open a menu, choose an item; on a board: its details, its roles, its note;",
     "             on a command: what it runs, where its scripts and builds are",
     "             (a double click on a board or a command too)",
     "Esc          close a menu or a dialog",
@@ -332,6 +334,9 @@ class FamiliarApp(App):
                 self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
             elif choice == "role":
                 self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
+            elif choice == "extra":
+                self.push_screen(ExtraRolesScreen(name, self._roles(), data["role"], data["extra_roles"]),
+                                 lambda chosen: self._set_extra_roles(name, data["extra_roles"], chosen))
             elif choice == "add":
                 self._add_board(data["port"])
             elif choice == "remove":
@@ -349,15 +354,16 @@ class FamiliarApp(App):
         title = f"board {name}" if name else f"board on {data['port']}"
         can_show = data["has_id"] and data["id"] is None
         if name:
-            buttons = [("role", "Set role"), ("edit", "Edit note"), ("remove", "Remove")]
+            buttons = [("role", "Set role")] + ([("extra", "Extra roles")] if data["role"] else []) + [
+                ("edit", "Edit note"), ("remove", "Remove")]
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
         self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), buttons,
                                      reveal if can_show else None), answered)
 
     def _roles(self):
-        """The roles of the project, {name: what it means}; empty: any name."""
-        return self.ctx.project.roles if self.ctx.project else {}
+        """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
+        return actions.board.allowed_roles(self.ctx)
 
     def action_add_board(self):
         key = self.query_one("#boards", Panel).current()
@@ -426,6 +432,40 @@ class FamiliarApp(App):
             self.show_board(name)
 
         self.work("board role", lambda ctx: actions.board.set_role(ctx, name, role or None, clear=not role), done)
+
+    def _set_extra_roles(self, name, current, chosen):
+        """The extra roles chosen in the dialog: the ones taken away go first, then the new ones, by the core."""
+        if chosen is None:  # Esc, Cancel: they stay as they were
+            return
+
+        def action(ctx):
+            data = None
+            for role in [r for r in current if r not in chosen]:
+                data = actions.board.remove_extra(ctx, name, role)
+            for role in [r for r in chosen if r not in current]:
+                data = actions.board.add_extra(ctx, name, role)
+            return data or {"name": name, "role": actions.board.role_of(ctx, name),
+                            "extra_roles": actions.board.extra_roles_of(ctx, name)}
+
+        def done(data):
+            extra = ", ".join(data["extra_roles"]) or "none"
+            self.notify(f"board '{name}' is {data['role']} in profile {self.ctx.profile}, extra roles: {extra}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board extra roles", action, done)
+
+    def action_board_roles(self):
+        """The roles and the boards with each, in this profile (familiar role list)."""
+        try:
+            rows = actions.board.roles(self.ctx)
+        except FamiliarError as e:
+            self._failed("role list", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        file = self.ctx.project.path.name if self.ctx.project else None
+        self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
+                                    actions.board.roles_lines(rows, file, self.ctx.profile)))
 
     def _save_note(self, name, text):
         if text is None:  # Esc, Cancel: the note stays as it was

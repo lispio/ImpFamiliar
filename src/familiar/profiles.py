@@ -13,15 +13,20 @@ A profile is ~/.config/familiar/profiles/<name>.toml:
     [paths]                                # optional: folders of the project, instead of its own ones
     builds = "/mnt/ssd/builds"
 
-    [roles]                                # the main role of each board in this project (familiar board role)
+    [defined_roles]                        # optional: your roles, with what they mean (familiar role add)
+    nexus = "the hub"
+    node = ""
+
+    [roles]                                # the role of each board in this project (familiar board role)
     nexus-desk = "nexus"
     xiao-1 = "node"
 
-    [extra_roles]                          # optional: other roles of a board with a main role (--add-extra)
+    [extra_roles]                          # optional: other roles of a board that has a role (--add-extra)
     xiao-1 = ["nexus"]
 
-A board is chosen by its main role (--role); an extra role counts only where it is asked for (--extra). An extra
-role is never the main one, nor twice in the list.
+The roles a board may have are those of the project ([[roles]] in its configuration) and those defined here; with
+none defined, any name. A board is chosen by its role (--role); an extra role counts only where it is asked for
+(--extra). An extra role is never the role of the board, nor twice in the list.
 
 familiar writes this file itself (profile create, board role, board rename, board remove): changes by hand are
 kept, comments are not.
@@ -84,6 +89,10 @@ def load(name):
     for board, role in roles.items():
         if not NAME.fullmatch(board) or not isinstance(role, str) or not NAME.fullmatch(role):
             raise ConfigError(f"{path_of(name)}: [roles] {board}: board = \"role\", both letters, digits, - and _")
+    defined = data.get("defined_roles", {})
+    if not isinstance(defined, dict) or not all(NAME.fullmatch(r) and isinstance(h, str) for r, h in defined.items()):
+        raise ConfigError(f'{path_of(name)}: [defined_roles]: role = "what it means" (may be ""), the role letters, '
+                          "digits, - and _")
     extra = data.get("extra_roles", {})
     if not isinstance(extra, dict):
         raise ConfigError(f"{path_of(name)}: extra_roles must be a table: [extra_roles]")
@@ -93,9 +102,9 @@ def load(name):
                 or not all(isinstance(r, str) and NAME.fullmatch(r) for r in listed)):
             raise ConfigError(f'{where}: board = ["role", ...], all letters, digits, - and _')
         if board not in roles:
-            raise ConfigError(f"{where}: the board has no main role in [roles]")
+            raise ConfigError(f"{where}: the board has no role in [roles]")
         if roles[board] in listed or len(set(listed)) != len(listed):
-            raise ConfigError(f"{where}: an extra role is never the main one, nor twice in the list")
+            raise ConfigError(f"{where}: an extra role is never the role of the board, nor twice in the list")
     return data
 
 
@@ -104,9 +113,9 @@ def _toml_string(value):
 
 
 def _write(name, data):
-    """The profile from its tables (profile, paths, roles, extra_roles); empty tables are left out."""
+    """The profile from its tables (profile, paths, defined_roles, roles, extra_roles); empty tables are left out."""
     lines = ["[familiar]", f"format = {_toml_string(config.FORMAT_TEXT)}", ""]
-    for table in ("profile", "paths", "roles", "extra_roles"):
+    for table in ("profile", "paths", "defined_roles", "roles", "extra_roles"):
         values = data.get(table)
         if values:
             lines.append(f"[{table}]")
@@ -135,7 +144,7 @@ def create(name, project=None, config_file=None):
 
 
 def roles(name):
-    """{board name: main role} in a profile."""
+    """{board name: role} in a profile."""
     return dict(load(name).get("roles", {}))
 
 
@@ -157,8 +166,25 @@ def _set(name, table, board, value):
 
 
 def set_role(name, board, role):
-    """Give a board its main role in a profile; role None takes it away."""
+    """Give a board its role in a profile; role None takes it away."""
     _set(name, "roles", board, role)
+
+
+def defined_roles(name):
+    """{role: what it means ("" when not said)}: the roles defined in a profile, in the order of the file."""
+    return dict(load(name).get("defined_roles", {}))
+
+
+def set_defined_role(name, role, meaning):
+    """Define a role in a profile, or change what it means; meaning None takes the role away."""
+    data = load(name)
+    current = dict(data.get("defined_roles", {}))
+    if meaning is None:
+        current.pop(role, None)
+    else:
+        current[role] = meaning
+    data["defined_roles"] = current  # in the order they were added
+    _write(name, data)
 
 
 def set_extra_roles(name, board, listed):

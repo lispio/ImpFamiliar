@@ -42,6 +42,7 @@ SCHEMAS = {
         "paths": None,  # checked by familiar.profiles and familiar.project
         "roles": None,  # checked by familiar.profiles
         "extra_roles": None,  # checked by familiar.profiles
+        "defined_roles": None,  # checked by familiar.profiles
     },
     # Only the tables here; what is in them is checked by familiar.project and familiar.boards.
     "project": {

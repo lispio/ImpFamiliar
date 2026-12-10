@@ -15,6 +15,7 @@ GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
     "config": "inspect and trust the configuration",
     "board": "the boards: connected ports, your collection, their types and roles",
+    "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
     "script": "the scripts of the project: list them, run one",
 }
@@ -205,7 +206,7 @@ def _note(row):
 
 
 def _role(row):
-    """", role node +nexus": the main role, then the extra roles, each with a +."""
+    """", role node +nexus": the role, then the extra roles, each with a +."""
     if not row["role"]:
         return ""
     return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
@@ -283,24 +284,26 @@ def board_role(ctx, args):
         ctx.emit(data, f"board '{data['name']}' is {data['role']} in profile {ctx.profile}{extra}")
 
 
-def board_roles(ctx, args):
+def role_list(ctx, args):
     rows = actions.board.roles(ctx)
     file = ctx.project.path.name if ctx.project else None
-    width = max((len(r["name"]) for r in rows), default=0)
-    lines = []
-    for r in rows:
-        if not r["allowed"]:
-            lines.append(f"{r['name']:<{width}}  warning: not a role of {file}; see its [[roles]]")
-        else:
-            lines.append(f"{r['name']:<{width}}  {r['help'] or ''}".rstrip())
-        if r["main"]:
-            lines.append(f"    main role of: {', '.join(r['main'])}")
-        if r["extra"]:
-            lines.append(f"    extra role of: {', '.join(r['extra'])}")
-        if not r["main"] and not r["extra"]:
-            lines.append("    no board has it")
-    ctx.emit(rows, "\n".join(lines) or f"no roles: no [[roles]] in the project and no board has a role in profile "
-                                       f"{ctx.profile}")
+    ctx.emit(rows, "\n".join(actions.board.roles_lines(rows, file, ctx.profile)))
+
+
+def role_add(ctx, args):
+    data = actions.board.add_role(ctx, args.name, args.meaning)
+    ctx.emit(data, f"role '{data['name']}' added in profile {ctx.profile}; give it to a board: familiar board role "
+                   f"BOARD {data['name']}")
+
+
+def role_help(ctx, args):
+    data = actions.board.set_role_help(ctx, args.name, args.meaning)
+    ctx.emit(data, f"role '{data['name']}': " + (data["help"] or "(what it means is not said)"))
+
+
+def role_remove(ctx, args):
+    data = actions.board.remove_role(ctx, args.name)
+    ctx.emit(data, f"role '{data['name']}' removed from profile {ctx.profile}")
 
 
 def board_note(ctx, args):
@@ -343,7 +346,7 @@ TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in
 def _board_params():
     return (
         Param("--board", "the board, by its name in the collection", metavar="NAME"),
-        Param("--role", "the board with this main role in the profile", metavar="ROLE"),
+        Param("--role", "the board with this role in the profile", metavar="ROLE"),
         Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
         Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
     )
@@ -427,15 +430,27 @@ COMMANDS = (
         Param("name", "the board", metavar="NAME"),
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
-    Command("board role", "set or clear the main role of a board in this profile, or its extra roles", board_role, (
+    Command("board role", "set or clear the role of a board in this profile, or its extra roles", board_role, (
         Param("name", "the board", metavar="NAME"),
-        Param("role", "the main role, e.g. nexus", optional=True, metavar="ROLE"),
-        Param("--clear", "take its main role away (its extra roles go first)", type=bool),
-        Param("--add-extra", "give it an extra role (it needs a main role)", metavar="ROLE"),
+        Param("role", "the role, e.g. nexus", optional=True, metavar="ROLE"),
+        Param("--clear", "take its role away (its extra roles go first)", type=bool),
+        Param("--add-extra", "give it an extra role (it needs a role)", metavar="ROLE"),
         Param("--remove-extra", "take an extra role away", metavar="ROLE"),
     )),
-    Command("board roles", "the roles of the project, with what they mean, and the boards with each role in this "
-            "profile", board_roles),
+    Command("role list", "the roles: of the project and of this profile, what they mean, the boards with each",
+            role_list),
+    Command("role add", "add a role in this profile, with what it means", role_add, (
+        Param("name", "the role: letters, digits, - and _", metavar="NAME"),
+        Param("meaning", "what it means, in quotes, e.g. \"the hub\" (one line, at most 200 characters)",
+              optional=True, default="", metavar="HELP"),
+    )),
+    Command("role help", "change what a role of this profile means (without HELP: not said)", role_help, (
+        Param("name", "the role", metavar="NAME"),
+        Param("meaning", "what it means, in quotes", optional=True, default="", metavar="HELP"),
+    )),
+    Command("role remove", "remove a role of this profile (not while a board has it)", role_remove, (
+        Param("name", "the role", metavar="NAME"),
+    )),
     Command("board note", "write or clear your short note on a board of the collection (one line)", board_note, (
         Param("name", "the board", metavar="NAME"),
         Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,

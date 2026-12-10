@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The details of a board (actions.board.details) and the dialogs that add a board, set its role, write its note."""
+"""The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
+write its note."""
 
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from ..boards import NOTE_MAX
@@ -34,6 +35,7 @@ def board_lines(data, profile):
         f"board:       {name}",
         f"type:        {type_text}",
         f"role:        {data['role'] or '-'}{': ' + data['role_help'] if data['role_help'] else ''} (in profile {profile})",
+        f"extra roles: {', '.join(data['extra_roles']) or '-'}",
         f"state:       {board_state(data)}",
         f"port:        {data['port'] or '-'}",
         f"maker:       {data['manufacturer'] or '-'}",
@@ -82,7 +84,7 @@ class BoardScreen(ModalScreen):
                              background: $surface; }
     BoardScreen .title { text-style: bold; margin-bottom: 1; }
     BoardScreen Horizontal { height: auto; margin-top: 1; }
-    BoardScreen Button { margin-right: 2; }
+    BoardScreen Button { margin-right: 1; min-width: 0; }  /* up to six buttons: each as wide as its label */
     """
 
     def __init__(self, title, lines, buttons=(), reveal=None):
@@ -197,6 +199,54 @@ class RoleScreen(ModalScreen):
 
     def on_input_submitted(self, event):
         self.dismiss(event.value.strip())
+
+
+class ExtraRolesScreen(ModalScreen):
+    """The extra roles of a board: dismissed with the list of them (Save; empty: none), or None (Esc, Cancel). The
+    roles of the project but the main one, to tick; without roles in the project, any names in a field."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ExtraRolesScreen { align: center middle; }
+    ExtraRolesScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                                  background: $surface; }
+    ExtraRolesScreen .title { text-style: bold; margin-bottom: 1; }
+    ExtraRolesScreen SelectionList { height: auto; max-height: 12; }
+    ExtraRolesScreen Horizontal { height: auto; margin-top: 1; }
+    ExtraRolesScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, name, roles, main, current):
+        super().__init__()
+        self.board_name, self.main, self.current = name, main, list(current)
+        self.roles = {r: meaning for r, meaning in roles.items() if r != main}
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"extra roles of board {self.board_name} (role {self.main}) in this profile: chosen "
+                         "only with --extra", classes="title", markup=False)
+            if self.roles:
+                yield SelectionList(*((f"{r}: {meaning}" if meaning else r, r, r in self.current)
+                                      for r, meaning in self.roles.items()))
+            else:
+                yield Input(" ".join(self.current), placeholder="roles, with spaces between; empty: none")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        (self.query_one(SelectionList) if self.roles else self.query_one(Input)).focus()
+
+    def _chosen(self):
+        if self.roles:
+            return list(self.query_one(SelectionList).selected)
+        return self.query_one(Input).value.replace(",", " ").split()
+
+    def on_input_submitted(self, event):
+        self.dismiss(self._chosen())
+
+    def on_button_pressed(self, event):
+        self.dismiss(self._chosen() if event.button.id == "save" else None)
 
 
 class AddBoardScreen(ModalScreen):

@@ -171,8 +171,8 @@ def test_roles_the_project_does_not_have_are_warned_about(capfd, lab, home):
     profiles.set_extra_roles("default", "desk", ["probe"])
     profiles.set_role("default", "old", "hub")
     rows = of(findings(capfd), "boards")
-    assert ("warning", "board desk: its extra role 'probe' is not a role of familiar.toml") in rows
-    assert ("warning", "board old: its role 'hub' is not a role of familiar.toml") in rows
+    assert ("warning", "board desk: its extra role 'probe' is not defined") in rows
+    assert ("warning", "board old: its role 'hub' is not defined") in rows
     assert not any("'nexus'" in message for _, message in rows)
 
 

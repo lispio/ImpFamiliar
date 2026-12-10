@@ -167,29 +167,27 @@ def check_boards(ctx, found_ports, types, collection):
             found.append(Finding("boards", "warning", f"board {board.name}: its type '{board.type}' is not defined",
                                  f"write the type in {boards.types_path()}, or familiar board remove {board.name}"))
     roles = profiles.roles(ctx.profile)
+    allowed = set(ctx.project.roles if ctx.project is not None else {}) | set(profiles.defined_roles(ctx.profile))
     for port in found_ports:
         board = boards.board_of(port, collection)
         if board is None and not boards.types_of(port, types):
             found.append(Finding("boards", "warning", f"{port.device}: no board type for USB {port.vid}:{port.pid}",
                                  f"write a type for it in {boards.types_path()}"))
-        elif board is not None and ctx.project is not None and ctx.project.roles and board.name not in roles:
+        elif board is not None and allowed and board.name not in roles:
             found.append(Finding("boards", "info", f"board {board.name} has no role in profile {ctx.profile}",
                                  f"familiar board role {board.name} ROLE"))
-    allowed = ctx.project.roles if ctx.project is not None else {}
-    if allowed:
-        file = ctx.project.path.name
+    if allowed:  # with roles defined (in the project or the profile), a role of a board must be one of them
         extra = profiles.extra_roles(ctx.profile)
         for board_name in sorted(set(roles) | set(extra)):
-            main = roles.get(board_name)
-            if main is not None and main not in allowed:
-                found.append(Finding("boards", "warning", f"board {board_name}: its role '{main}' is not a role "
-                                     f"of {file}", f"familiar board role {board_name} ROLE, or add it to the "
-                                     f"[[roles]] of {file}"))
+            own = roles.get(board_name)
+            if own is not None and own not in allowed:
+                found.append(Finding("boards", "warning", f"board {board_name}: its role '{own}' is not defined",
+                                     f"familiar role add {own}, or familiar board role {board_name} ROLE"))
             for role in extra.get(board_name, []):
                 if role not in allowed:
                     found.append(Finding("boards", "warning", f"board {board_name}: its extra role '{role}' is not "
-                                         f"a role of {file}", f"familiar board role {board_name} --remove-extra "
-                                         f"{role}, or add it to the [[roles]] of {file}"))
+                                         "defined", f"familiar role add {role}, or familiar board role {board_name} "
+                                         f"--remove-extra {role}"))
     if not found:
         found.append(Finding("boards", "ok", f"boards: {len(collection)} in the collection, "
                              f"{len(found_ports)} port(s) connected"))

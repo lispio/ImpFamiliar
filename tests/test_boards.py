@@ -256,7 +256,7 @@ def test_role_must_be_one_of_the_project(capfd, ports, types_file, home):
     cli(capfd, "board", "add", "desk")
     (home / "work" / "familiar.toml").write_text(HEAD + '[[roles]]\nname = "nexus"\nhelp = "the hub"\n')
     code, out, err = cli(capfd, "board", "role", "desk", "nexsu")
-    assert code == EXIT_USAGE and "no role 'nexsu' in familiar.toml (roles: nexus)" in err
+    assert code == EXIT_USAGE and "no role 'nexsu' (roles: nexus); add it: familiar role add nexsu" in err
     assert cli(capfd, "board", "role", "desk", "nexus")[0] == EXIT_OK
     assert cli(capfd, "board", "role", "desk")[0] == EXIT_USAGE
     assert cli(capfd, "board", "role", "desk", "--clear")[0] == EXIT_OK
@@ -267,18 +267,19 @@ def test_role_must_be_one_of_the_project(capfd, ports, types_file, home):
 def test_extra_roles_and_the_roles_from_the_command_line(capfd, ports, types_file):
     ports.append(ESP)
     cli(capfd, "board", "add", "desk")
-    assert cli(capfd, "board", "roles")[1].strip() == ("no roles: no [[roles]] in the project and no board has a role "
-                                                       "in profile default")
+    assert cli(capfd, "role", "list")[1].strip() == ("no roles: none defined (familiar role add NAME) and no board has "
+                                                     "a role in profile default")
     code, out, err = cli(capfd, "board", "role", "desk", "--add-extra", "nexus")
-    assert code == EXIT_USAGE and "has no role: give it its main role first" in err
+    assert code == EXIT_USAGE and "has no role: give it a role first" in err
     assert cli(capfd, "board", "role", "desk", "node")[0] == EXIT_OK
     code, out, err = cli(capfd, "board", "role", "desk", "--add-extra", "nexus")
     assert code == EXIT_OK and out.strip() == "board 'desk' is node in profile default, extra roles: nexus"
     assert cli(capfd, "board", "list")[1].splitlines()[0] == "/dev/ttyACM0: desk (esp32c6-usb, role node +nexus)"
-    assert cli(capfd, "board", "roles")[1].strip() == ("nexus\n    extra role of: desk\n"
-                                                       "node\n    main role of: desk")
-    rows = json.loads(cli(capfd, "--json", "board", "roles")[1])
-    assert rows[0] == {"name": "nexus", "help": None, "allowed": True, "main": [], "extra": ["desk"]}
+    assert cli(capfd, "role", "list")[1].strip() == ("nexus\n    extra role of: desk\n"
+                                                     "node\n    role of: desk")
+    rows = json.loads(cli(capfd, "--json", "role", "list")[1])
+    assert rows[0] == {"name": "nexus", "help": None, "source": None, "allowed": True, "boards": [],
+                       "extra_boards": ["desk"]}
     code, out, err = cli(capfd, "board", "role", "desk", "nexus", "--add-extra", "probe")
     assert code == EXIT_USAGE and "give one of: ROLE, --clear, --add-extra ROLE, --remove-extra ROLE" in err
     assert cli(capfd, "board", "role", "desk")[0] == EXIT_USAGE
@@ -293,9 +294,26 @@ def test_roles_the_project_does_not_have_are_marked(capfd, ports, types_file, ho
     (home / "work" / "familiar.toml").write_text(HEAD + '[[roles]]\nname = "nexus"\nhelp = "the hub"\n')
     profiles.ensure_default()
     profiles.set_role("default", "old", "probe")
-    assert cli(capfd, "board", "roles")[1].strip() == (
-        "nexus  the hub\n    no board has it\n"
-        "probe  warning: not a role of familiar.toml; see its [[roles]]\n    main role of: old")
+    assert cli(capfd, "role", "list")[1].strip() == (
+        "nexus  the hub\n    from familiar.toml; no board has it\n"
+        "probe  warning: not defined; add it: familiar role add probe\n    role of: old")
+
+
+def test_roles_are_added_changed_and_removed_from_the_command_line(capfd, ports, types_file):
+    ports.append(ESP)
+    cli(capfd, "board", "add", "desk")
+    code, out, err = cli(capfd, "role", "add", "hub", "the hub")
+    assert code == EXIT_OK and out.strip() == ("role 'hub' added in profile default; give it to a board: "
+                                               "familiar board role BOARD hub")
+    assert cli(capfd, "role", "add", "spare")[0] == EXIT_OK
+    assert cli(capfd, "role", "list")[1].strip() == ("hub    the hub\n    from profile default; no board has it\n"
+                                                     "spare\n    from profile default; no board has it")
+    assert cli(capfd, "role", "help", "spare", "now and then")[1].strip() == "role 'spare': now and then"
+    assert cli(capfd, "board", "role", "desk", "hub")[0] == EXIT_OK
+    code, out, err = cli(capfd, "role", "remove", "hub")
+    assert code == EXIT_USAGE and "role 'hub' is used by: desk" in err
+    assert cli(capfd, "role", "remove", "spare")[1].strip() == "role 'spare' removed from profile default"
+    assert profiles.defined_roles("default") == {"hub": "the hub"}
 
 
 def test_list_all_shows_boards_not_connected(capfd, ports, types_file):

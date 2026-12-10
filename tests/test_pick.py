@@ -119,7 +119,7 @@ def test_nothing_fits(lab, home):
 
 
 def test_an_extra_role_counts_only_with_extra(lab, home):
-    profiles.set_extra_roles("default", "shelf", ["nexus"])  # shelf: main role il-th1, extra role nexus
+    profiles.set_extra_roles("default", "shelf", ["nexus"])  # shelf: role il-th1, extra role nexus
     lab.append(ESP2)
     with pytest.raises(UsageError, match=r"no connected board fits \(role nexus\); boards with nexus as an extra "
                                          r"role are chosen with --extra"):
@@ -130,7 +130,7 @@ def test_an_extra_role_counts_only_with_extra(lab, home):
     assert target.values() == {"port": "/dev/ttyACM1", "board": "shelf", "role": "nexus"}
     assert pick.pick("default", project_of(home)).describe() == "shelf (role il-th1)"  # without --role: the main one
     lab.append(ESP)
-    assert pick.pick("default", project_of(home), role="nexus").board.name == "desk"  # only the main role
+    assert pick.pick("default", project_of(home), role="nexus").board.name == "desk"  # only its own role
     with pytest.raises(UsageError, match="choose it with --board NAME or --port PORT"):
         pick.pick("default", project_of(home), role="nexus", also_extra=True)  # desk and shelf both fit
 

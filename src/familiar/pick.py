@@ -2,7 +2,7 @@
 """Choosing the board a command works on.
 
     --board NAME   a board of the collection
-    --role ROLE    a board with this main role in the profile
+    --role ROLE    a board with this role in the profile
     --extra        with --role: also a board that has the role as an extra role
     --port PORT    the board on this port (also one that is not in the collection)
 
@@ -23,8 +23,8 @@ from .errors import UsageError
 class Target:
     port: boards.Port
     board: boards.Board | None  # None: not in the collection
-    role: str | None  # the role it works in: the one of --role, else its main role
-    main: str | None = None  # its main role in the profile
+    role: str | None  # the role it works in: the one of --role, else its own role
+    main: str | None = None  # its own role in the profile (not an extra one)
     extra_roles: tuple = ()  # its extra roles in the profile
 
     def describe(self):
@@ -40,7 +40,7 @@ class Target:
 
 
 def _has_role(board, role, roles, extra, also_extra):
-    """Whether a board of the collection has the role: as its main role, or as an extra one with also_extra."""
+    """Whether a board of the collection has the role: as its own role, or as an extra one with also_extra."""
     return roles.get(board.name) == role or (also_extra and role in extra.get(board.name, []))
 
 

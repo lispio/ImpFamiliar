@@ -185,6 +185,13 @@ def board_section(row):
     return "busy" if row["in_use"] else "connected"
 
 
+def role_text(row):
+    """The Role column: "node +nexus" (the role, then the extra ones), "-" without a role."""
+    if not row["role"]:
+        return "-"
+    return row["role"] + "".join(f" +{r}" for r in row.get("extra_roles", []))
+
+
 def board_rows(rows):
     """The rows of familiar board list --all: (board, type, role, state, port, note), a key for each, in sections
     (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
@@ -201,7 +208,7 @@ def board_rows(rows):
         if len(note) > NOTE_SHOWN:
             note = note[:NOTE_SHOWN - 1] + "…"
         sections[board_section(r)].append((r["board"] or r["port"],
-                                           (name, board_type, r["role"] or "-", board_state(r), r["port"] or "-",
+                                           (name, board_type, role_text(r), board_state(r), r["port"] or "-",
                                             note)))
     found = []
     for name, entries in sections.items():
