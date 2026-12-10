@@ -106,12 +106,15 @@ def test_extra_roles_are_written_read_and_follow_a_rename_and_a_remove(home):
     assert profiles.roles("default") == {} and profiles.extra_roles("default") == {}
 
 
+TWICE = "an extra role is never the main one, nor twice"
+
+
 @pytest.mark.parametrize("tables, problem", [
     ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = "nexus"\n', r'board = \["role", \.\.\.\]'),
     ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["a b"]\n', r'board = \["role", \.\.\.\]'),
     ('[extra_roles]\ndesk = ["nexus"]\n', "the board has no main role in \\[roles\\]"),
-    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["node"]\n', "never the main one, nor twice"),
-    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["nexus", "nexus"]\n', "never the main one, nor twice"),
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["node"]\n', TWICE),
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["nexus", "nexus"]\n', TWICE),
 ])
 def test_extra_roles_in_a_profile_are_checked(home, tables, problem):
     profiles.ensure_default()

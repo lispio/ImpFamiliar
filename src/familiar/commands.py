@@ -142,7 +142,7 @@ def run(ctx, args):
     if args.list or args.built or args.name is None:
         _list(ctx, args.name, args.built)
         return
-    planned = actions.run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.extra)
+    planned = actions.run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.rest, args.extra)
     if args.dry_run:
         data = actions.run.dry_run(ctx, planned)
         board = f" (board: {data['board']})" if data["board"] else ""
@@ -162,7 +162,7 @@ def script_list(ctx, args):
 
 
 def script_run(ctx, args):
-    planned = actions.script.plan(ctx, args.name, args.extra)
+    planned = actions.script.plan(ctx, args.name, args.rest)
     if args.dry_run:
         ctx.emit({"script": planned.path.name, "workdir": str(planned.cwd), "steps": [planned.step]},
                  f"in {planned.cwd}:\n  {project.show(planned.step)}")
@@ -321,7 +321,7 @@ _MONITOR_EXIT_CODES = {"disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED, "in
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
-                                   args.duration, args.yes)
+                                   args.duration, args.yes, args.extra)
     return _MONITOR_EXIT_CODES[status]
 
 
@@ -343,7 +343,8 @@ TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in
 def _board_params():
     return (
         Param("--board", "the board, by its name in the collection", metavar="NAME"),
-        Param("--role", "the board with this role in the profile", metavar="ROLE"),
+        Param("--role", "the board with this main role in the profile", metavar="ROLE"),
+        Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
         Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
     )
 

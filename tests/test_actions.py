@@ -679,6 +679,26 @@ def test_a_build_for_another_role_is_warned_about(open_ctx, lab):
     assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The build big is for node, this board is nexus."
 
 
+def test_a_build_for_an_extra_role_of_the_board_is_not_warned_about(open_ctx, lab):
+    _built(lab, "big")
+    profiles.set_extra_roles("default", "desk", ["node"])  # desk: main role nexus, extra role node
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "big", role="node", also_extra=True))
+    question, details = ctx.ui.asked[1]
+    assert question == "flash big on desk (extra role node)?"
+    assert not any("is for" in d for d in details)
+
+
+def test_a_build_for_a_role_the_board_does_not_have_names_its_extra_roles(open_ctx, lab):
+    _built(lab, "small")
+    profiles.set_role("default", "desk", "node")
+    profiles.set_extra_roles("default", "desk", ["probe"])
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
+    assert ctx.ui.asked[1][1][1] == ("familiar: desk (role node): The build small is for nexus, this board is "
+                                     "node +probe.")
+
+
 def test_a_port_used_by_another_program_is_refused(open_ctx, lab, monkeypatch):
     _built(lab, "small")
     monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "screen", False)])

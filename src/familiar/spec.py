@@ -32,4 +32,4 @@ class Command:
     handler: Callable  # handler(ctx, args) -> exit code or None (0)
     params: tuple = field(default_factory=tuple)
     interrupts_board: bool = False  # needs a warning and the user's yes (from the board commands on)
-    extra: bool = False  # takes arguments after -- (args.extra; None when there is no --)
+    extra: bool = False  # takes arguments after -- (args.rest; None when there is no --)

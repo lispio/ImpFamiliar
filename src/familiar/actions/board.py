@@ -289,15 +289,19 @@ def details(ctx, key, show_id=False):
                 id=identifier if ctx.debug or show_id else None)
 
 
-def target(ctx, command=None, board=None, role=None, port=None):
+def target(ctx, command=None, board=None, role=None, port=None, also_extra=False):
     """The board a run works on (pick.Target): for a command with board = true, or the monitor (command None).
-    None for a command that does not work on a board; then --board, --role and --port are an error."""
-    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port)) if v]
+    None for a command that does not work on a board; then --board, --role, --port and --extra are an error.
+    also_extra (--extra): --role also takes a board with that role as an extra role."""
+    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port), ("--extra", also_extra)) if v]
     if command is not None and not command.board:
         if given:
             raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
         return None
-    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui)
+    if also_extra and role is None:
+        raise UsageError("--extra goes with --role: e.g. --role nexus --extra also takes the boards with nexus as an "
+                         "extra role")
+    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra)
 
 
 def before_board(ctx, chosen, what, warnings, yes=False):
