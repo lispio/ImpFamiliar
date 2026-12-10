@@ -38,6 +38,7 @@ class Context:
     json: bool  # the CLI's --json: results as JSON
     debug: bool
     warn_after: int | None = None  # seconds; a save that may be longer gets a warning; None: no warning
+    save_folder: Path | None = None  # [save] folder: where a save without a file goes; None: the data folder
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
     cwd: Path = None
     ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
@@ -104,6 +105,17 @@ def _warn_after(user, user_path):
         raise ConfigError(f'{user_path}: [save] warn_after must be a time like 24h or 2d, or "off"') from None
 
 
+def _save_folder(user, user_path):
+    """[save] folder as a Path (~ expanded), or None when it is not set."""
+    text = user.get("save", {}).get("folder")
+    if text is None:
+        return None
+    folder = Path(text).expanduser()
+    if not folder.is_absolute():
+        raise ConfigError(f'{user_path}: [save] folder must be a full path or start with ~, e.g. "~/logs/familiar"')
+    return folder
+
+
 def _boards_refresh(user, user_path):
     text = user.get("tui", {}).get("boards_refresh", BOARDS_REFRESH)
     try:
@@ -140,7 +152,9 @@ def open_context(options, environ=None, cwd=None):
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
+    save_folder = _save_folder(user, user_path)
     boards_refresh = _boards_refresh(user, user_path)
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
-                   options.debug, warn_after, flag_paths, cwd, mode=mode, boards_refresh=boards_refresh)
+                   options.debug, warn_after, save_folder, flag_paths, cwd, mode=mode,
+                   boards_refresh=boards_refresh)

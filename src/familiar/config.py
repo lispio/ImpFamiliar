@@ -33,7 +33,7 @@ SCHEMAS = {
     "user": {
         "familiar": {"format": str, "default_profile": str, "mode": str},
         "log": {"max_kib": int, "backups": int},
-        "save": {"warn_after": str},
+        "save": {"warn_after": str, "folder": str},
         "tui": {"boards_refresh": str},
     },
     "profile": {

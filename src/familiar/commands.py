@@ -387,7 +387,7 @@ COMMANDS = (
         Param("--built", "list only the variants of COMMAND that are built", type=bool),
         Param("--dry-run", "show what would run, run nothing", type=bool),
         Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
+              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
         Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
         *_board_params(),
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
@@ -398,7 +398,7 @@ COMMANDS = (
         Param("name", "the script: its file name, or without .py/.sh when that is clear", metavar="NAME"),
         Param("--dry-run", "show what would run, run nothing", type=bool),
         Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
+              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
         Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
     ), extra=True),
     Command("output list", "the outputs of the project's commands that exist: folder, size, time", output_list, (
@@ -463,7 +463,7 @@ COMMANDS = (
         Param("--reset", "restarts the board (interrupts what runs on it), to see its start: after a yes, with "
               "the reset of its board type", type=bool),
         Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
+              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
         Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
         Param("--yes", "answer yes, e.g. to stop a familiar monitor that uses the port (for scripts)", type=bool),
     )),

@@ -14,6 +14,7 @@ import dataclasses
 import shlex
 import threading
 import time
+from pathlib import Path
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -204,10 +205,12 @@ class OptionsScreen(ModalScreen):
     OptionsScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, title, last=None, args=None, monitor=False):
-        """args: None for a monitor; True or False: the command takes arguments after -- or not."""
+    def __init__(self, title, folder, last=None, args=None, monitor=False):
+        """folder: where a save without a file goes, as shown; args: None for a monitor; True or False: the command
+        takes arguments after -- or not."""
         super().__init__()
-        self.title_text, self.last, self.args, self.monitor = title, dict(last or {}), args, monitor
+        self.title_text, self.folder, self.last = title, folder, dict(last or {})
+        self.args, self.monitor = args, monitor
 
     def compose(self):
         last = self.last
@@ -222,8 +225,8 @@ class OptionsScreen(ModalScreen):
                             id="args", disabled=not takes)
             yield Checkbox("save the output, each line with the time of the computer", last.get("save", False),
                            id="save", classes="label")
-            yield Input(last.get("file", ""), placeholder="the file; empty: a new file in "
-                        "~/.local/share/familiar/<profile>/", id="file", disabled=not last.get("save", False))
+            yield Input(last.get("file", ""), placeholder=f"the file; empty: a new file in {self.folder}/",
+                        id="file", disabled=not last.get("save", False))
             yield Static("stop after this time (empty: no limit)", classes="label", markup=False)
             yield Input(last.get("duration", ""), placeholder="e.g. 30s, 15m, 2h, 2d", id="duration")
             if self.monitor:
@@ -958,6 +961,11 @@ class FamiliarApp(App):
     def action_dry_run(self):
         self._start(dry=True)
 
+    def _save_folder(self):
+        """Where a save without a file goes, with ~ for the home folder."""
+        folder, home = str(actions.running.save_folder(self.ctx)), str(Path.home())
+        return "~" + folder[len(home):] if folder.startswith(home + "/") else folder
+
     def action_run_options(self):
         """R: the options of a run in a dialog (with those of the last time of the command), then Run or Dry run."""
         found = self._highlighted()
@@ -973,8 +981,8 @@ class FamiliarApp(App):
                 self._start(answer["how"] == "dry", answer["extra"], answer["save"], answer["duration"],
                             answer["duration_text"])
 
-        self.push_screen(OptionsScreen(f"run {command} with options", self.last_options.get(("run", command)), takes),
-                         chosen)
+        self.push_screen(OptionsScreen(f"run {command} with options", self._save_folder(),
+                                       self.last_options.get(("run", command)), takes), chosen)
 
     def _monitor(self, reset, save=None, duration=None, duration_text=None):
         """The monitor of the highlighted board; save, duration: as --save and --duration."""
@@ -1023,8 +1031,8 @@ class FamiliarApp(App):
                 self.last_options["monitor", key] = answer["fields"]
                 self._monitor(answer["reset"], answer["save"], answer["duration"], answer["duration_text"])
 
-        self.push_screen(OptionsScreen(f"monitor {key} with options", self.last_options.get(("monitor", key)), monitor=True),
-                         chosen)
+        self.push_screen(OptionsScreen(f"monitor {key} with options", self._save_folder(),
+                                       self.last_options.get(("monitor", key)), monitor=True), chosen)
 
     def action_stop(self):
         output = self.selected

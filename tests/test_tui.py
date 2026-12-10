@@ -540,6 +540,7 @@ def test_big_r_on_a_command_without_args_has_no_arguments_but_saves(open_ctx, ru
     async def scenario(app, pilot):
         screen = await options(app, pilot, "R", "commands", "talk", save=True)
         assert screen.query_one("#args", Input).disabled
+        assert screen.query_one("#file", Input).placeholder.endswith("/familiar/default/")
         assert not screen.query_one("#file", Input).disabled
         await pilot.click("#run")
         tab = await ended(pilot, app)

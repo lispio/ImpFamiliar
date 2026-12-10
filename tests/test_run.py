@@ -246,6 +246,23 @@ def test_warn_after_is_checked(capfd, lab):
     assert code == EXIT_CONFIG and "[save] warn_after must be a time like 24h or 2d" in err
 
 
+def test_save_folder_takes_a_save_without_a_file_to_its_profile_folder(capfd, lab, home):
+    write_user_config(f'[save]\nfolder = "{home / "logs"}"\n')
+    assert cli(capfd, "run", "hello", "--yes", "--save")[0] == EXIT_OK
+    [saved] = (home / "logs" / "default").iterdir()
+    assert saved.name.startswith("hello-") and stat.S_IMODE(saved.stat().st_mode) == 0o600
+    assert not (paths.data_dir() / "default").exists()
+    target = home / "out.log"
+    assert cli(capfd, "run", "hello", "--yes", "--save", str(target))[0] == EXIT_OK  # a file given: there
+    assert target.is_file() and len(list((home / "logs" / "default").iterdir())) == 1
+
+
+def test_save_folder_is_a_full_path(capfd, lab):
+    write_user_config('[save]\nfolder = "logs"\n')
+    code, out, err = cli(capfd, "run")
+    assert code == EXIT_CONFIG and "[save] folder must be a full path or start with ~" in err
+
+
 def write_user_config(text):
     path = paths.config_dir() / "config.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
