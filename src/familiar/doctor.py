@@ -175,6 +175,21 @@ def check_boards(ctx, found_ports, types, collection):
         elif board is not None and ctx.project is not None and ctx.project.roles and board.name not in roles:
             found.append(Finding("boards", "info", f"board {board.name} has no role in profile {ctx.profile}",
                                  f"familiar board role {board.name} ROLE"))
+    allowed = ctx.project.roles if ctx.project is not None else {}
+    if allowed:
+        file = ctx.project.path.name
+        extra = profiles.extra_roles(ctx.profile)
+        for board_name in sorted(set(roles) | set(extra)):
+            main = roles.get(board_name)
+            if main is not None and main not in allowed:
+                found.append(Finding("boards", "warning", f"board {board_name}: its role '{main}' is not a role "
+                                     f"of {file}", f"familiar board role {board_name} ROLE, or add it to the "
+                                     f"[[roles]] of {file}"))
+            for role in extra.get(board_name, []):
+                if role not in allowed:
+                    found.append(Finding("boards", "warning", f"board {board_name}: its extra role '{role}' is not "
+                                         f"a role of {file}", f"familiar board role {board_name} --remove-extra "
+                                         f"{role}, or add it to the [[roles]] of {file}"))
     if not found:
         found.append(Finding("boards", "ok", f"boards: {len(collection)} in the collection, "
                              f"{len(found_ports)} port(s) connected"))

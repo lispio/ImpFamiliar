@@ -17,7 +17,13 @@ def types(ctx):
 
 
 def role_of(ctx, name):
+    """The main role of a board in the profile of this run, or None."""
     return profiles.roles(ctx.profile).get(name)
+
+
+def extra_roles_of(ctx, name):
+    """The extra roles of a board in the profile of this run: [] without them."""
+    return profiles.extra_roles(ctx.profile).get(name, [])
 
 
 def in_use(device):
@@ -28,11 +34,12 @@ def in_use(device):
 def _port_row(ctx, port, collection, known_types):
     board = boards.board_of(port, collection)
     matching = boards.types_of(port, known_types)
-    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None,
+    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": in_use(port.device), "note": None}
     if board is not None:
-        row.update(board=board.name, role=role_of(ctx, board.name), type=board.type, note=board.note or None)
+        row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
+                   type=board.type, note=board.note or None)
         return row
     if port.serial and not any(t.id == "ask" for t in matching):
         row["id"] = port.serial  # unknown and presents itself: shown, so the user can add it
@@ -51,7 +58,8 @@ def list_all(ctx, all_=False):
         for board in collection.values():
             if board.name not in connected:
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
-                             "role": role_of(ctx, board.name), "type": board.type, "types": [], "id": None,
+                             "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
+                             "type": board.type, "types": [], "id": None,
                              "candidates": None, "in_use": [], "note": board.note or None})
     return rows
 
@@ -161,23 +169,83 @@ def remove(ctx, name, yes=False):
     return {"name": name}
 
 
+def _check_role(ctx, role):
+    """A valid role name, and one of the project's roles if it has [[roles]]."""
+    boards.check_name(role, "role")
+    allowed = ctx.project.roles if ctx.project else {}
+    if allowed and role not in allowed:
+        raise UsageError(f"no role '{role}' in {ctx.project.path.name} (roles: {', '.join(allowed)})")
+
+
+def _roles_now(ctx, name):
+    """What set_role, add_extra and remove_extra return: the board, its main role and its extra roles."""
+    return {"name": name, "role": role_of(ctx, name), "extra_roles": extra_roles_of(ctx, name)}
+
+
 def set_role(ctx, name, role=None, clear=False):
-    """The role of a board in the profile of this run (role None and clear: no role); the project may allow only
-    some roles."""
+    """The main role of a board in the profile of this run (role None and clear: no role); the project may allow
+    only some roles. A board with extra roles keeps a main role: they go first (remove_extra)."""
     _board(boards.load(), name)
     if clear == (role is not None):
         raise UsageError("give a ROLE, or --clear")
+    extra = extra_roles_of(ctx, name)
+    if role is None and extra:
+        raise UsageError(f"board '{name}' has extra roles ({', '.join(extra)}): remove them first: "
+                         f"familiar board role {name} --remove-extra ROLE")
     if role is not None:
-        boards.check_name(role, "role")
-        allowed = ctx.project.roles if ctx.project else {}
-        if allowed and role not in allowed:
-            raise UsageError(f"no role '{role}' in {ctx.project.path.name} (roles: {', '.join(allowed)})")
+        _check_role(ctx, role)
+        if role in extra:
+            raise UsageError(f"{role} is an extra role of board '{name}': remove it first: "
+                             f"familiar board role {name} --remove-extra {role}")
     profiles.set_role(ctx.profile, name, role)
     if role is None:
         ctx.log.info("role cleared: %s", name)
     else:
         ctx.log.info("role set: %s = %s", name, role)
-    return {"name": name, "role": role}
+    return _roles_now(ctx, name)
+
+
+def add_extra(ctx, name, role):
+    """An extra role for a board that has a main role, in the profile of this run."""
+    _board(boards.load(), name)
+    _check_role(ctx, role)
+    main, extra = role_of(ctx, name), extra_roles_of(ctx, name)
+    if main is None:
+        raise UsageError(f"board '{name}' has no role: give it its main role first: familiar board role {name} ROLE")
+    if role == main:
+        raise UsageError(f"{role} is the main role of board '{name}' already")
+    if role in extra:
+        raise UsageError(f"{role} is an extra role of board '{name}' already")
+    profiles.set_extra_roles(ctx.profile, name, extra + [role])
+    ctx.log.info("extra role added: %s + %s", name, role)
+    return _roles_now(ctx, name)
+
+
+def remove_extra(ctx, name, role):
+    """Take an extra role of a board away, in the profile of this run."""
+    _board(boards.load(), name)
+    extra = extra_roles_of(ctx, name)
+    if role not in extra:
+        has = f" (extra roles: {', '.join(extra)})" if extra else " (it has no extra roles)"
+        raise UsageError(f"{role} is not an extra role of board '{name}'{has}")
+    profiles.set_extra_roles(ctx.profile, name, [r for r in extra if r != role])
+    ctx.log.info("extra role removed: %s - %s", name, role)
+    return _roles_now(ctx, name)
+
+
+def roles(ctx):
+    """familiar board roles: the roles of the project (with what they mean), then the other roles boards have in the
+    profile of this run; for each, the boards with it as their main role and as an extra role. allowed is False
+    for a role the project's [[roles]] do not have (without [[roles]], any name is allowed)."""
+    project_roles = ctx.project.roles if ctx.project else {}
+    main, extra = profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
+    used = set(main.values()) | {r for listed in extra.values() for r in listed}
+    names = list(project_roles) + sorted(used - set(project_roles))
+    return [{"name": role, "help": project_roles.get(role) or None,
+             "allowed": not project_roles or role in project_roles,
+             "main": sorted(b for b, r in main.items() if r == role),
+             "extra": sorted(b for b, listed in extra.items() if role in listed)}
+            for role in names]
 
 
 def set_note(ctx, name, note=None, clear=False):

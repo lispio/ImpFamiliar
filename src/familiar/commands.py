@@ -204,6 +204,13 @@ def _note(row):
     return f"; note: {row['note']}" if row["note"] else ""
 
 
+def _role(row):
+    """", role node +nexus": the main role, then the extra roles, each with a +."""
+    if not row["role"]:
+        return ""
+    return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
+
+
 def _port_line(row):
     return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _note(row)
 
@@ -211,8 +218,7 @@ def _port_line(row):
 def _port_text(row):
     where = f"{row['port']}:"
     if row["board"]:
-        role = f", role {row['role']}" if row["role"] else ""
-        return f"{where} {row['board']} ({row['type']}{role})"
+        return f"{where} {row['board']} ({row['type']}{_role(row)})"
     maker = f" ({row['manufacturer']})" if row["manufacturer"] else ""
     types = f", type {' or '.join(row['types'])}" if row["types"] else ", no board type for it"
     if row["id"] is not None:
@@ -228,8 +234,7 @@ def board_list(ctx, args):
     lines = [_port_line(r) for r in rows if r["port"]] or ["no USB serial port connected"]
     for row in rows:
         if row["port"] is None:
-            role = f", role {row['role']}" if row["role"] else ""
-            lines.append(f"not connected: {row['board']} ({row['type']}{role}){_note(row)}")
+            lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_note(row)}")
     ctx.emit(rows, "\n".join(lines))
 
 
@@ -262,11 +267,40 @@ def board_remove(ctx, args):
 
 
 def board_role(ctx, args):
-    data = actions.board.set_role(ctx, args.name, args.role, args.clear)
+    given = [args.role is not None, args.clear, args.add_extra is not None, args.remove_extra is not None]
+    if given.count(True) != 1:
+        raise UsageError("give one of: ROLE, --clear, --add-extra ROLE, --remove-extra ROLE")
+    if args.add_extra is not None:
+        data = actions.board.add_extra(ctx, args.name, args.add_extra)
+    elif args.remove_extra is not None:
+        data = actions.board.remove_extra(ctx, args.name, args.remove_extra)
+    else:
+        data = actions.board.set_role(ctx, args.name, args.role, args.clear)
     if data["role"] is None:
         ctx.emit(data, f"board '{data['name']}' has no role in profile {ctx.profile}")
     else:
-        ctx.emit(data, f"board '{data['name']}' is {data['role']} in profile {ctx.profile}")
+        extra = f", extra roles: {', '.join(data['extra_roles'])}" if data["extra_roles"] else ""
+        ctx.emit(data, f"board '{data['name']}' is {data['role']} in profile {ctx.profile}{extra}")
+
+
+def board_roles(ctx, args):
+    rows = actions.board.roles(ctx)
+    file = ctx.project.path.name if ctx.project else None
+    width = max((len(r["name"]) for r in rows), default=0)
+    lines = []
+    for r in rows:
+        if not r["allowed"]:
+            lines.append(f"{r['name']:<{width}}  warning: not a role of {file}; see its [[roles]]")
+        else:
+            lines.append(f"{r['name']:<{width}}  {r['help'] or ''}".rstrip())
+        if r["main"]:
+            lines.append(f"    main role of: {', '.join(r['main'])}")
+        if r["extra"]:
+            lines.append(f"    extra role of: {', '.join(r['extra'])}")
+        if not r["main"] and not r["extra"]:
+            lines.append("    no board has it")
+    ctx.emit(rows, "\n".join(lines) or f"no roles: no [[roles]] in the project and no board has a role in profile "
+                                       f"{ctx.profile}")
 
 
 def board_note(ctx, args):
@@ -392,11 +426,15 @@ COMMANDS = (
         Param("name", "the board", metavar="NAME"),
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
-    Command("board role", "set or clear the role of a board in this profile", board_role, (
+    Command("board role", "set or clear the main role of a board in this profile, or its extra roles", board_role, (
         Param("name", "the board", metavar="NAME"),
-        Param("role", "the role, e.g. nexus", optional=True, metavar="ROLE"),
-        Param("--clear", "take its role away", type=bool),
+        Param("role", "the main role, e.g. nexus", optional=True, metavar="ROLE"),
+        Param("--clear", "take its main role away (its extra roles go first)", type=bool),
+        Param("--add-extra", "give it an extra role (it needs a main role)", metavar="ROLE"),
+        Param("--remove-extra", "take an extra role away", metavar="ROLE"),
     )),
+    Command("board roles", "the roles of the project, with what they mean, and the boards with each role in this "
+            "profile", board_roles),
     Command("board note", "write or clear your short note on a board of the collection (one line)", board_note, (
         Param("name", "the board", metavar="NAME"),
         Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,

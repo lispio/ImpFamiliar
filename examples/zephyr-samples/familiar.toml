@@ -10,6 +10,9 @@
 #   familiar run build hello_world        # build into build/hello_world
 #   familiar board add xiao-1             # the connected XIAO goes into your collection
 #   familiar board role xiao-1 sample     # its role in this profile
+#   familiar board role xiao-2 spare      # a second XIAO: its main role ...
+#   familiar board role xiao-2 --add-extra sample   # ... and an extra one
+#   familiar board roles                  # the roles, and the boards with each
 #   familiar run flash hello_world --role sample
 #   familiar board monitor --role sample --reset
 #
@@ -98,3 +101,7 @@ read_id_resets = true
 [[roles]]
 name = "sample"
 help = "a board for the Zephyr samples"
+
+[[roles]]
+name = "spare"
+help = "a second board, for the samples now and then (e.g. its extra role: sample)"

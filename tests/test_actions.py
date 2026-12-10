@@ -420,10 +420,51 @@ def test_roles_follow_the_rules_of_the_project_and_a_rename(open_ctx, connected)
         actions.board.set_role(ctx, "desk", "hub")
     with pytest.raises(UsageError, match="give a ROLE, or --clear"):
         actions.board.set_role(ctx, "desk")
-    assert actions.board.set_role(ctx, "desk", "nexus") == {"name": "desk", "role": "nexus"}
+    assert actions.board.set_role(ctx, "desk", "nexus") == {"name": "desk", "role": "nexus", "extra_roles": []}
     actions.board.rename(ctx, "desk", "hub-1")
     assert actions.board.list_all(ctx)[0]["board"] == "hub-1" and actions.board.role_of(ctx, "hub-1") == "nexus"
     assert actions.board.set_role(ctx, "hub-1", clear=True)["role"] is None
+
+
+def test_extra_roles_need_a_main_role_and_never_take_its_place(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    with pytest.raises(UsageError, match="has no role: give it its main role first"):
+        actions.board.add_extra(ctx, "desk", "nexus")
+    actions.board.set_role(ctx, "desk", "node")
+    data = actions.board.add_extra(ctx, "desk", "nexus")
+    assert data == {"name": "desk", "role": "node", "extra_roles": ["nexus"]}
+    with pytest.raises(UsageError, match="nexus is an extra role of board 'desk' already"):
+        actions.board.add_extra(ctx, "desk", "nexus")
+    with pytest.raises(UsageError, match="node is the main role of board 'desk' already"):
+        actions.board.add_extra(ctx, "desk", "node")
+    with pytest.raises(UsageError, match="no role 'hub' in familiar.toml"):
+        actions.board.add_extra(ctx, "desk", "hub")
+    with pytest.raises(UsageError, match="nexus is an extra role of board 'desk': remove it first"):
+        actions.board.set_role(ctx, "desk", "nexus")
+    with pytest.raises(UsageError, match="has extra roles \\(nexus\\): remove them first"):
+        actions.board.set_role(ctx, "desk", clear=True)
+    assert actions.board.list_all(ctx)[0]["extra_roles"] == ["nexus"]
+    actions.board.rename(ctx, "desk", "hub-1")
+    assert actions.board.extra_roles_of(ctx, "hub-1") == ["nexus"]
+    with pytest.raises(UsageError, match="node is not an extra role of board 'hub-1' \\(extra roles: nexus\\)"):
+        actions.board.remove_extra(ctx, "hub-1", "node")
+    assert actions.board.remove_extra(ctx, "hub-1", "nexus")["extra_roles"] == []
+    assert actions.board.set_role(ctx, "hub-1", clear=True)["role"] is None
+    assert "extra role added: desk + nexus" in _log(ctx) and "extra role removed: hub-1 - nexus" in _log(ctx)
+
+
+def test_roles_lists_the_roles_of_the_project_then_the_others_with_their_boards(open_ctx, connected):
+    ctx = open_ctx()
+    profiles.set_role("default", "desk", "nexus")
+    profiles.set_role("default", "xiao", "node")
+    profiles.set_extra_roles("default", "xiao", ["nexus"])
+    profiles.set_role("default", "old", "probe")  # a role familiar.toml does not have
+    assert actions.board.roles(ctx) == [
+        {"name": "nexus", "help": None, "allowed": True, "main": ["desk"], "extra": ["xiao"]},
+        {"name": "node", "help": None, "allowed": True, "main": ["xiao"], "extra": []},
+        {"name": "probe", "help": None, "allowed": False, "main": ["old"], "extra": []}]
 
 
 def test_remove_asks_and_a_no_keeps_the_board_and_its_role(open_ctx, connected):
