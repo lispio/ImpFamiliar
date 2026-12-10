@@ -13,7 +13,7 @@ import serial  # noqa: E402
 from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
-from familiar.tui.app import ArgsScreen, FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
+from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, PathScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
@@ -449,13 +449,23 @@ ARGS = RUNS.replace('name = "say"\nargs = true\n', 'name = "say"\nargs = true\nd
 assert ARGS != RUNS
 
 
-async def args_dialog(app, pilot, text):
-    """R on the command say, with text typed in the dialog in place of what it had."""
-    await highlight(app, pilot, "commands", "say")
-    await pilot.press("R")
-    await until(pilot, lambda: isinstance(app.screen, ArgsScreen))
-    app.screen.query_one("#args", Input).value = text
+async def options(app, pilot, key, panel_name, row, **fields):
+    """key (R or o) on the row of a panel, and the fields of the dialog set: args, file, duration (text), save,
+    reset (True or False)."""
+    await highlight(app, pilot, panel_name, row)
+    await pilot.press(key)
+    await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+    for name, value in fields.items():
+        widget = app.screen.query_one(f"#{name}")
+        widget.value = value
     await pilot.pause()
+    return app.screen
+
+
+def saved(home):
+    """The files saved in the data folder of profile default."""
+    folder = home / "data" / "familiar" / "default"
+    return sorted(folder.iterdir()) if folder.is_dir() else []
 
 
 def test_big_r_runs_the_command_with_the_arguments_typed(open_ctx, runs):
@@ -463,7 +473,7 @@ def test_big_r_runs_the_command_with_the_arguments_typed(open_ctx, runs):
     trust.trust("default", runs / "familiar.toml")
 
     async def scenario(app, pilot):
-        await args_dialog(app, pilot, "'a  b' c")
+        await options(app, pilot, "R", "commands", "say", args="'a  b' c")
         await pilot.press("enter")
         tab = await ended(pilot, app)
         assert tab.title_text == "say -- 'a  b' c"
@@ -477,11 +487,11 @@ def test_big_r_dry_run_shows_the_arguments_and_empty_is_none_not_default_args(op
     trust.trust("default", runs / "familiar.toml")
 
     async def scenario(app, pilot):
-        await args_dialog(app, pilot, "-s one")
+        await options(app, pilot, "R", "commands", "say", args="-s one")
         await pilot.click("#dry")
         tab = await ended(pilot, app)
         assert tab.title_text == "dry run: say -- -s one" and tab.lines()[1] == "  echo -s one"
-        await args_dialog(app, pilot, "")
+        await options(app, pilot, "R", "commands", "say", args="")
         await pilot.click("#dry")
         await until(pilot, lambda: shown_tab(app) is not tab)
         tab = await ended(pilot, app)
@@ -490,15 +500,17 @@ def test_big_r_dry_run_shows_the_arguments_and_empty_is_none_not_default_args(op
     drive(open_ctx(), scenario)
 
 
-def test_big_r_has_the_arguments_of_the_last_time(open_ctx, runs):
+def test_big_r_has_the_options_of_the_last_time_of_the_command(open_ctx, runs):
     async def scenario(app, pilot):
-        await args_dialog(app, pilot, "--only-failed")
+        await options(app, pilot, "R", "commands", "say", args="--only-failed", duration="15m")
         await pilot.click("#dry")
         await ended(pilot, app)
-        await highlight(app, pilot, "commands", "say")
-        await pilot.press("R")
-        await until(pilot, lambda: isinstance(app.screen, ArgsScreen))
-        assert app.screen.query_one("#args", Input).value == "--only-failed"
+        screen = await options(app, pilot, "R", "commands", "say")
+        assert screen.query_one("#args", Input).value == "--only-failed"
+        assert screen.query_one("#duration", Input).value == "15m"
+        await pilot.press("escape")
+        screen = await options(app, pilot, "R", "commands", "talk")
+        assert screen.query_one("#duration", Input).value == ""  # another command: its own
         await pilot.press("escape")
         await pilot.pause()
         assert len(app.screen_stack) == 1
@@ -506,25 +518,62 @@ def test_big_r_has_the_arguments_of_the_last_time(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
-def test_big_r_with_an_unclosed_quote_says_so_and_the_dialog_stays(open_ctx, runs):
+def test_big_r_with_an_unclosed_quote_or_a_wrong_time_says_so_and_the_dialog_stays(open_ctx, runs):
     async def scenario(app, pilot):
-        await args_dialog(app, pilot, "'a b")
+        screen = await options(app, pilot, "R", "commands", "say", args="'a b")
         await pilot.press("enter")
         await pilot.pause()
-        assert isinstance(app.screen, ArgsScreen)
-        assert "No closing quotation" in str(app.screen.query_one("#error", Static).render())
+        assert app.screen is screen
+        assert "No closing quotation" in str(screen.query_one("#error", Static).render())
+        screen.query_one("#args", Input).value = "a"
+        screen.query_one("#duration", Input).value = "2 hours"
+        await pilot.click("#run")
+        await pilot.pause()
+        assert app.screen is screen
+        assert "invalid duration '2 hours'" in str(screen.query_one("#error", Static).render())
         assert shown_tab(app) is None
 
     drive(open_ctx(), scenario)
 
 
-def test_big_r_on_a_command_without_args_warns_and_opens_nothing(open_ctx, runs):
+def test_big_r_on_a_command_without_args_has_no_arguments_but_saves(open_ctx, runs, home):
     async def scenario(app, pilot):
-        await highlight(app, pilot, "commands", "talk")
-        await pilot.press("R")
-        await pilot.pause()
-        assert len(app.screen_stack) == 1
-        assert "command 'talk' takes no arguments after -- (args = true in familiar.toml)" in app.notified
+        screen = await options(app, pilot, "R", "commands", "talk", save=True)
+        assert screen.query_one("#args", Input).disabled
+        assert not screen.query_one("#file", Input).disabled
+        await pilot.click("#run")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "talk" and tab.state == "ok"
+        assert any(line.startswith("familiar: saving the output to ") for line in tab.lines())
+        files = saved(home)
+        assert [f.name.startswith("talk-") for f in files] == [True]
+        text = files[0].read_text()
+        assert "one" in text and "two" in text
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_saves_to_the_file_given_and_never_over_one_that_exists(open_ctx, runs):
+    async def scenario(app, pilot):
+        await options(app, pilot, "R", "commands", "talk", save=True, file=str(runs / "talk.log"))
+        await pilot.click("#run")
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and "two" in (runs / "talk.log").read_text()
+        await options(app, pilot, "R", "commands", "talk")  # the same file, from the last time
+        await pilot.click("#run")
+        await until(pilot, lambda: shown_tab(app) is not tab)
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and "the file exists already; give another name" in tab.lines()[-1]
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_with_a_time_stops_the_run_after_it(open_ctx, runs):
+    async def scenario(app, pilot):
+        await options(app, pilot, "R", "commands", "long", duration="1s")
+        await pilot.click("#run")
+        tab = await ended(pilot, app)
+        assert tab.state == "stopped" and tab.lines()[-1] == "familiar: long: stopped after 1s (--duration)"
 
     drive(open_ctx(), scenario)
 
@@ -935,6 +984,39 @@ def test_a_board_that_goes_away_ends_the_monitor_and_says_so(open_ctx, runs, boa
         tab = await ended(pilot, app)
         assert tab.state == "disconnected"
         assert tab.lines()[-2:] == ["last words", "familiar: monitor: desk (role nexus) went away (disconnected)"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_o_monitors_with_a_save_and_stops_after_the_time(open_ctx, runs, board_writes, home):
+    board_writes(b"hello\r\n")
+
+    async def scenario(app, pilot):
+        screen = await options(app, pilot, "o", "boards", "desk", save=True, duration="1s")
+        assert len(screen.query("#args")) == 0  # a monitor takes no arguments
+        await pilot.press("enter")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "monitor desk" and tab.state == "stopped"
+        assert "hello" in tab.lines()
+        assert tab.lines()[-1] == "familiar: monitor: stopped after 1s (--duration)"
+        files = saved(home)
+        assert [f.name.startswith("monitor-desk-") for f in files] == [True]
+        assert "hello" in files[0].read_text()
+        screen = await options(app, pilot, "o", "boards", "desk")
+        assert screen.query_one("#save").value and screen.query_one("#duration", Input).value == "1s"
+
+    drive(open_ctx(), scenario)
+
+
+def test_o_with_a_restart_first_is_as_shift_m(open_ctx, runs, board_writes):
+    port = board_writes()
+
+    async def scenario(app, pilot):
+        await options(app, pilot, "o", "boards", "desk", reset=True)
+        await pilot.click("#monitor")
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and "board type 'esp32c6-usb' has no reset" in tab.lines()[-1]
+        assert not port.closed  # never opened
 
     drive(open_ctx(), scenario)
 

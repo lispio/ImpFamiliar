@@ -19,10 +19,10 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, Input, OptionList, Static, TabbedContent
+from textual.widgets import Button, Checkbox, Footer, Input, OptionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
-from .. import __version__, actions, boards, context, log, profiles, project
+from .. import __version__, actions, boards, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleDefScreen, RoleScreen,
                     board_lines, presents_itself)
@@ -49,11 +49,13 @@ KEYS = (
     "p            switch the profile, in this TUI only (not while an action runs)",
     "Up, Down     the row before, the next row in a panel",
     "r            run the highlighted command: its highlighted variant, on the highlighted board",
-    "R            run it with arguments after -- (a command with args = true; Shift+r): Run or Dry run",
+    "R            run it with options (Shift+r): the arguments after -- (args = true), save the output, stop",
+    "             after a time; then Run or Dry run",
     "d            dry run: what would run, in a new tab; nothing runs",
     "s            stop the action of the tab or tile chosen",
     "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
     "M            the monitor with a restart of the board first (asks; Shift+m)",
+    "o            the monitor with options: save the output, stop after a time, a restart first",
     "a            add the highlighted unknown board to your collection, with a role",
     "Delete       remove the highlighted board from your collection (asks first)",
     "x            close the tab or tile chosen (not while it runs)",
@@ -182,57 +184,102 @@ class PathScreen(ModalScreen):
         self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
 
 
-class ArgsScreen(ModalScreen):
-    """The arguments after -- for a run of a command, as in a shell (quotes keep spaces); dismissed with
-    (arguments, dry) (Enter or Run: dry False, Dry run: True; empty: no arguments, as -- alone), or None (Esc,
-    Cancel). An unclosed quote is told here and the dialog stays."""
+class OptionsScreen(ModalScreen):
+    """The options of a run (R) or of a monitor (o), as the command line has them: the arguments after -- (a run;
+    the field only for a command with args = true), --save [FILE], --duration TIME, a restart first (a monitor, as
+    M). last: the fields of the last time (args, save, file, duration, reset). Dismissed with a dict: how (the
+    button: run, dry or monitor), extra (None: no --; [] when the field is empty: no arguments, not default_args),
+    save (None, "" for a new file, or the file), duration and duration_text, reset, fields (to keep for the next
+    time); or with None (Esc, Cancel). A wrong value is told here and the dialog stays."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
     DEFAULT_CSS = """
-    ArgsScreen { align: center middle; }
-    ArgsScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                            background: $surface; }
-    ArgsScreen .title { text-style: bold; margin-bottom: 1; }
-    ArgsScreen #error { color: $error; height: auto; }
-    ArgsScreen Horizontal { height: auto; margin-top: 1; }
-    ArgsScreen Button { margin-right: 2; }
+    OptionsScreen { align: center middle; }
+    OptionsScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                               background: $surface; }
+    OptionsScreen .title { text-style: bold; margin-bottom: 1; }
+    OptionsScreen .label { margin-top: 1; }
+    OptionsScreen #error { color: $error; height: auto; }
+    OptionsScreen Horizontal { height: auto; margin-top: 1; }
+    OptionsScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, command, text=""):
+    def __init__(self, title, last=None, args=None, monitor=False):
+        """args: None for a monitor; True or False: the command takes arguments after -- or not."""
         super().__init__()
-        self.command, self.text = command, text
+        self.title_text, self.last, self.args, self.monitor = title, dict(last or {}), args, monitor
 
     def compose(self):
+        last = self.last
         with Vertical():
-            yield Static(f"{self.command}: the arguments after -- (empty: none, not its default_args)",
-                         classes="title", markup=False)
-            yield Input(self.text, placeholder="e.g. -s sample.basic.helloworld", id="args")
+            yield Static(self.title_text, classes="title", markup=False)
+            if not self.monitor:
+                takes = bool(self.args)
+                yield Static("arguments after -- (empty: none, not its default_args)" if takes else
+                             "arguments after --: this command takes none (args = true in familiar.toml)",
+                             classes="label", markup=False)
+                yield Input(last.get("args", "") if takes else "", placeholder="e.g. -s sample.basic.helloworld",
+                            id="args", disabled=not takes)
+            yield Checkbox("save the output, each line with the time of the computer", last.get("save", False),
+                           id="save", classes="label")
+            yield Input(last.get("file", ""), placeholder="the file; empty: a new file in "
+                        "~/.local/share/familiar/<profile>/", id="file", disabled=not last.get("save", False))
+            yield Static("stop after this time (empty: no limit)", classes="label", markup=False)
+            yield Input(last.get("duration", ""), placeholder="e.g. 30s, 15m, 2h, 2d", id="duration")
+            if self.monitor:
+                yield Checkbox("restart the board first (it asks; as M)", last.get("reset", False), id="reset",
+                               classes="label")
             yield Static("", id="error", markup=False)
             with Horizontal():
-                yield Button("Run", id="run")
-                yield Button("Dry run", id="dry")
+                if self.monitor:
+                    yield Button("Monitor", id="monitor")
+                else:
+                    yield Button("Run", id="run")
+                    yield Button("Dry run", id="dry")
                 yield Button("Cancel", id="cancel")
 
     def on_mount(self):
-        self.query_one("#args", Input).focus()
+        next(field for field in self.query(Input) if not field.disabled).focus()
+
+    def on_checkbox_changed(self, event):
+        if event.checkbox.id == "save":
+            self.query_one("#file", Input).disabled = not event.value
 
     def on_input_submitted(self, event):
-        self._done(dry=False)
+        self._done("monitor" if self.monitor else "run")
 
     def on_button_pressed(self, event):
         if event.button.id == "cancel":
             self.dismiss(None)
         else:
-            self._done(dry=event.button.id == "dry")
+            self._done(event.button.id)
 
-    def _done(self, dry):
-        text = self.query_one("#args", Input).value
-        try:
-            arguments = shlex.split(text)
-        except ValueError as e:  # e.g. "No closing quotation"
-            self.query_one("#error", Static).update(f"{e}: close the quote, or put a \\ before it")
-            return
-        self.dismiss((arguments, dry))
+    def _error(self, text):
+        self.query_one("#error", Static).update(text)
+
+    def _done(self, how):
+        fields = {"save": self.query_one("#save", Checkbox).value, "file": self.query_one("#file", Input).value.strip(),
+                  "duration": self.query_one("#duration", Input).value.strip()}
+        extra = None
+        if self.args:
+            fields["args"] = self.query_one("#args", Input).value
+            try:
+                extra = shlex.split(fields["args"])
+            except ValueError as e:  # e.g. "No closing quotation"
+                self._error(f"{e}: close the quote, or put a \\ before it")
+                return
+        duration = None
+        if fields["duration"]:
+            try:
+                duration = runner.parse_duration(fields["duration"])
+            except FamiliarError as e:
+                self._error(str(e))
+                return
+        if self.monitor:
+            fields["reset"] = self.query_one("#reset", Checkbox).value
+        self.dismiss({"how": how, "extra": extra, "save": fields["file"] if fields["save"] else None,
+                      "duration": duration, "duration_text": fields["duration"] or None,
+                      "reset": fields.get("reset", False), "fields": fields})
 
 
 class FamiliarApp(App):
@@ -252,7 +299,8 @@ class FamiliarApp(App):
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
-                Binding("R", "run_args", "Run with arguments", show=False),
+                Binding("R", "run_options", "Run with options", show=False),
+                Binding("o", "monitor_options", "Monitor with options", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
@@ -272,7 +320,8 @@ class FamiliarApp(App):
         self.outputs_made = 0
         self.selected = None  # the Output of the tab or tile chosen
         self.view = "tabs"  # or "tiles"
-        self.last_args = {}  # command -> the arguments typed last for it (R), in this TUI only, never saved
+        self.last_options = {}  # ("run", command) or ("monitor", board) -> the fields of its options the last
+                                # time (R, o), in this TUI only, never saved
 
     @property
     def busy(self):
@@ -862,8 +911,9 @@ class FamiliarApp(App):
             board, port = (None, key) if key and key.startswith("/") else (key, None)
         return command, variant, board, port
 
-    def _start(self, dry, extra=None):
-        """Run (or dry run) what is highlighted; extra: the arguments after -- (None: there was no --)."""
+    def _start(self, dry, extra=None, save=None, duration=None, duration_text=None):
+        """Run (or dry run) what is highlighted; extra: the arguments after -- (None: there was no --); save,
+        duration: as --save and --duration (a dry run runs nothing, so it saves nothing)."""
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")
@@ -886,7 +936,7 @@ class FamiliarApp(App):
                 return out, "ok"
             out = self.from_thread(self._new_output, ctx.ui, title)
             try:
-                result = actions.run.run(ctx, planned)
+                result = actions.run.run(ctx, planned, save, duration, duration_text)
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
                 self.from_thread(self._mark, out.output, "error")
@@ -908,28 +958,26 @@ class FamiliarApp(App):
     def action_dry_run(self):
         self._start(dry=True)
 
-    def action_run_args(self):
-        """R: the arguments after -- in a dialog, then Run or Dry run; the dialog has the last ones of the command."""
+    def action_run_options(self):
+        """R: the options of a run in a dialog (with those of the last time of the command), then Run or Dry run."""
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")
             return
         command = found[0]
-        try:
-            actions.run.check_args(self.ctx.project, self.ctx.project.commands[command])
-        except FamiliarError as e:
-            self.notify(str(e), severity="warning", timeout=10)
-            return
+        takes = self.ctx.project.commands[command].args
 
         def chosen(answer):
             if answer is not None:
-                arguments, dry = answer
-                self.last_args[command] = shlex.join(arguments)
-                self._start(dry, arguments)
+                self.last_options["run", command] = answer["fields"]
+                self._start(answer["how"] == "dry", answer["extra"], answer["save"], answer["duration"],
+                            answer["duration_text"])
 
-        self.push_screen(ArgsScreen(command, self.last_args.get(command, "")), chosen)
+        self.push_screen(OptionsScreen(f"run {command} with options", self.last_options.get(("run", command)), takes),
+                         chosen)
 
-    def _monitor(self, reset):
+    def _monitor(self, reset, save=None, duration=None, duration_text=None):
+        """The monitor of the highlighted board; save, duration: as --save and --duration."""
         key = self.query_one("#boards", Panel).current()
         if key is None:
             self.notify("no board to monitor", severity="warning")
@@ -939,7 +987,8 @@ class FamiliarApp(App):
         def action(ctx):
             out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")
             try:
-                status = actions.monitor.watch(ctx, board, None, port, reset=reset)
+                status = actions.monitor.watch(ctx, board, None, port, reset=reset, save=save, duration=duration,
+                                               duration_text=duration_text)
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
                 self.from_thread(self._mark, out.output, "error")
@@ -961,6 +1010,21 @@ class FamiliarApp(App):
 
     def action_monitor_reset(self):
         self._monitor(reset=True)
+
+    def action_monitor_options(self):
+        """o: the options of a monitor in a dialog (with those of the last time of the board), then the monitor."""
+        key = self.query_one("#boards", Panel).current()
+        if key is None:
+            self.notify("no board to monitor", severity="warning")
+            return
+
+        def chosen(answer):
+            if answer is not None:
+                self.last_options["monitor", key] = answer["fields"]
+                self._monitor(answer["reset"], answer["save"], answer["duration"], answer["duration_text"])
+
+        self.push_screen(OptionsScreen(f"monitor {key} with options", self.last_options.get(("monitor", key)), monitor=True),
+                         chosen)
 
     def action_stop(self):
         output = self.selected

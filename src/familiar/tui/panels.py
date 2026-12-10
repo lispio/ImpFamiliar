@@ -159,7 +159,7 @@ def command_lines(data):
         f"group:     {data['group'] or '-'}",
         f"variant:   {variant}",
         f"board:     {'the highlighted one (it asks first)' if data['board'] else 'none'}",
-        f"arguments: {'after -- (R: run with arguments)' if data['args'] else 'none'}",
+        f"arguments: {'after -- (R: run with options)' if data['args'] else 'none'}",
         "",
         "runs (as written in the file):",
     ]
