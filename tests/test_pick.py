@@ -118,6 +118,30 @@ def test_nothing_fits(lab, home):
         pick.pick("default", project_of(home), device="/dev/ttyUSB9")
 
 
+def test_an_extra_role_counts_only_with_extra(lab, home):
+    profiles.set_extra_roles("default", "shelf", ["nexus"])  # shelf: role il-th1, extra role nexus
+    lab.append(ESP2)
+    with pytest.raises(UsageError, match=r"no connected board fits \(role nexus\); boards with nexus as an extra "
+                                         r"role are chosen with --extra"):
+        pick.pick("default", project_of(home), role="nexus")
+    target = pick.pick("default", project_of(home), role="nexus", also_extra=True)
+    assert (target.board.name, target.role, target.main, target.extra_roles) == ("shelf", "nexus", "il-th1", ("nexus",))
+    assert target.describe() == "shelf (extra role nexus)"
+    assert target.values() == {"port": "/dev/ttyACM1", "board": "shelf", "role": "nexus"}
+    assert pick.pick("default", project_of(home)).describe() == "shelf (role il-th1)"  # without --role: the main one
+    lab.append(ESP)
+    assert pick.pick("default", project_of(home), role="nexus").board.name == "desk"  # only its own role
+    with pytest.raises(UsageError, match="choose it with --board NAME or --port PORT"):
+        pick.pick("default", project_of(home), role="nexus", also_extra=True)  # desk and shelf both fit
+
+
+def test_extra_goes_with_role_and_only_on_a_board(lab, capfd):
+    code, out, err = cli(capfd, "board", "monitor", "--extra")
+    assert code == EXIT_USAGE and "--extra goes with --role" in err
+    code, out, err = cli(capfd, "run", "plain", "--role", "nexus", "--extra")
+    assert code == EXIT_USAGE and "does not work on a board (--role, --extra)" in err
+
+
 def test_a_board_not_in_the_collection(lab, home):
     unknown = boards.Port("/dev/ttyACM5", "303a", "1001", "AA:BB:CC:00:00:09", "Espressif")
     lab.append(unknown)

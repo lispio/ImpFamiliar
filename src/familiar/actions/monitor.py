@@ -8,13 +8,13 @@ from . import board, running
 
 
 def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, save=None, duration=None,
-          duration_text=None, yes=False):
+          duration_text=None, yes=False, also_extra=False):
     """Show what the board writes, to ctx.ui.output, until the time is up ("stopped"), a stop ("interrupted") or
     the board goes away ("disconnected"). reset: restart it on purpose with the reset of its type, after a yes;
-    save: the file of --save ("" for a new one, None without)."""
+    save: the file of --save ("" for a new one, None without); also_extra: --extra."""
     if baud < 1:
         raise UsageError("--baud must be a positive number, e.g. 115200")
-    chosen = board.target(ctx, None, board_name, role, port)
+    chosen = board.target(ctx, None, board_name, role, port, also_extra)
     how = board.reset_of(ctx, chosen) if reset else None
     warnings = []
     if how == "rts":

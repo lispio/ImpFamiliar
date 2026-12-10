@@ -164,6 +164,18 @@ def test_ports_and_boards(capfd, lab, home, monkeypatch):
     assert ("info", "board desk has no role in profile default") not in of(findings(capfd), "boards")
 
 
+def test_roles_the_project_does_not_have_are_warned_about(capfd, lab, home):
+    boards.save({"desk": boards.Board("desk", "esp", ESP.serial)})
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "nexus")
+    profiles.set_extra_roles("default", "desk", ["probe"])
+    profiles.set_role("default", "old", "hub")
+    rows = of(findings(capfd), "boards")
+    assert ("warning", "board desk: its extra role 'probe' is not defined") in rows
+    assert ("warning", "board old: its role 'hub' is not defined") in rows
+    assert not any("'nexus'" in message for _, message in rows)
+
+
 def test_an_invalid_board_types_file_is_a_problem_not_a_stop(capfd, lab, home):
     path = boards.types_path()
     path.parent.mkdir(parents=True, exist_ok=True)

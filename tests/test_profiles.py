@@ -88,3 +88,54 @@ def test_a_path_of_a_profile_is_set_and_taken_away_and_its_roles_stay(home):
     profiles.set_path("default", "scripts", None)
     data = profiles.load("default")
     assert "paths" not in data and data["roles"] == {"desk": "nexus"}
+
+
+def test_extra_roles_are_written_read_and_follow_a_rename_and_a_remove(home):
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "node")
+    profiles.set_extra_roles("default", "desk", ["nexus", "probe"])
+    assert profiles.extra_roles("default") == {"desk": ["nexus", "probe"]}
+    assert '[extra_roles]\ndesk = ["nexus", "probe"]' in profiles.path_of("default").read_text()
+    profiles.rename_board("desk", "hub")
+    assert profiles.roles("default") == {"hub": "node"}
+    assert profiles.extra_roles("default") == {"hub": ["nexus", "probe"]}
+    profiles.set_extra_roles("default", "hub", [])
+    assert profiles.extra_roles("default") == {} and "extra_roles" not in profiles.load("default")
+    profiles.set_extra_roles("default", "hub", ["nexus"])
+    profiles.forget_board("hub")
+    assert profiles.roles("default") == {} and profiles.extra_roles("default") == {}
+
+
+TWICE = "an extra role is never the role of the board, nor twice"
+
+
+@pytest.mark.parametrize("tables, problem", [
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = "nexus"\n', r'board = \["role", \.\.\.\]'),
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["a b"]\n', r'board = \["role", \.\.\.\]'),
+    ('[extra_roles]\ndesk = ["nexus"]\n', "the board has no role in \\[roles\\]"),
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["node"]\n', TWICE),
+    ('[roles]\ndesk = "node"\n[extra_roles]\ndesk = ["nexus", "nexus"]\n', TWICE),
+])
+def test_extra_roles_in_a_profile_are_checked(home, tables, problem):
+    profiles.ensure_default()
+    profiles.path_of("default").write_text('[familiar]\nformat = "v1"\n' + tables)
+    with pytest.raises(ConfigError, match=r"\[extra_roles\] desk: " + problem):
+        profiles.load("default")
+
+
+def test_defined_roles_keep_their_order_and_what_they_mean(home):
+    profiles.ensure_default()
+    profiles.set_defined_role("default", "node", "")
+    profiles.set_defined_role("default", "hub", "the hub")
+    assert profiles.defined_roles("default") == {"node": "", "hub": "the hub"}
+    assert '[defined_roles]\nnode = ""\nhub = "the hub"' in profiles.path_of("default").read_text()
+    profiles.set_defined_role("default", "node", None)
+    assert profiles.defined_roles("default") == {"hub": "the hub"}
+
+
+def test_defined_roles_in_a_profile_are_checked(home):
+    profiles.ensure_default()
+    profiles.path_of("default").write_text('[familiar]\nformat = "v1"\n[defined_roles]\nhub = 3\n')
+    with pytest.raises(ConfigError, match=r"\[defined_roles\]: role = \"what it means\""):
+        profiles.load("default")
+

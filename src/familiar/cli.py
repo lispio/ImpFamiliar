@@ -65,7 +65,7 @@ def main(argv=None):
         cut = argv.index("--")
         argv, extra = argv[:cut], argv[cut + 1:]
     args = parser.parse_args(argv)
-    args.extra = extra
+    args.rest = extra  # not args.extra: --extra is an option of its own (familiar run --role ROLE --extra)
     command = getattr(args, "_command", None)
     if command is None and getattr(args, "_group", None) is None:
         try:
