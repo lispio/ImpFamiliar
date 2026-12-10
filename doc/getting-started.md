@@ -18,10 +18,10 @@ profile. It grows with every new command.
 8. [Running commands](#8-running-commands)
 9. [Boards](#9-boards)
 10. [The TUI](#10-the-tui)
-10. [The log of a profile](#11-the-log-of-a-profile)
-11. [Exit codes and JSON output](#12-exit-codes-and-json-output)
-12. [Common problems](#13-common-problems)
-13. [Tests](#14-tests)
+11. [The log of a profile](#11-the-log-of-a-profile)
+12. [Exit codes and JSON output](#12-exit-codes-and-json-output)
+13. [Common problems](#13-common-problems)
+14. [Tests](#14-tests)
 
 ## 1. Quick start
 
@@ -96,7 +96,7 @@ pip install -e "ImpFamiliar[dev,tui]"    # [tui]: also the TUI
 the environment is active (`source ~/src/.venv/bin/activate`), or as `~/src/.venv/bin/familiar`.
 `python -m familiar` works too.
 
-Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.2`
+Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.3`
 (pipx makes its own environment); for the TUI then `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. How a run works
@@ -122,12 +122,12 @@ They go **before** the command: `familiar --profile lab config check`, not `fami
 | Option | What it does |
 |---|---|
 | `--help`, `-h` | Help. Also after a command or a group: `familiar profile --help`, `familiar profile create -h`. |
-| `--version` | Prints `familiar 0.0.2`. |
+| `--version` | Prints `familiar 0.0.3`. |
 | `--profile NAME` | Uses this profile for this run only. The profile must exist. |
 | `--config FILE` | The project configuration file for this run, with any name. It must exist and be a valid configuration. |
 | `--path NAME=DIR` | A path for this run only, over the project and the profile, e.g. `--path logs=/media/card` ([paths](#paths)). `DIR` is relative to the current folder. May be given several times. |
 | `--json` | Prints the result as JSON instead of text ([JSON](#12-exit-codes-and-json-output)). |
-| `--debug` | Also writes identifiers to the log: paths, and later serial numbers, MAC addresses and host names. Prints a warning. Do not share such a log publicly as it is. |
+| `--debug` | Also writes identifiers to the log: paths, serial numbers and MAC addresses. Prints a warning. Do not share such a log publicly as it is. |
 
 ## 5. Commands
 
@@ -243,7 +243,7 @@ list of commands, in their groups when they have one ([groups](#groups)).
 | `--dry-run` | Shows the steps with every value filled in and the folder they run in; runs nothing. |
 | `--save [FILE]` | Also saves the output, every line with the time of the computer ([saving](#saving-the-output)). |
 | `--duration TIME` | Stops the command after this time: `30s`, `15m`, `2h`, `2d`. |
-| `--board NAME`, `--role ROLE`, `--port PORT` | For a command that works on a board: which board ([choosing a board](#choosing-a-board)). |
+| `--board NAME`, `--role ROLE [--extra]`, `--port PORT` | For a command that works on a board: which board ([choosing a board](#choosing-a-board)). |
 | `--yes` | Answers yes without asking, for scripts: trusts a new or changed configuration, and accepts what the command does to a board. |
 | `-- ARGS` | At the very end: arguments for a command with `args = true`, e.g. `familiar run check-card -- /media/card` ([arguments](#arguments-after---)). |
 
@@ -285,10 +285,24 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 | `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
 | `board remove NAME [--yes]` | Removes a board from the collection, with its roles in every profile. Asks first. |
-| `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. |
+| `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. A board with extra roles keeps its role: they go first. |
+| `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
-| `board monitor [--board NAME \| --role ROLE \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
+| `board monitor [--board NAME \| --role ROLE [--extra] \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
 | `board identify PORT [--type TYPE] [--yes]` | Runs `read_id` of the board type to read the identifier. **Interrupts the board:** shows what happens and asks first. |
+
+### `familiar role ...`
+
+The roles a board may have: those of the project and your own, in the profile ([roles](#roles)).
+
+| Command | What it does |
+|---|---|
+| `role list` | Every role: what it means, where it is defined (the project or the profile), and the boards with it as their role or as an extra role. A role a board has but nobody defined gets a warning. |
+| `role add NAME ["HELP"]` | Defines a role in the profile of this run, with what it means (optional, one line, at most 200 characters). |
+| `role help NAME ["HELP"]` | Changes what a role of the profile means; without `HELP`: not said. |
+| `role remove NAME` | Removes a role of the profile; not while a board has it. |
+
+The roles of the project change in its file, not with these commands.
 
 ## 6. Profiles
 
@@ -308,12 +322,19 @@ config = "/home/you/configs/my-project.toml"   # optional
 builds = "/mnt/ssd/my-project-builds"
 logs = "/home/you/card-copies"
 
-[roles]                                        # written by familiar board role
+[defined_roles]                                # your own roles, with what they mean: familiar role add
+node = "a weaker board, for tests"
+
+[roles]                                        # the role of each board: familiar board role
 nexus-desk = "nexus"
+xiao-2 = "node"
+
+[extra_roles]                                  # extra roles: familiar board role NAME --add-extra ROLE
+xiao-2 = ["nexus"]
 ```
 
 familiar writes this file itself (`profile create`, `profile path`, `board role`, `board rename`,
-`board remove`, and the TUI): changes by hand are kept, comments are not.
+`board remove`, `role add`, `role help`, `role remove`, and the TUI): changes by hand are kept, comments are not.
 
 **Which profile a run uses**, in this order:
 
@@ -339,7 +360,7 @@ Every configuration file is TOML and starts with:
 format = "v1"
 ```
 
-- `format` is `v` and a whole number: `"v1"`, later `"v2"`, …; a new number only when old files no longer work.
+- `format` is `v` and a whole number, now `"v1"`; the number changes only when old files no longer work.
 - A file without this is refused: `not a familiar configuration`. So another TOML file, e.g. `pyproject.toml`, is
   never taken for a configuration by mistake.
 - A format newer than this version of familiar knows is refused: the file stays as it is, familiar has to be
@@ -546,6 +567,30 @@ The arguments replace `default_args`, they are not added to them; `--` with noth
 arguments. Every argument stays one argument; with `shell = true` they are quoted for the shell. A command without
 `args = true` refuses arguments after `--`.
 
+**Twister: one scenario, several, or the failed ones again.** A command with `args = true` hands Twister what you
+choose for one run. The example configuration ([examples/zephyr-samples](../examples/zephyr-samples/familiar.toml))
+has one, on `native_sim` (no board):
+
+```toml
+[[commands]]
+name = "twister"
+group = "test"
+args = true
+output = "{builds}/twister"
+run = ["west", "twister", "-p", "native_sim/native/64", "-O", "{builds}/twister",
+       "-T", "{zephyr}/samples/hello_world", "-T", "{zephyr}/samples/basic/blinky"]
+```
+
+```sh
+familiar run twister                                 # every scenario of the two samples
+familiar run twister -- -s sample.basic.helloworld   # one scenario
+familiar run twister -- -s A -s B                    # several
+familiar run twister -- --only-failed                # only those that failed in the last run
+```
+
+`--only-failed` reads the result of the last run (`twister.json` in the folder of `-O`), so that folder is always
+the same one; `output` makes it one of the outputs (`familiar output list`, `output remove`).
+
 ### Scripts
 
 The scripts of a project are files in the folder of the path `scripts` (`[paths]` of the project or the profile,
@@ -652,7 +697,7 @@ familiar knows your boards by three things, each kept where it belongs:
 |---|---|---|
 | **Board type**: how familiar recognises a board and where its identifier comes from | `~/.config/familiar/board-types.toml` (you write it), or `[[types]]` in the project configuration | `esp32c6-usb` |
 | **The collection**: your name for a board, its type and identifier; one for every project | `~/.config/familiar/boards.toml` (familiar writes it) | `nexus-desk` |
-| **Role**: what a board is in one project | `[roles]` in the profile; the project may list the allowed roles | `nexus` |
+| **Role**: what a board is in one project; extra roles, for the odd job | `[roles]` and `[extra_roles]` in the profile; the roles are defined in the project (`[[roles]]`) or in the profile (`familiar role add`) | `nexus` |
 
 So one board can be the hub in one project and a test node in another. The boards familiar has been checked with
 on real hardware: [tested boards](tested-boards.md).
@@ -740,14 +785,49 @@ is the same in every project. **A note never goes to the log**, only that it cha
 
 ### Roles
 
-`familiar board role NAME ROLE` gives the board a role in the profile of this run. When the project
-lists its roles, only those are accepted, so a typo is caught at once:
+Every board has one role in a profile, and may have extra roles:
+
+```sh
+familiar board role xiao-1 nexus                  # its role
+familiar board role xiao-2 node                   # a weaker board ...
+familiar board role xiao-2 --add-extra nexus      # ... that is a nexus now and then
+familiar board list
+#  /dev/ttyACM0: xiao-1 (xiao-esp32c6, role nexus)
+#  /dev/ttyACM1: xiao-2 (xiao-esp32c6, role node +nexus)
+```
+
+**A board is chosen by its role.** `--role nexus` takes xiao-1 only; xiao-2 counts only when you ask for it with
+`--extra`:
+
+```sh
+familiar run flash hub --role nexus --extra       # xiao-1 or xiao-2: familiar asks which
+```
+
+So you never change the role of a board for one test, and never forget to change it back. An extra role is never
+the role of the board, nor twice in the list; to take the role away (`--clear`), take the extra roles away first.
+
+**Which roles there are.** A role is defined in the project, where it comes with the project:
 
 ```toml
 [[roles]]
 name = "nexus"
 help = "the hub"
 ```
+
+or by you, in the profile:
+
+```sh
+familiar role add node "a weaker board, for tests"
+familiar role list
+#  nexus  the hub
+#      from familiar.toml; role of: xiao-1; extra role of: xiao-2
+#  node   a weaker board, for tests
+#      from profile default; role of: xiao-2
+```
+
+When roles are defined, a board may have only those, so a typo is caught at once (`no role 'nexsu' (roles: nexus,
+node); add it: familiar role add nexsu`). With none defined, any name. What a role means is your own text, as a
+note: it never goes to the log.
 
 ### Choosing a board
 
@@ -758,6 +838,7 @@ way:
 |---|---|
 | `--board NAME` | The board of the collection with this name. |
 | `--role ROLE` | The board with this role in the profile. |
+| `--role ROLE --extra` | Also a board with it as an extra role. |
 | `--port PORT` | The board on this port, also one not in the collection. |
 | none | The board that is connected, when there is only one. |
 
@@ -790,8 +871,8 @@ familiar run flash hub --role nexus
 How to flash is up to the project (west, esptool, picotool, openocd, …): familiar chooses the board, warns and
 asks, and gives the command `{port}`.
 
-- **Another role.** When the variant has a `role` and the board another one, familiar says so ("The build node is
-  for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
+- **Another role.** When the variant has a `role` that the board has neither as its role nor as an extra role,
+  familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
   checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
   says which one and does nothing ("close it first"). A `familiar board monitor`, or a monitor in the TUI:
@@ -876,7 +957,8 @@ Everything works with the mouse and with the keyboard; F1 lists the keys.
 ### The window
 
 - **The menu bar:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
-  Set a folder), View (Refresh, Tabs or tiles), Help (Keys). On the right: the profile of this window.
+  Set a folder), Roles (Show the roles, Add a role, What a role means, Remove a role), View (Refresh, Tabs or
+  tiles), Help (Keys). On the right: the profile of this window.
 - **Boards:** name, type, role, state, port and the start of the note, in sections: connected, busy, unknown, not
   connected (a section is shown only when it has boards). They are read again by themselves every
   `[tui] boards_refresh` (default `2s`) and with F5. A busy board says what uses its port: `busy (picocom)` for
@@ -900,7 +982,7 @@ Everything works with the mouse and with the keyboard; F1 lists the keys.
 | `a` | Adds the highlighted unknown board to your collection, with a role. |
 | `Delete` | Removes the highlighted board from your collection (asks first). |
 | `p` | Switches the profile of this window. |
-| `Enter`, a double click | On a board: its details and its note; on a command: what it runs, where its scripts and builds are. |
+| `Enter`, a double click | On a board: its details, its roles and its note; on a command: what it runs, where its scripts and builds are. |
 | `F5`, `F1`, `q` | Refresh; the keys; quit. |
 | `Tab`, `Esc` | The next item; closes a menu or a dialog. |
 
@@ -919,13 +1001,22 @@ Everything works with the mouse and with the keyboard; F1 lists the keys.
 
 ### Boards
 
-- **Details** (Enter, a double click): name, type and role with what they mean, state, port, maker, USB IDs, how
-  the board is identified, and your note. **The identifier is hidden:** Show id (`i`) shows it in this window only,
-  and the log gets `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
-- **Set role**, **Edit note**, **Remove** in the details; Remove asks first, with No focused.
+- **Details** (Enter, a double click): name, type with what it means, its role and its extra roles, state, port,
+  maker, USB IDs, how the board is identified, and your note. **The identifier is hidden:** Show id (`i`) shows it
+  in this window only, and the log gets `board id shown on screen: NAME`, without the identifier. With `--debug`
+  it is shown at once.
+- **Set role**, **Extra roles**, **Edit note**, **Remove** in the details. Extra roles only for a board with a
+  role, with the other roles to tick. Remove asks first, with No focused.
+- **A new role where a role is chosen:** Set role and Add board list the roles defined, with what they mean, and
+  `+ new role` at the end: its name and what it means, then the board gets it.
 - **Add board** (`a`, or in the details): a new board that presents itself, with its name and a role from the
-  list of the project, each with what it means. A board that does not present itself is added in the command line,
-  with `--id` ([adding boards](#adding-boards)).
+  list. A board that does not present itself is added in the command line, with `--id`
+  ([adding boards](#adding-boards)).
+
+### Roles in the TUI
+
+The menu Roles: **Show the roles** (as `familiar role list`), **Add a role**, **What a role means** and **Remove a
+role**; the last two for the roles of the profile only (those of the project change in its file).
 
 ### Commands
 
@@ -942,11 +1033,38 @@ profile, `--path`), and `no such folder yet` when it is not there.
   once. An empty folder takes the path away.
 - **Show the profile**: why it was chosen, its files, its log and its paths.
 
-### What the TUI does not do yet
+### The command line and the TUI
 
-In the command line: `board rename`, `board identify`, adding a board that does not present itself, `output list`
-and `output remove`, `script list` and `script run`, `config check`, `doctor`, and the options of a run:
-`--save`, `--duration`, `--yes` and arguments after `--` (a command with `args = true` gets its `default_args`).
+The same core under both, so the same rules, questions and log; some things only one of them does.
+
+| What | Command line | TUI |
+|---|---|---|
+| Run a command, dry run | `run`, `run --dry-run` | `r`, `d` |
+| Arguments after `--` | yes | no: `default_args` |
+| `--save`, `--duration` | yes | no |
+| Several actions at once | one in each terminal | yes, in tabs or tiles |
+| The monitor, with a restart | `board monitor`, `--reset` | `m`, `M` |
+| The boards | `board list [--all]` | the Boards panel, read again by itself |
+| The details of a board, its identifier | `board list`; the identifier with `--debug` | Enter; Show id |
+| Add a board that presents itself | `board add` | `a` |
+| Add a board that does not present itself | `board add --id` | no |
+| Rename a board | `board rename` | no |
+| Remove a board | `board remove` | `Delete` |
+| The role and the extra roles of a board | `board role` | Set role, Extra roles |
+| A board by its role | `--role`, `--extra` | the highlighted board |
+| The roles: list, add, what they mean, remove | `role ...` | the menu Roles |
+| A note | `board note` | Edit note |
+| Read the identifier | `board identify` | no |
+| The board types | `board types` | the type in the details of a board |
+| The profiles: list, create | `profile list`, `profile create` | the list in Switch profile (`p`); create: no |
+| Another profile | `--profile`, for one run | `p`, for the window |
+| Show the profile, a folder in `[paths]` | `profile show`, `profile path` | Show the profile, Set a folder |
+| Trust | `config trust` | Trust the configuration |
+| Check the configuration, the environment | `config check`, `doctor` | no |
+| The outputs | `output list`, `output remove` | what is built, in the Variants panel; remove: no |
+| The scripts | `script list`, `script run` | no |
+| JSON | `--json` | no |
+| Answers for scripts | `--yes` | no: the dialogs ask |
 
 ## 11. The log of a profile
 
@@ -954,7 +1072,7 @@ and `output remove`, `script list` and `script run`, `config check`, `doctor`, a
 shows up in the log of another.
 
 ```text
-2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.2, run, profile lab (chosen by project folder)
+2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.3, run, profile lab (chosen by project folder)
 2026-12-06T18:02:11+01:00 INFO project configuration: familiar.toml
 2026-12-06T18:02:14+01:00 INFO configuration trusted: familiar.toml
 2026-12-06T18:02:14+01:00 INFO run: build big (1 step)
@@ -967,13 +1085,14 @@ shows up in the log of another.
   tokens) never.
 - **Boards** by their names in the collection; a board not in it as e.g. `unknown board on /dev/ttyACM0
   (Espressif)`.
-- **Identifiers** (paths with your user name, serial numbers, MAC addresses, and later host names): only with
+- **Identifiers** (paths with your user name, serial numbers, MAC addresses): only with
   `--debug`, as `DEBUG` lines, easy to find and remove before you share a log. Without `--debug` a failed command
   is logged with the kind of the error only (e.g. `UsageError`), because the message may hold a path.
 - **The TUI** writes what it starts (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), a switch of
   the profile (`tui: profile switched to lab`, in the log of both profiles), and `board id shown on screen: NAME`
   without the identifier.
-- **Notes** of boards never: only `board note changed: NAME`.
+- **Notes** of boards never: only `board note changed: NAME`. What a role means neither: only
+  `role added: NAME`.
 - Rotation by size: `[log] max_kib` and `backups` in the user configuration.
 
 ## 12. Exit codes and JSON output
@@ -987,8 +1106,7 @@ shows up in the log of another.
 | 4 | stopped after the time of `--duration` |
 | 130 | stopped with Ctrl+C (as in a shell) |
 
-The codes stay the same in later versions, so scripts may rely on them. Error messages go to stderr as one line
-starting with `familiar:`.
+Error messages go to stderr as one line starting with `familiar:`.
 
 `--json` prints the result as JSON on stdout, e.g. `familiar --json config check`:
 
@@ -1027,7 +1145,13 @@ starting with `familiar:`.
 | `several unknown boards connected: give --port` | Choose the board with `--port`; `familiar board list` shows the ports. |
 | `does not present itself` | Read its identifier and give it with `--id` ([adding boards](#adding-boards)). |
 | `type 'x' is defined in ... too` | The same type name in your board types and in the project: rename yours. |
-| `no role 'x' in familiar.toml` | The project lists its roles: choose one of them. |
+| `no role 'x' (roles: ...); add it: familiar role add x` | Roles are defined: choose one of them, or define this one ([roles](#roles)). |
+| `board 'x' has no role: give it a role first` | An extra role needs a role: `familiar board role x ROLE` first. |
+| `board 'x' has extra roles (...): remove them first` | `familiar board role x --remove-extra ROLE` for each, then `--clear`. |
+| `role 'x' is used by: ...` | Take the role away from these boards first, then remove it. |
+| `x is a role of familiar.toml` | The roles of the project change in its file, not with `familiar role`. |
+| `--extra goes with --role` | `--extra` adds the boards with an extra role to `--role ROLE`. |
+| `boards with x as an extra role are chosen with --extra` | No board has x as its role; add `--extra` to take one with x as an extra role. |
 | `no connected board fits (...)` | No connected board has this name or role: see `familiar board list`. |
 | `Which board? needs your answer` | Several boards fit, or the board does not present itself: give `--board` or `--port`. |
 | `port ... is in use by ... close it first` | Close the program that uses the port (e.g. another monitor), then run again. |

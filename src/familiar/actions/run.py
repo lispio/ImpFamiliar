@@ -103,13 +103,13 @@ def _variant_for(ctx, proj, command, name):
     return found[index][0]
 
 
-def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None):
+def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False):
     """What a run of the command would run: the variant (asked for when several are ready), the board, every value
-    filled in; extra: the arguments after -- (None: there was no --). Nothing runs yet."""
+    filled in; extra: the arguments after -- (None: there was no --); also_extra: --extra. Nothing runs yet."""
     proj = config.need_project(ctx)
     command = output.command_of(proj, name)
     chosen = _variant_for(ctx, proj, command, variant)
-    on_board = board.target(ctx, command, board_name, role, port)
+    on_board = board.target(ctx, command, board_name, role, port, also_extra)
     if extra is not None and not command.args:
         raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
     steps = project.resolve(proj, command, chosen, on_board.values() if on_board else None, extra)
@@ -151,8 +151,9 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
     if on_board is not None:
         warnings = [command.interrupts] if command.interrupts else []
         build_role = variant.values.get("role") if variant else None
-        if build_role and on_board.role and build_role != on_board.role:
-            warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.role}.")
+        if build_role and on_board.main and build_role not in (on_board.main, *on_board.extra_roles):
+            extra = "".join(f" +{r}" for r in on_board.extra_roles)
+            warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.main}{extra}.")
         board.before_board(ctx, on_board, planned.label, warnings, yes)
         ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", planned.label,
                      on_board.describe())

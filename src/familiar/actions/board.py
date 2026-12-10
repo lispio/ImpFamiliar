@@ -17,7 +17,13 @@ def types(ctx):
 
 
 def role_of(ctx, name):
+    """The role of a board in the profile of this run, or None."""
     return profiles.roles(ctx.profile).get(name)
+
+
+def extra_roles_of(ctx, name):
+    """The extra roles of a board in the profile of this run: [] without them."""
+    return profiles.extra_roles(ctx.profile).get(name, [])
 
 
 def in_use(device):
@@ -28,11 +34,12 @@ def in_use(device):
 def _port_row(ctx, port, collection, known_types):
     board = boards.board_of(port, collection)
     matching = boards.types_of(port, known_types)
-    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None,
+    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": in_use(port.device), "note": None}
     if board is not None:
-        row.update(board=board.name, role=role_of(ctx, board.name), type=board.type, note=board.note or None)
+        row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
+                   type=board.type, note=board.note or None)
         return row
     if port.serial and not any(t.id == "ask" for t in matching):
         row["id"] = port.serial  # unknown and presents itself: shown, so the user can add it
@@ -51,7 +58,8 @@ def list_all(ctx, all_=False):
         for board in collection.values():
             if board.name not in connected:
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
-                             "role": role_of(ctx, board.name), "type": board.type, "types": [], "id": None,
+                             "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
+                             "type": board.type, "types": [], "id": None,
                              "candidates": None, "in_use": [], "note": board.note or None})
     return rows
 
@@ -161,23 +169,185 @@ def remove(ctx, name, yes=False):
     return {"name": name}
 
 
+def project_roles(ctx):
+    """{role: what it means}: the roles of the project's [[roles]], {} without them."""
+    return dict(ctx.project.roles) if ctx.project else {}
+
+
+def allowed_roles(ctx):
+    """{role: what it means ("" when not said)}: the roles of the project, then those defined in the profile of this
+    run; {} when none is defined: then any name is allowed."""
+    found = project_roles(ctx)
+    for role, meaning in profiles.defined_roles(ctx.profile).items():
+        found.setdefault(role, meaning)
+    return found
+
+
+def _check_role(ctx, role):
+    """A valid role name, and a defined one if any role is defined (in the project or in the profile)."""
+    boards.check_name(role, "role")
+    allowed = allowed_roles(ctx)
+    if allowed and role not in allowed:
+        raise UsageError(f"no role '{role}' (roles: {', '.join(allowed)}); add it: familiar role add {role}")
+
+
+def _roles_now(ctx, name):
+    """What set_role, add_extra and remove_extra return: the board, its role and its extra roles."""
+    return {"name": name, "role": role_of(ctx, name), "extra_roles": extra_roles_of(ctx, name)}
+
+
 def set_role(ctx, name, role=None, clear=False):
-    """The role of a board in the profile of this run (role None and clear: no role); the project may allow only
-    some roles."""
+    """The role of a board in the profile of this run (role None and clear: no role); with roles defined, only one
+    of them. A board with extra roles keeps its role: they go first (remove_extra)."""
     _board(boards.load(), name)
     if clear == (role is not None):
         raise UsageError("give a ROLE, or --clear")
+    extra = extra_roles_of(ctx, name)
+    if role is None and extra:
+        raise UsageError(f"board '{name}' has extra roles ({', '.join(extra)}): remove them first: "
+                         f"familiar board role {name} --remove-extra ROLE")
     if role is not None:
-        boards.check_name(role, "role")
-        allowed = ctx.project.roles if ctx.project else {}
-        if allowed and role not in allowed:
-            raise UsageError(f"no role '{role}' in {ctx.project.path.name} (roles: {', '.join(allowed)})")
+        _check_role(ctx, role)
+        if role in extra:
+            raise UsageError(f"{role} is an extra role of board '{name}': remove it first: "
+                             f"familiar board role {name} --remove-extra {role}")
     profiles.set_role(ctx.profile, name, role)
     if role is None:
         ctx.log.info("role cleared: %s", name)
     else:
         ctx.log.info("role set: %s = %s", name, role)
-    return {"name": name, "role": role}
+    return _roles_now(ctx, name)
+
+
+def add_extra(ctx, name, role):
+    """An extra role for a board that has a role, in the profile of this run."""
+    _board(boards.load(), name)
+    _check_role(ctx, role)
+    own, extra = role_of(ctx, name), extra_roles_of(ctx, name)
+    if own is None:
+        raise UsageError(f"board '{name}' has no role: give it a role first: familiar board role {name} ROLE")
+    if role == own:
+        raise UsageError(f"{role} is the role of board '{name}' already")
+    if role in extra:
+        raise UsageError(f"{role} is an extra role of board '{name}' already")
+    profiles.set_extra_roles(ctx.profile, name, extra + [role])
+    ctx.log.info("extra role added: %s + %s", name, role)
+    return _roles_now(ctx, name)
+
+
+def remove_extra(ctx, name, role):
+    """Take an extra role of a board away, in the profile of this run."""
+    _board(boards.load(), name)
+    extra = extra_roles_of(ctx, name)
+    if role not in extra:
+        has = f" (extra roles: {', '.join(extra)})" if extra else " (it has no extra roles)"
+        raise UsageError(f"{role} is not an extra role of board '{name}'{has}")
+    profiles.set_extra_roles(ctx.profile, name, [r for r in extra if r != role])
+    ctx.log.info("extra role removed: %s - %s", name, role)
+    return _roles_now(ctx, name)
+
+
+HELP_MAX = boards.NOTE_MAX
+
+
+def _check_help(meaning):
+    """What a role means: one line, at most HELP_MAX characters."""
+    if any(ord(c) < 32 or ord(c) == 127 for c in meaning):
+        raise UsageError("what a role means is one line of text, without control characters (tabs, new lines)")
+    if len(meaning) > HELP_MAX:
+        raise UsageError(f"what a role means has at most {HELP_MAX} characters (this one: {len(meaning)})")
+
+
+def _role_row(ctx, role):
+    """What add_role and set_role_help return: the role, what it means, where it is defined."""
+    meaning = allowed_roles(ctx).get(role)
+    return {"name": role, "help": meaning or None, "source": "project" if role in project_roles(ctx) else "profile"}
+
+
+def _not_of_the_project(ctx, role, what):
+    if role in project_roles(ctx):
+        raise UsageError(f"{role} is a role of {ctx.project.path.name}: {what} there")
+
+
+def add_role(ctx, role, meaning=""):
+    """Define a role in the profile of this run, with what it means (may be empty). What it means is the user's own
+    text, as a note: it never goes to the log, only that the role was added."""
+    boards.check_name(role, "role")
+    meaning = (meaning or "").strip()
+    _check_help(meaning)
+    _not_of_the_project(ctx, role, "it is defined")
+    if role in profiles.defined_roles(ctx.profile):
+        raise UsageError(f"role '{role}' is defined already; what it means: familiar role help {role} TEXT")
+    profiles.set_defined_role(ctx.profile, role, meaning)
+    ctx.log.info("role added: %s", role)
+    return _role_row(ctx, role)
+
+
+def set_role_help(ctx, role, meaning=""):
+    """What a role of the profile means (empty: not said)."""
+    meaning = (meaning or "").strip()
+    _check_help(meaning)
+    _not_of_the_project(ctx, role, "change what it means")
+    if role not in profiles.defined_roles(ctx.profile):
+        raise UsageError(f"no role '{role}' defined in profile {ctx.profile}; see: familiar role list")
+    profiles.set_defined_role(ctx.profile, role, meaning)
+    ctx.log.info("role help changed: %s", role)
+    return _role_row(ctx, role)
+
+
+def remove_role(ctx, role):
+    """Take a role of the profile away; not while a board has it (as its role or an extra one)."""
+    _not_of_the_project(ctx, role, "take it away")
+    if role not in profiles.defined_roles(ctx.profile):
+        raise UsageError(f"no role '{role}' defined in profile {ctx.profile}; see: familiar role list")
+    users = sorted({b for b, r in profiles.roles(ctx.profile).items() if r == role}
+                   | {b for b, listed in profiles.extra_roles(ctx.profile).items() if role in listed})
+    if users:
+        raise UsageError(f"role '{role}' is used by: {', '.join(users)}; take it away from them first "
+                         f"(familiar board role BOARD --clear, or --remove-extra {role})")
+    profiles.set_defined_role(ctx.profile, role, None)
+    ctx.log.info("role removed: %s", role)
+    return {"name": role}
+
+
+def roles(ctx):
+    """familiar role list: the roles of the project, then those defined in the profile of this run, then the other
+    roles boards have in it; for each, what it means, where it is defined (source: "project", "profile", None), and
+    the boards with it as their role and as an extra role. allowed is False for a role not defined while others are
+    (with none defined, any name is allowed)."""
+    defined = allowed_roles(ctx)
+    from_project = project_roles(ctx)
+    own, extra = profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
+    used = set(own.values()) | {r for listed in extra.values() for r in listed}
+    names = list(defined) + sorted(used - set(defined))
+    return [{"name": role, "help": defined.get(role) or None,
+             "source": "project" if role in from_project else "profile" if role in defined else None,
+             "allowed": not defined or role in defined,
+             "boards": sorted(b for b, r in own.items() if r == role),
+             "extra_boards": sorted(b for b, listed in extra.items() if role in listed)}
+            for role in names]
+
+
+def roles_lines(rows, file, profile):
+    """The lines of familiar role list (CLI and TUI), from the rows of roles(); file: the project's file name."""
+    if not rows:
+        return [f"no roles: none defined (familiar role add NAME) and no board has a role in profile {profile}"]
+    width = max(len(r["name"]) for r in rows)
+    lines = []
+    for r in rows:
+        meaning = r["help"] or ""
+        if not r["allowed"]:
+            meaning = f"warning: not defined; add it: familiar role add {r['name']}"
+        lines.append(f"{r['name']:<{width}}  {meaning}".rstrip())
+        parts = [{"project": f"from {file}", "profile": f"from profile {profile}"}.get(r["source"])]
+        if r["boards"]:
+            parts.append(f"role of: {', '.join(r['boards'])}")
+        if r["extra_boards"]:
+            parts.append(f"extra role of: {', '.join(r['extra_boards'])}")
+        if not r["boards"] and not r["extra_boards"]:
+            parts.append("no board has it")
+        lines.append("    " + "; ".join(p for p in parts if p))
+    return lines
 
 
 def set_note(ctx, name, note=None, clear=False):
@@ -213,23 +383,26 @@ def details(ctx, key, show_id=False):
     identifier = board.id if board else (port.serial if port else None)
     if show_id and identifier is not None:
         ctx.log.info("board id shown on screen: %s", row["board"] or row["port"])
-    roles = ctx.project.roles if ctx.project else {}
     return dict(row, type=type_name, type_help=board_type.help if board_type else None,
-                role_help=roles.get(row["role"]) or None,
+                role_help=allowed_roles(ctx).get(row["role"]) or None,
                 id_kind=board_type.id if board_type else None, id_hint=board_type.id_hint if board_type else None,
                 usb=f"{port.vid}:{port.pid}" if port else None, has_id=identifier is not None,
                 id=identifier if ctx.debug or show_id else None)
 
 
-def target(ctx, command=None, board=None, role=None, port=None):
+def target(ctx, command=None, board=None, role=None, port=None, also_extra=False):
     """The board a run works on (pick.Target): for a command with board = true, or the monitor (command None).
-    None for a command that does not work on a board; then --board, --role and --port are an error."""
-    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port)) if v]
+    None for a command that does not work on a board; then --board, --role, --port and --extra are an error.
+    also_extra (--extra): --role also takes a board with that role as an extra role."""
+    given = [o for o, v in (("--board", board), ("--role", role), ("--port", port), ("--extra", also_extra)) if v]
     if command is not None and not command.board:
         if given:
             raise UsageError(f"command '{command.name}' does not work on a board ({', '.join(given)})")
         return None
-    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui)
+    if also_extra and role is None:
+        raise UsageError("--extra goes with --role: e.g. --role nexus --extra also takes the boards with nexus as an "
+                         "extra role")
+    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra)
 
 
 def before_board(ctx, chosen, what, warnings, yes=False):

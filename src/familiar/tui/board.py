@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The details of a board (actions.board.details) and the dialogs that add a board, set its role, write its note."""
+"""The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
+write its note, add a role or change what it means."""
 
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Button, Input, OptionList, Static
+from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from ..boards import NOTE_MAX
@@ -13,7 +14,7 @@ ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
             "ask": "none over USB: familiar asks which board it is (familiar board identify reads it)"}
 
 
-def board_lines(data, profile):
+def board_lines(data):
     """The lines of the details of a board, as actions.board.details gives them."""
     if data["board"]:
         name = data["board"]
@@ -33,7 +34,8 @@ def board_lines(data, profile):
     lines = [
         f"board:       {name}",
         f"type:        {type_text}",
-        f"role:        {data['role'] or '-'}{': ' + data['role_help'] if data['role_help'] else ''} (in profile {profile})",
+        f"role:        {data['role'] or '-'}",
+        f"extra roles: {', '.join(data['extra_roles']) or '-'}",
         f"state:       {board_state(data)}",
         f"port:        {data['port'] or '-'}",
         f"maker:       {data['manufacturer'] or '-'}",
@@ -57,17 +59,19 @@ def presents_itself(data):
 
 
 NO_ROLE = ".none"  # the id of the option "(no role)": a role name never has a dot
+NEW_ROLE = ".new"  # the option "+ new role": a dialog defines it (RoleDefScreen), then it is given
 
 
 def role_of(option):
-    """The role of a chosen option: "" for no role."""
+    """The role of a chosen option: "" for no role, NEW_ROLE for a new one."""
     return "" if option.id == NO_ROLE else option.id
 
 
 def role_options(roles):
-    """The options of a choice of role: no role first, then the roles of the project with what they mean."""
-    return [Option("(no role)", id=NO_ROLE)] + [Option(f"{name}: {meaning}" if meaning else name, id=name)
-                                           for name, meaning in roles.items()]
+    """The options of a choice of role: no role first, then the roles defined with what they mean, then a new one."""
+    return ([Option("(no role)", id=NO_ROLE)]
+            + [Option(f"{name}: {meaning}" if meaning else name, id=name) for name, meaning in roles.items()]
+            + [Option("+ new role", id=NEW_ROLE)])
 
 
 class BoardScreen(ModalScreen):
@@ -82,7 +86,7 @@ class BoardScreen(ModalScreen):
                              background: $surface; }
     BoardScreen .title { text-style: bold; margin-bottom: 1; }
     BoardScreen Horizontal { height: auto; margin-top: 1; }
-    BoardScreen Button { margin-right: 2; }
+    BoardScreen Button { margin-right: 1; min-width: 0; }  /* up to six buttons: each as wide as its label */
     """
 
     def __init__(self, title, lines, buttons=(), reveal=None):
@@ -159,8 +163,7 @@ class NoteScreen(ModalScreen):
 
 
 class RoleScreen(ModalScreen):
-    """The role of a board: dismissed with the role ("" for no role), or None (Esc). Without roles in the project,
-    any name: a field instead of the list."""
+    """The role of a board: dismissed with the role ("" for no role, NEW_ROLE for a new one), or None (Esc)."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
     DEFAULT_CSS = """
@@ -178,30 +181,106 @@ class RoleScreen(ModalScreen):
     def compose(self):
         with Vertical():
             yield Static(f"role of board {self.board_name} in this profile", classes="title", markup=False)
-            if self.roles:
-                yield OptionList(*role_options(self.roles))
-            else:
-                yield Input(self.current or "", placeholder="a role: letters, digits, - and _; empty: no role")
+            yield OptionList(*role_options(self.roles))
 
     def on_mount(self):
-        if self.roles:
-            options = self.query_one(OptionList)
-            keys = [""] + list(self.roles)
-            options.highlighted = keys.index(self.current) if self.current in keys else 0
-            options.focus()
-        else:
-            self.query_one(Input).focus()
+        options = self.query_one(OptionList)
+        keys = [""] + list(self.roles)
+        options.highlighted = keys.index(self.current) if self.current in keys else 0
+        options.focus()
 
     def on_option_list_option_selected(self, event):
         self.dismiss(role_of(event.option))
 
+
+class ExtraRolesScreen(ModalScreen):
+    """The extra roles of a board: dismissed with the list of them (Save; empty: none), or None (Esc, Cancel). The
+    roles defined but its own one, to tick (there is one at least: the app sees to it)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ExtraRolesScreen { align: center middle; }
+    ExtraRolesScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                                  background: $surface; }
+    ExtraRolesScreen .title { text-style: bold; margin-bottom: 1; }
+    ExtraRolesScreen SelectionList { height: auto; max-height: 12; }
+    ExtraRolesScreen Horizontal { height: auto; margin-top: 1; }
+    ExtraRolesScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, name, roles, main, current):
+        super().__init__()
+        self.board_name, self.main, self.current = name, main, list(current)
+        self.roles = {r: meaning for r, meaning in roles.items() if r != main}
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"extra roles of board {self.board_name} (role {self.main}) in this profile: chosen "
+                         "only with --extra", classes="title", markup=False)
+            yield SelectionList(*((f"{r}: {meaning}" if meaning else r, r, r in self.current)
+                                  for r, meaning in self.roles.items()))
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(SelectionList).focus()
+
+    def on_button_pressed(self, event):
+        self.dismiss(list(self.query_one(SelectionList).selected) if event.button.id == "save" else None)
+
+
+class RoleDefScreen(ModalScreen):
+    """A role and what it means: dismissed with (name, what it means), or None (Esc, Cancel). name given: only what
+    it means changes (the name is shown, not edited)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    RoleDefScreen { align: center middle; }
+    RoleDefScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                               background: $surface; }
+    RoleDefScreen .title { text-style: bold; margin-bottom: 1; }
+    RoleDefScreen .label { margin-top: 1; }
+    RoleDefScreen Horizontal { height: auto; margin-top: 1; }
+    RoleDefScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, title, name=None, meaning=""):
+        super().__init__()
+        self.title_text, self.role_name, self.meaning = title, name, meaning
+
+    def compose(self):
+        with Vertical():
+            yield Static(self.title_text, classes="title", markup=False)
+            yield Static("name: letters, digits, - and _", markup=False)
+            yield Input(self.role_name or "", placeholder="e.g. nexus", id="role-name",
+                        disabled=self.role_name is not None)
+            yield Static(f"what it means (optional, one line, at most {NOTE_MAX} characters):", classes="label",
+                         markup=False)
+            yield Input(self.meaning, max_length=NOTE_MAX, placeholder="e.g. the hub", id="role-help")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one("#role-help" if self.role_name is not None else "#role-name", Input).focus()
+
+    def _save(self):
+        self.dismiss((self.query_one("#role-name", Input).value.strip(), self.query_one("#role-help", Input).value))
+
     def on_input_submitted(self, event):
-        self.dismiss(event.value.strip())
+        self._save()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "save":
+            self._save()
+        else:
+            self.dismiss(None)
 
 
 class AddBoardScreen(ModalScreen):
-    """A name and a role for an unknown board: dismissed with (name, role; "" for no role), or None (Esc).
-    Enter in the name, or a role chosen in the list, adds it."""
+    """A name and a role for an unknown board: dismissed with (name, role; "" for no role, NEW_ROLE for a new one),
+    or None (Esc). Enter in the name, or a role chosen in the list, adds it."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]
     DEFAULT_CSS = """
@@ -225,24 +304,18 @@ class AddBoardScreen(ModalScreen):
             yield Static("name: letters, digits, - and _; it goes to the logs, so not its MAC", markup=False)
             yield Input(placeholder="e.g. xiao-2", id="name")
             yield Static("role in this profile:", classes="label", markup=False)
-            if self.roles:
-                yield OptionList(*role_options(self.roles))
-            else:
-                yield Input(placeholder="a role, or empty: no role", id="role")
+            yield OptionList(*role_options(self.roles))
             with Horizontal():
                 yield Button("Add", id="add")
                 yield Button("Cancel", id="cancel")
 
     def on_mount(self):
-        if self.roles:
-            self.query_one(OptionList).highlighted = 0
+        self.query_one(OptionList).highlighted = 0
         self.query_one("#name", Input).focus()
 
     def _role(self):
-        if self.roles:
-            options = self.query_one(OptionList)
-            return role_of(options.get_option_at_index(options.highlighted or 0))
-        return self.query_one("#role", Input).value.strip()
+        options = self.query_one(OptionList)
+        return role_of(options.get_option_at_index(options.highlighted or 0))
 
     def _add(self):
         self.dismiss((self.query_one("#name", Input).value.strip(), self._role()))

@@ -416,14 +416,95 @@ def test_roles_follow_the_rules_of_the_project_and_a_rename(open_ctx, connected)
     connected.append(ESP)
     ctx = open_ctx()
     actions.board.add(ctx, "desk")
-    with pytest.raises(UsageError, match="no role 'hub' in familiar.toml \\(roles: nexus, node\\)"):
+    with pytest.raises(UsageError, match="no role 'hub' \\(roles: nexus, node\\); add it: familiar role add hub"):
         actions.board.set_role(ctx, "desk", "hub")
     with pytest.raises(UsageError, match="give a ROLE, or --clear"):
         actions.board.set_role(ctx, "desk")
-    assert actions.board.set_role(ctx, "desk", "nexus") == {"name": "desk", "role": "nexus"}
+    assert actions.board.set_role(ctx, "desk", "nexus") == {"name": "desk", "role": "nexus", "extra_roles": []}
     actions.board.rename(ctx, "desk", "hub-1")
     assert actions.board.list_all(ctx)[0]["board"] == "hub-1" and actions.board.role_of(ctx, "hub-1") == "nexus"
     assert actions.board.set_role(ctx, "hub-1", clear=True)["role"] is None
+
+
+def test_extra_roles_need_a_main_role_and_never_take_its_place(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    with pytest.raises(UsageError, match="has no role: give it a role first"):
+        actions.board.add_extra(ctx, "desk", "nexus")
+    actions.board.set_role(ctx, "desk", "node")
+    data = actions.board.add_extra(ctx, "desk", "nexus")
+    assert data == {"name": "desk", "role": "node", "extra_roles": ["nexus"]}
+    with pytest.raises(UsageError, match="nexus is an extra role of board 'desk' already"):
+        actions.board.add_extra(ctx, "desk", "nexus")
+    with pytest.raises(UsageError, match="node is the role of board 'desk' already"):
+        actions.board.add_extra(ctx, "desk", "node")
+    with pytest.raises(UsageError, match="no role 'hub'"):
+        actions.board.add_extra(ctx, "desk", "hub")  # not defined
+    with pytest.raises(UsageError, match="nexus is an extra role of board 'desk': remove it first"):
+        actions.board.set_role(ctx, "desk", "nexus")
+    with pytest.raises(UsageError, match="has extra roles \\(nexus\\): remove them first"):
+        actions.board.set_role(ctx, "desk", clear=True)
+    assert actions.board.list_all(ctx)[0]["extra_roles"] == ["nexus"]
+    actions.board.rename(ctx, "desk", "hub-1")
+    assert actions.board.extra_roles_of(ctx, "hub-1") == ["nexus"]
+    with pytest.raises(UsageError, match="node is not an extra role of board 'hub-1' \\(extra roles: nexus\\)"):
+        actions.board.remove_extra(ctx, "hub-1", "node")
+    assert actions.board.remove_extra(ctx, "hub-1", "nexus")["extra_roles"] == []
+    assert actions.board.set_role(ctx, "hub-1", clear=True)["role"] is None
+    assert "extra role added: desk + nexus" in _log(ctx) and "extra role removed: hub-1 - nexus" in _log(ctx)
+
+
+def test_roles_lists_the_roles_of_the_project_then_the_others_with_their_boards(open_ctx, connected):
+    ctx = open_ctx()
+    profiles.set_role("default", "desk", "nexus")
+    profiles.set_role("default", "xiao", "node")
+    profiles.set_extra_roles("default", "xiao", ["nexus"])
+    profiles.set_role("default", "old", "probe")  # a role familiar.toml does not have
+    assert actions.board.roles(ctx) == [
+        {"name": "nexus", "help": None, "source": "project", "allowed": True, "boards": ["desk"],
+         "extra_boards": ["xiao"]},
+        {"name": "node", "help": None, "source": "project", "allowed": True, "boards": ["xiao"], "extra_boards": []},
+        {"name": "probe", "help": None, "source": None, "allowed": False, "boards": ["old"], "extra_boards": []}]
+
+
+def test_roles_are_added_in_the_profile_beside_those_of_the_project(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx()
+    actions.board.add(ctx, "desk")
+    assert actions.board.add_role(ctx, "probe", " a test probe ") == {"name": "probe", "help": "a test probe",
+                                                                       "source": "profile"}
+    assert list(actions.board.allowed_roles(ctx)) == ["nexus", "node", "probe"]
+    assert actions.board.set_role(ctx, "desk", "probe")["role"] == "probe"
+    with pytest.raises(UsageError, match="nexus is a role of familiar.toml: it is defined there"):
+        actions.board.add_role(ctx, "nexus")
+    with pytest.raises(UsageError, match="role 'probe' is defined already"):
+        actions.board.add_role(ctx, "probe")
+    with pytest.raises(UsageError, match="one line of text"):
+        actions.board.add_role(ctx, "x", "two\nlines")
+    assert actions.board.set_role_help(ctx, "probe")["help"] is None
+    with pytest.raises(UsageError, match="nexus is a role of familiar.toml: change what it means there"):
+        actions.board.set_role_help(ctx, "nexus", "x")
+    with pytest.raises(UsageError, match="role 'probe' is used by: desk; take it away from them first"):
+        actions.board.remove_role(ctx, "probe")
+    actions.board.set_role(ctx, "desk", clear=True)
+    assert actions.board.remove_role(ctx, "probe") == {"name": "probe"}
+    with pytest.raises(UsageError, match="no role 'probe' defined in profile default"):
+        actions.board.remove_role(ctx, "probe")
+    assert "role added: probe" in _log(ctx) and "a test probe" not in _log(ctx)  # what it means: never logged
+
+
+def test_without_a_project_a_role_defined_in_the_profile_limits_the_names(open_ctx, home, monkeypatch):
+    monkeypatch.setattr(boards, "scan", lambda: [ESP])
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    ctx = open_ctx()
+    assert actions.board.set_role(ctx, "desk", "anything")["role"] == "anything"  # none defined: any name
+    actions.board.add_role(ctx, "hub")
+    with pytest.raises(UsageError, match="no role 'other' \\(roles: hub\\); add it: familiar role add other"):
+        actions.board.set_role(ctx, "desk", "other")
+    rows = actions.board.roles(ctx)
+    assert [(r["name"], r["source"], r["allowed"]) for r in rows] == [("hub", "profile", True),
+                                                                    ("anything", None, False)]
 
 
 def test_remove_asks_and_a_no_keeps_the_board_and_its_role(open_ctx, connected):
@@ -636,6 +717,26 @@ def test_a_build_for_another_role_is_warned_about(open_ctx, lab):
     ctx = open_ctx(True, True)
     actions.run.run(ctx, actions.run.plan(ctx, "flash", "big"))
     assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The build big is for node, this board is nexus."
+
+
+def test_a_build_for_an_extra_role_of_the_board_is_not_warned_about(open_ctx, lab):
+    _built(lab, "big")
+    profiles.set_extra_roles("default", "desk", ["node"])  # desk: role nexus, extra role node
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "big", role="node", also_extra=True))
+    question, details = ctx.ui.asked[1]
+    assert question == "flash big on desk (extra role node)?"
+    assert not any("is for" in d for d in details)
+
+
+def test_a_build_for_a_role_the_board_does_not_have_names_its_extra_roles(open_ctx, lab):
+    _built(lab, "small")
+    profiles.set_role("default", "desk", "node")
+    profiles.set_extra_roles("default", "desk", ["probe"])
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
+    assert ctx.ui.asked[1][1][1] == ("familiar: desk (role node): The build small is for nexus, this board is "
+                                     "node +probe.")
 
 
 def test_a_port_used_by_another_program_is_refused(open_ctx, lab, monkeypatch):

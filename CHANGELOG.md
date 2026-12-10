@@ -8,6 +8,61 @@ Notable changes of ImpFamiliar, newest first. Each heading is exactly the git ta
 
 Categories: Added, Changed, Fixed, Removed, Security, Compatibility, Known limitations.
 
+## v0.0.3 — 2026-12-10
+
+Roles of your own, with what they mean, and extra roles of a board, in the command line and in the TUI; Twister
+in the example. Described in [getting started](doc/getting-started.md).
+
+| What | Version |
+|---|---|
+| ImpFamiliar | 0.0.3 |
+| Configuration format | `v1` (`[familiar] format = "v1"`) |
+| Python | 3.12 or newer |
+| System | Linux |
+| TUI | Textual 8.2 or newer, below 9 (the extra `[tui]`) |
+| Tested boards | [list](doc/tested-boards.md) |
+
+### Added
+
+- Extra roles of a board: `familiar board role NAME --add-extra ROLE` / `--remove-extra ROLE`, `[extra_roles]` in
+  the profile. A board is chosen by its role; `--role ROLE --extra` (in `run` and `board monitor`) takes a board
+  with it as an extra role too. No warning when the build is for an extra role of the board.
+- Your own roles in the profile, with what they mean: `familiar role list`, `role add NAME ["HELP"]`,
+  `role help NAME ["HELP"]`, `role remove NAME` (`[defined_roles]`). The roles a board may have: those of the
+  project and those of the profile.
+- `familiar doctor` warns about a role of a board that is not defined.
+- In the TUI: the menu Roles (Show the roles, Add a role, What a role means, Remove a role); Extra roles in the
+  details of a board; `+ new role` in Set role and Add board.
+- The example `examples/zephyr-samples`: the command `twister` (on native_sim): one scenario, several, or the
+  failed ones again (`-- --only-failed`); the role `spare`.
+- In getting started: the table "The command line and the TUI": what each of them does.
+
+### Changed
+
+- The texts say "role" and "extra roles", as the keys `role` and `extra_roles`.
+- A role not defined: `no role 'x' (roles: ...); add it: familiar role add x` (was `no role 'x' in familiar.toml`).
+- `familiar board list` shows the extra roles: `role node +nexus`; its JSON rows have `extra_roles`, and so does
+  the result of `board role`.
+- In the TUI: the details of a board show `role:` and `extra roles:`, without what they mean (that is in the menu
+  Roles); Set role and Add board choose from the list only (any name: in the command line, when no role is
+  defined).
+
+### Fixed
+
+- The TUI no longer fails when it closes while the boards are read again.
+
+### Compatibility
+
+- familiar 0.0.2 refuses a profile with `[extra_roles]` or `[defined_roles]`: unknown tables for it. A profile
+  without them works with both.
+
+### Known limitations
+
+- The TUI does not do everything the command line does: see the table "The command line and the TUI" in
+  [getting started](doc/getting-started.md#the-command-line-and-the-tui).
+- Boards of other makers (e.g. Nordic, STM32) are not checked: a board with several serial ports, or with none, is
+  not handled as one board.
+
 ## v0.0.2 — 2026-12-09
 
 The first TUI, over the same core as the command line, and the small additions it needed: groups of commands,
