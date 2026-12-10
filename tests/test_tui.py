@@ -13,10 +13,10 @@ import serial  # noqa: E402
 from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
-from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
+from familiar.tui.app import ArgsScreen, FamiliarApp, InfoScreen, MenuScreen, PathScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
-from textual.widgets import DataTable, SelectionList, TabbedContent  # noqa: E402
+from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleDefScreen,  # noqa: E402
                                 RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
@@ -441,6 +441,90 @@ def test_d_shows_what_would_run_in_a_new_tab_and_runs_nothing(open_ctx, runs):
         assert lines[0].startswith("in ") and lines[0].endswith("(board: desk (role nexus)):")
         assert "/dev/ttyACM0" in lines[1]
         assert not (runs / "flashed.txt").exists()
+
+    drive(open_ctx(), scenario)
+
+
+ARGS = RUNS.replace('name = "say"\nargs = true\n', 'name = "say"\nargs = true\ndefault_args = ["dflt"]\n')
+assert ARGS != RUNS
+
+
+async def args_dialog(app, pilot, text):
+    """R on the command say, with text typed in the dialog in place of what it had."""
+    await highlight(app, pilot, "commands", "say")
+    await pilot.press("R")
+    await until(pilot, lambda: isinstance(app.screen, ArgsScreen))
+    app.screen.query_one("#args", Input).value = text
+    await pilot.pause()
+
+
+def test_big_r_runs_the_command_with_the_arguments_typed(open_ctx, runs):
+    (runs / "familiar.toml").write_text(ARGS)
+    trust.trust("default", runs / "familiar.toml")
+
+    async def scenario(app, pilot):
+        await args_dialog(app, pilot, "'a  b' c")
+        await pilot.press("enter")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "say -- 'a  b' c"
+        assert tab.state == "ok" and tab.lines() == ["a  b c", "familiar: say: done"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_dry_run_shows_the_arguments_and_empty_is_none_not_default_args(open_ctx, runs):
+    (runs / "familiar.toml").write_text(ARGS)
+    trust.trust("default", runs / "familiar.toml")
+
+    async def scenario(app, pilot):
+        await args_dialog(app, pilot, "-s one")
+        await pilot.click("#dry")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: say -- -s one" and tab.lines()[1] == "  echo -s one"
+        await args_dialog(app, pilot, "")
+        await pilot.click("#dry")
+        await until(pilot, lambda: shown_tab(app) is not tab)
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: say --" and tab.lines()[1] == "  echo"
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_has_the_arguments_of_the_last_time(open_ctx, runs):
+    async def scenario(app, pilot):
+        await args_dialog(app, pilot, "--only-failed")
+        await pilot.click("#dry")
+        await ended(pilot, app)
+        await highlight(app, pilot, "commands", "say")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, ArgsScreen))
+        assert app.screen.query_one("#args", Input).value == "--only-failed"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_with_an_unclosed_quote_says_so_and_the_dialog_stays(open_ctx, runs):
+    async def scenario(app, pilot):
+        await args_dialog(app, pilot, "'a b")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, ArgsScreen)
+        assert "No closing quotation" in str(app.screen.query_one("#error", Static).render())
+        assert shown_tab(app) is None
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_on_a_command_without_args_warns_and_opens_nothing(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("R")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+        assert "command 'talk' takes no arguments after -- (args = true in familiar.toml)" in app.notified
 
     drive(open_ctx(), scenario)
 
@@ -1300,6 +1384,7 @@ def test_the_commands_are_in_their_groups_and_enter_shows_where_their_scripts_ar
         await pilot.press("enter")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "command check"
+        assert "arguments: none" in app.screen.lines
         assert "  '{scripts}/check.sh'" in app.screen.lines
         assert (f"  scripts  {home / 'work' / 'tools'}  (from [paths] of the project; no such folder yet)"
                 in app.screen.lines)

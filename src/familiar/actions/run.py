@@ -14,15 +14,15 @@ OTHER = "other"  # the group of the commands without one, when others have one
 
 def _row(proj, command):
     return {"name": command.name, "help": command.help, "variant": command.variant, "group": command.group,
-            "board": command.board,
+            "board": command.board, "args": command.args,
             "paths": [{"name": name, "path": str(proj.paths[name]), "from": proj.paths_from[name],
                        "exists": proj.paths[name].is_dir()} for name in project.paths_used(proj, command)]}
 
 
 def commands(ctx):
     """The commands of the project: name, help, the set of variants it needs, its group (None: not given), whether
-    it runs on a board, and the paths it uses: where they are, which place gives them (default, project, profile,
-    --path), whether the folder is there."""
+    it runs on a board, whether it takes arguments after -- (args), and the paths it uses: where they are, which
+    place gives them (default, project, profile, --path), whether the folder is there."""
     proj = config.need_project(ctx)
     return [_row(proj, c) for c in proj.commands.values()]
 
@@ -103,6 +103,12 @@ def _variant_for(ctx, proj, command, name):
     return found[index][0]
 
 
+def check_args(proj, command):
+    """The command takes arguments after -- (args = true), or a UsageError."""
+    if not command.args:
+        raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
+
+
 def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False):
     """What a run of the command would run: the variant (asked for when several are ready), the board, every value
     filled in; extra: the arguments after -- (None: there was no --); also_extra: --extra. Nothing runs yet."""
@@ -110,8 +116,8 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
     command = output.command_of(proj, name)
     chosen = _variant_for(ctx, proj, command, variant)
     on_board = board.target(ctx, command, board_name, role, port, also_extra)
-    if extra is not None and not command.args:
-        raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
+    if extra is not None:
+        check_args(proj, command)
     steps = project.resolve(proj, command, chosen, on_board.values() if on_board else None, extra)
     label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
     return Planned(command, chosen, on_board, steps, label)

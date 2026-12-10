@@ -11,6 +11,7 @@ The outputs are tabs, or tiles in two columns (v); s and x work on the tab or ti
 """
 
 import dataclasses
+import shlex
 import threading
 import time
 
@@ -48,6 +49,7 @@ KEYS = (
     "p            switch the profile, in this TUI only (not while an action runs)",
     "Up, Down     the row before, the next row in a panel",
     "r            run the highlighted command: its highlighted variant, on the highlighted board",
+    "R            run it with arguments after -- (a command with args = true; Shift+r): Run or Dry run",
     "d            dry run: what would run, in a new tab; nothing runs",
     "s            stop the action of the tab or tile chosen",
     "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
@@ -180,6 +182,59 @@ class PathScreen(ModalScreen):
         self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
 
 
+class ArgsScreen(ModalScreen):
+    """The arguments after -- for a run of a command, as in a shell (quotes keep spaces); dismissed with
+    (arguments, dry) (Enter or Run: dry False, Dry run: True; empty: no arguments, as -- alone), or None (Esc,
+    Cancel). An unclosed quote is told here and the dialog stays."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ArgsScreen { align: center middle; }
+    ArgsScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                            background: $surface; }
+    ArgsScreen .title { text-style: bold; margin-bottom: 1; }
+    ArgsScreen #error { color: $error; height: auto; }
+    ArgsScreen Horizontal { height: auto; margin-top: 1; }
+    ArgsScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, command, text=""):
+        super().__init__()
+        self.command, self.text = command, text
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"{self.command}: the arguments after -- (empty: none, not its default_args)",
+                         classes="title", markup=False)
+            yield Input(self.text, placeholder="e.g. -s sample.basic.helloworld", id="args")
+            yield Static("", id="error", markup=False)
+            with Horizontal():
+                yield Button("Run", id="run")
+                yield Button("Dry run", id="dry")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one("#args", Input).focus()
+
+    def on_input_submitted(self, event):
+        self._done(dry=False)
+
+    def on_button_pressed(self, event):
+        if event.button.id == "cancel":
+            self.dismiss(None)
+        else:
+            self._done(dry=event.button.id == "dry")
+
+    def _done(self, dry):
+        text = self.query_one("#args", Input).value
+        try:
+            arguments = shlex.split(text)
+        except ValueError as e:  # e.g. "No closing quotation"
+            self.query_one("#error", Static).update(f"{e}: close the quote, or put a \\ before it")
+            return
+        self.dismiss((arguments, dry))
+
+
 class FamiliarApp(App):
     """The TUI of one run: ctx is its Context, as for a command of the command line."""
 
@@ -197,6 +252,7 @@ class FamiliarApp(App):
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
+                Binding("R", "run_args", "Run with arguments", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
@@ -216,6 +272,7 @@ class FamiliarApp(App):
         self.outputs_made = 0
         self.selected = None  # the Output of the tab or tile chosen
         self.view = "tabs"  # or "tiles"
+        self.last_args = {}  # command -> the arguments typed last for it (R), in this TUI only, never saved
 
     @property
     def busy(self):
@@ -805,7 +862,8 @@ class FamiliarApp(App):
             board, port = (None, key) if key and key.startswith("/") else (key, None)
         return command, variant, board, port
 
-    def _start(self, dry):
+    def _start(self, dry, extra=None):
+        """Run (or dry run) what is highlighted; extra: the arguments after -- (None: there was no --)."""
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")
@@ -816,8 +874,9 @@ class FamiliarApp(App):
             name += f" on {board or port}"
 
         def action(ctx):
-            planned = actions.run.plan(ctx, command, variant, board, None, port)
-            title = planned.label + (f" · {planned.target.describe()}" if planned.target else "")
+            planned = actions.run.plan(ctx, command, variant, board, None, port, extra)
+            title = planned.label + (f" -- {shlex.join(extra)}".rstrip() if extra is not None else "")
+            title += f" · {planned.target.describe()}" if planned.target else ""
             if dry:
                 data = actions.run.dry_run(ctx, planned)
                 out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
@@ -848,6 +907,27 @@ class FamiliarApp(App):
 
     def action_dry_run(self):
         self._start(dry=True)
+
+    def action_run_args(self):
+        """R: the arguments after -- in a dialog, then Run or Dry run; the dialog has the last ones of the command."""
+        found = self._highlighted()
+        if found is None:
+            self.notify("no command to run", severity="warning")
+            return
+        command = found[0]
+        try:
+            actions.run.check_args(self.ctx.project, self.ctx.project.commands[command])
+        except FamiliarError as e:
+            self.notify(str(e), severity="warning", timeout=10)
+            return
+
+        def chosen(answer):
+            if answer is not None:
+                arguments, dry = answer
+                self.last_args[command] = shlex.join(arguments)
+                self._start(dry, arguments)
+
+        self.push_screen(ArgsScreen(command, self.last_args.get(command, "")), chosen)
 
     def _monitor(self, reset):
         key = self.query_one("#boards", Panel).current()
