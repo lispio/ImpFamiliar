@@ -96,7 +96,7 @@ pip install -e "ImpFamiliar[dev,tui]"    # [tui]: także TUI
 gdy środowisko jest aktywne (`source ~/src/.venv/bin/activate`), albo jako `~/src/.venv/bin/familiar`. Działa też
 `python -m familiar`.
 
-Tylko do używania familiar, bez pracy nad jego kodem: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.2`
+Tylko do używania familiar, bez pracy nad jego kodem: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.3`
 (pipx tworzy własne środowisko); dla TUI potem `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. Jak działa jedno uruchomienie
@@ -123,7 +123,7 @@ Podaje się je **przed** poleceniem: `familiar --profile lab config check`, a ni
 | Opcja | Co robi |
 |---|---|
 | `--help`, `-h` | Pomoc. Także po poleceniu albo grupie: `familiar profile --help`, `familiar profile create -h`. |
-| `--version` | Wypisuje `familiar 0.0.2`. |
+| `--version` | Wypisuje `familiar 0.0.3`. |
 | `--profile NAZWA` | Używa tego profilu tylko w tym uruchomieniu. Profil musi istnieć. |
 | `--config PLIK` | Plik konfiguracji projektu w tym uruchomieniu, o dowolnej nazwie. Musi istnieć i być poprawną konfiguracją. |
 | `--path NAZWA=KATALOG` | Ścieżka tylko w tym uruchomieniu, ważniejsza od projektu i profilu, np. `--path logs=/media/card` ([ścieżki](#ścieżki)). `KATALOG` względem bieżącego katalogu. Można podać kilka razy. |
@@ -1075,7 +1075,7 @@ Pod oboma jest ten sam rdzeń, więc te same zasady, pytania i log; niektóre rz
 pojawia się w logu innego.
 
 ```text
-2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.2, run, profile lab (chosen by project folder)
+2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.3, run, profile lab (chosen by project folder)
 2026-12-06T18:02:11+01:00 INFO project configuration: familiar.toml
 2026-12-06T18:02:14+01:00 INFO configuration trusted: familiar.toml
 2026-12-06T18:02:14+01:00 INFO run: build big (1 step)

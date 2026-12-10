@@ -44,8 +44,8 @@ An example configuration, for the Zephyr samples on a Seeed XIAO ESP32-C6:
 
 ## Status
 
-0.0.2, released 2026-12-09: the command line with all its basic functions and the first TUI, with groups of
-commands, notes on boards and the folders of a profile ([changelog](CHANGELOG.md)). Linux only. The boards it
+0.0.3, released 2026-12-10: the command line and the TUI, with roles of your own and extra roles of a board, and
+Twister in the example ([changelog](CHANGELOG.md)). Linux only. The boards it
 has been checked with: [tested boards](doc/tested-boards.md).
 
 ## Documentation

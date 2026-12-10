@@ -43,8 +43,8 @@ Przykładowa konfiguracja, dla przykładów Zephyra na Seeed XIAO ESP32-C6:
 
 ## Stan
 
-0.0.2, wydana 2026-12-09: wiersz poleceń ze wszystkimi podstawowymi funkcjami i pierwsze TUI, z grupami
-poleceń, notatkami o płytkach i katalogami profilu ([lista zmian](doc/CHANGELOG.pl.md)). Tylko Linux. Płytki, na
+0.0.3, wydana 2026-12-10: wiersz poleceń i TUI, z własnymi rolami i rolami dodatkowymi płytki, oraz Twister w
+przykładzie ([lista zmian](doc/CHANGELOG.pl.md)). Tylko Linux. Płytki, na
 których go sprawdzono: [sprawdzone płytki](doc/tested-boards.pl.md).
 
 ## Dokumentacja

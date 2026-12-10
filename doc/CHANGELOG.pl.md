@@ -8,7 +8,19 @@ Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag g
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
 
-## Unreleased
+## v0.0.3 — 2026-12-10
+
+Własne role, z tym, co znaczą, i role dodatkowe płytki, w wierszu poleceń i w TUI; Twister w przykładzie.
+Opisane w [pierwszych krokach](getting-started.pl.md).
+
+| Co | Wersja |
+|---|---|
+| ImpFamiliar | 0.0.3 |
+| Format konfiguracji | `v1` (`[familiar] format = "v1"`) |
+| Python | 3.12 lub nowszy |
+| System | Linux |
+| TUI | Textual 8.2 lub nowszy, poniżej 9 (dodatek `[tui]`) |
+| Sprawdzone płytki | [lista](tested-boards.pl.md) |
 
 ### Dodane
 
