@@ -23,8 +23,8 @@ from textual.widgets.option_list import Option
 
 from .. import __version__, actions, boards, context, log, profiles, project
 from ..errors import FamiliarError
-from .board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleScreen, board_lines,
-                    presents_itself)
+from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleDefScreen, RoleScreen,
+                    board_lines, presents_itself)
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
@@ -33,8 +33,9 @@ from .ui import ChooseScreen, ConfirmScreen, TuiUi
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
-                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"),
-                            ("board_roles", "Roles of the boards"))),
+                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"))),
+    ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
+                        ("role_remove", "Remove a role"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
@@ -246,8 +247,12 @@ class FamiliarApp(App):
         self.ctx.log.debug("error: %s", error)
 
     def refresh_boards(self):
-        """Read the boards again: which are connected, which busy."""
-        panel = self.query_one("#boards", Panel)
+        """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
+        also while the app closes: its widgets are gone then, nothing to refresh."""
+        found = self.query("#boards")
+        if not found:
+            return
+        panel = found.first(Panel)
         try:
             rows = actions.board.list_all(self.ctx, all_=True)
         except FamiliarError as e:
@@ -268,7 +273,10 @@ class FamiliarApp(App):
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
         self.refresh_boards()
-        panel = self.query_one("#commands", Panel)
+        found = self.query("#commands")
+        if not found:  # the app closes
+            return
+        panel = found.first(Panel)
         try:
             rows = actions.run.commands(self.ctx)
         except FamiliarError as e:
@@ -335,6 +343,9 @@ class FamiliarApp(App):
             elif choice == "role":
                 self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
             elif choice == "extra":
+                if not [r for r in self._roles() if r != data["role"]]:
+                    self.notify("no other roles defined: add one first (Roles, Add a role)", severity="warning")
+                    return
                 self.push_screen(ExtraRolesScreen(name, self._roles(), data["role"], data["extra_roles"]),
                                  lambda chosen: self._set_extra_roles(name, data["extra_roles"], chosen))
             elif choice == "add":
@@ -349,7 +360,7 @@ class FamiliarApp(App):
                 self._failed("board id", e)
                 self.notify(str(e), severity="error", timeout=10)
                 return None
-            return board_lines(shown, self.ctx.profile)
+            return board_lines(shown)
 
         title = f"board {name}" if name else f"board on {data['port']}"
         can_show = data["has_id"] and data["id"] is None
@@ -358,7 +369,7 @@ class FamiliarApp(App):
                 ("edit", "Edit note"), ("remove", "Remove")]
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
-        self.push_screen(BoardScreen(title, board_lines(data, self.ctx.profile), buttons,
+        self.push_screen(BoardScreen(title, board_lines(data), buttons,
                                      reveal if can_show else None), answered)
 
     def _roles(self):
@@ -389,10 +400,17 @@ class FamiliarApp(App):
             if found is None:  # Esc, Cancel
                 return
             name, role = found
+            if role == NEW_ROLE:
+                self._new_role(lambda new, meaning: add(name, new, meaning))
+            else:
+                add(name, role)
 
+        def add(name, role, meaning=None):
             def action(ctx):
                 if role:
                     boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
+                if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
+                    actions.board.add_role(ctx, role, meaning)
                 data = actions.board.add(ctx, name, port=port)
                 if role:
                     actions.board.set_role(ctx, name, role)
@@ -405,6 +423,14 @@ class FamiliarApp(App):
             self.work("board add", action, done)
 
         self.push_screen(AddBoardScreen(port, self._roles()), answered)
+
+    def _new_role(self, then):
+        """The dialog of a new role; then(name, what it means) after Save (the caller defines it, in its worker)."""
+        def answered(found):
+            if found is not None:  # Esc, Cancel: nothing
+                then(*found)
+
+        self.push_screen(RoleDefScreen(f"a new role in profile {self.ctx.profile}"), answered)
 
     def action_remove_board(self):
         key = self.query_one("#boards", Panel).current()
@@ -421,9 +447,18 @@ class FamiliarApp(App):
 
         self.work("board remove", lambda ctx: actions.board.remove(ctx, name), done)
 
-    def _set_role(self, name, role):
+    def _set_role(self, name, role, meaning=None):
+        """The role chosen for a board; NEW_ROLE: the dialog of a new role first, then it is defined and given."""
         if role is None:  # Esc: the role stays as it was
             return
+        if role == NEW_ROLE:
+            self._new_role(lambda new, what: self._set_role(name, new, what))
+            return
+
+        def action(ctx):
+            if meaning is not None:
+                actions.board.add_role(ctx, role, meaning)
+            return actions.board.set_role(ctx, name, role or None, clear=not role)
 
         def done(data):
             self.notify(f"board '{name}' " + (f"is {data['role']}" if data["role"] else "has no role") +
@@ -431,7 +466,7 @@ class FamiliarApp(App):
             self.refresh_boards()
             self.show_board(name)
 
-        self.work("board role", lambda ctx: actions.board.set_role(ctx, name, role or None, clear=not role), done)
+        self.work("board role", action, done)
 
     def _set_extra_roles(self, name, current, chosen):
         """The extra roles chosen in the dialog: the ones taken away go first, then the new ones, by the core."""
@@ -455,7 +490,7 @@ class FamiliarApp(App):
 
         self.work("board extra roles", action, done)
 
-    def action_board_roles(self):
+    def action_roles(self):
         """The roles and the boards with each, in this profile (familiar role list)."""
         try:
             rows = actions.board.roles(self.ctx)
@@ -466,6 +501,44 @@ class FamiliarApp(App):
         file = self.ctx.project.path.name if self.ctx.project else None
         self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
                                     actions.board.roles_lines(rows, file, self.ctx.profile)))
+
+    def action_role_add(self):
+        def add(name, meaning):
+            self.work("role add", lambda ctx: actions.board.add_role(ctx, name, meaning),
+                      lambda data: self.notify(f"role '{data['name']}' added in profile {self.ctx.profile}"))
+
+        self._new_role(add)
+
+    def _own_role(self, question, then):
+        """Choose a role defined in this profile (those of the project change in its file), then then(name)."""
+        own = list(profiles.defined_roles(self.ctx.profile))
+        if not own:
+            self.notify(f"no roles of your own in profile {self.ctx.profile}: add one (Roles, Add a role); the roles "
+                        "of the project change in its file", severity="warning", timeout=10)
+            return
+        self.push_screen(ChooseScreen(question, own), lambda index: index is not None and then(own[index]))
+
+    def action_role_help(self):
+        def chosen(name):
+            def answered(found):
+                if found is None:
+                    return
+                def done(data):
+                    self.notify(f"role '{name}': " + (data["help"] or "(what it means is not said)"))
+
+                self.work("role help", lambda ctx: actions.board.set_role_help(ctx, name, found[1]), done)
+
+            meaning = profiles.defined_roles(self.ctx.profile).get(name, "")
+            self.push_screen(RoleDefScreen(f"what role {name} means", name, meaning), answered)
+
+        self._own_role("Which role?", chosen)
+
+    def action_role_remove(self):
+        def chosen(name):
+            self.work("role remove", lambda ctx: actions.board.remove_role(ctx, name),
+                      lambda data: self.notify(f"role '{name}' removed from profile {self.ctx.profile}"))
+
+        self._own_role("Remove which role?", chosen)
 
     def _save_note(self, name, text):
         if text is None:  # Esc, Cancel: the note stays as it was
