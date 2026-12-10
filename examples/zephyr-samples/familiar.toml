@@ -15,6 +15,7 @@
 #   familiar role list                    # the roles, and the boards with each
 #   familiar run flash hello_world --role sample
 #   familiar board monitor --role sample --reset
+#   familiar run twister -- -s sample.basic.helloworld   # one Twister scenario (--only-failed: the failed again)
 #
 # Guide: doc/getting-started.md of ImpFamiliar.
 
@@ -62,6 +63,18 @@ variant = "sample"
 output = "{builds}/{sample.name}"
 run = ["west", "build", "-p", "auto", "-b", "{sample.west_board}", "-d", "{builds}/{sample.name}",
        "{zephyr}/{sample.path}"]
+
+# Twister on native_sim: the samples run on this computer (no board) and their output is checked. The arguments
+# after -- go to Twister: one scenario (-s sample.basic.helloworld), several (-s A -s B), or only the ones that
+# failed in the last run (--only-failed: it reads twister.json of that run, so the output folder is always the same).
+[[commands]]
+name = "twister"
+group = "test"
+help = "Twister on native_sim: all the samples, or what follows --, e.g. -s SCENARIO, --only-failed"
+args = true
+output = "{builds}/twister"
+run = ["west", "twister", "-p", "native_sim/native/64", "-O", "{builds}/twister",
+       "-T", "{zephyr}/samples/hello_world", "-T", "{zephyr}/samples/basic/blinky"]
 
 # --esp-device is for Espressif boards; other boards need the options of their own west runner.
 [[commands]]
