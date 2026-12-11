@@ -16,13 +16,16 @@ def check(ctx):
     return found
 
 
-def lines(found):
-    """The findings as lines to read (the command line and the TUI): each with its hint, then the counts."""
+def summary(found):
+    """The counts in one line (the command line and the TUI)."""
     problems = sum(f.status == "problem" for f in found)
     warnings = sum(f.status == "warning" for f in found)
-    shown = [f"{f.status:<8} {f.message}" + (f"; {f.hint}" if f.hint and f.status != "ok" else "") for f in found]
     if problems or warnings:
-        shown.append(f"{problems + warnings} to look at: {problems} problem(s), {warnings} warning(s)")
-    else:
-        shown.append("all OK")
-    return shown
+        return f"{problems + warnings} to look at: {problems} problem(s), {warnings} warning(s)"
+    return "all OK"
+
+
+def lines(found):
+    """The findings as lines to read (the command line): each with its hint, then the counts."""
+    return [f"{f.status:<8} {f.message}" + (f"; {f.hint}" if f.hint and f.status != "ok" else "")
+            for f in found] + [summary(found)]

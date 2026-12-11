@@ -15,9 +15,10 @@ from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
                               PathScreen, ProfileScreen)
+from familiar.tui.info import Row, Section, tilde  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
-from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
+from textual.widgets import Button, DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
                                 RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
@@ -1678,13 +1679,54 @@ def test_check_the_configuration_reads_the_files_again_and_the_tui_uses_them(ope
         await from_menu(app, pilot, "profile", 3)  # Check the configuration
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "configuration"
-        assert app.screen.lines[0] == "profile:        default (chosen by default)"
+        assert app.screen.lines[:2] == ["profile: default", "chosen by default"]
         assert app.screen.lines[-1] == "configuration OK"
         await pilot.press("escape")
         await pilot.pause()
         assert [r[0] for r in panel(app, "commands").rows()] == ["hello", "bye"]
 
     drive(open_ctx(), scenario)
+
+
+def test_the_configuration_shows_its_files_and_its_paths_in_tabs(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(GROUPED)
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "profile", 3)
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        tabs = app.screen.query_one(TabbedContent)
+        await until(pilot, lambda: tabs.active_pane is not None)
+        assert [section.title for section in app.screen.sections] == ["Files", "Paths"]
+        first = tabs.active
+        await pilot.press("right")
+        await until(pilot, lambda: tabs.active != first)
+        await pilot.press("left")
+        await until(pilot, lambda: tabs.active == first)
+        await pilot.press("enter")  # Close has the focus in every tab
+        await pilot.pause()
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_long_window_scrolls_and_its_close_button_stays_in_sight(open_ctx):
+    async def scenario(app, pilot):
+        app.push_screen(InfoScreen("long", [Section("ONE", tuple(Row(f"r{i}", i) for i in range(60)))], ("done", "ok")))
+        await pilot.pause()
+        text, close = app.screen.query_one("VerticalScroll"), app.screen.query_one(Button)
+        assert close.region.bottom <= app.size.height and text.max_scroll_y > 0
+        await pilot.press("pagedown")
+        await pilot.pause()
+        assert text.scroll_y == 10
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_home_folder_is_shown_as_a_tilde(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/you")
+    assert tilde("/home/you/src/x.toml") == "~/src/x.toml"
+    assert tilde("path builds: /home/you/build does not exist") == "path builds: ~/build does not exist"
+    assert tilde("/home/you2/x /mnt/home/you/x") == "/home/you2/x /mnt/home/you/x"
 
 
 def test_a_wrong_file_is_told_and_the_tui_goes_on_with_what_it_had(open_ctx, home):
@@ -1697,7 +1739,7 @@ def test_a_wrong_file_is_told_and_the_tui_goes_on_with_what_it_had(open_ctx, hom
         await from_menu(app, pilot, "profile", 3)
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "check the configuration"
-        assert app.screen.lines[0].startswith("problem  ") and "familiar.toml" in app.screen.lines[0]
+        assert app.screen.lines[0].startswith("problem: ") and "familiar.toml" in app.screen.lines[0]
         assert app.screen.lines[-1] == "the TUI goes on with the configuration it had"
         assert app.ctx is ctx and [r[0] for r in panel(app, "commands").rows()] == ["hello"]
 
@@ -1713,7 +1755,7 @@ def test_the_doctor_from_the_menu_shows_its_findings_and_the_counts(open_ctx, ho
         assert app.screen.title_text == "doctor"
         last = app.screen.lines[-1]
         assert last == "all OK" or " to look at: " in last
-        assert any(line.startswith("ok ") for line in app.screen.lines)
+        assert any(line.startswith("ok: ") for line in app.screen.lines)
 
     drive(open_ctx(), scenario)
 

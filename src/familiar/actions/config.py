@@ -22,7 +22,7 @@ def check(ctx):
 
 
 def check_lines(data):
-    """The result of check as lines to read (the command line and the TUI)."""
+    """The result of check as lines to read (the command line)."""
     text = [
         f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
         f"profile file:   {data['profile_file']}",

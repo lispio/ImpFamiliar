@@ -28,6 +28,7 @@ from .. import __version__, actions, boards, context, log, profiles, project, ru
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_lines, presents_itself)
+from .info import InfoScreen, Row, Section
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_lines, command_rows, script_lines, script_path, script_rows,
                      variant_rows)
@@ -116,35 +117,6 @@ class MenuScreen(ModalScreen):
         """A click outside the menu closes it, as Esc does."""
         if not self.query_one(OptionList).region.contains(event.screen_x, event.screen_y):
             self.dismiss(None)
-
-
-class InfoScreen(ModalScreen):
-    """A dialog with a title and lines of text, closed with Close, Esc or Enter."""
-
-    BINDINGS = [("escape", "dismiss", "Close")]
-    DEFAULT_CSS = """
-    InfoScreen { align: center middle; }
-    InfoScreen > Vertical { width: 72; max-width: 90%; height: auto; border: round $accent; padding: 1 2;
-                            background: $surface; }
-    InfoScreen .title { text-style: bold; margin-bottom: 1; }
-    InfoScreen Button { margin-top: 1; }
-    """
-
-    def __init__(self, title, lines):
-        super().__init__()
-        self.title_text, self.lines = title, list(lines)
-
-    def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Static(self.title_text, classes="title", markup=False)
-            yield Static("\n".join(self.lines), markup=False)  # paths may hold [ ]: no markup
-            yield Button("Close")
-
-    def on_mount(self):
-        self.query_one(Button).focus()
-
-    def on_button_pressed(self, event):
-        self.dismiss(None)
 
 
 class PathScreen(ModalScreen):
@@ -978,12 +950,13 @@ class FamiliarApp(App):
     def action_profile(self):
         ctx, data = self.ctx, actions.profile.show(self.ctx)
         self.push_screen(InfoScreen(f"profile {data['name']}", (
-            f"chosen by:              {ctx.chosen_by}",
-            f"profile file:           {data['file']}",
-            f"project folder:         {data['project'] or '-'}",
-            f"project configuration:  {ctx.project_path or 'none found'}",
-            f"log:                    {log.path_of(ctx.profile)}",
-        ) + tuple(f"{'path ' + name + ':':<24}{folder}" for name, folder in data["paths"].items())))
+            Section("PROFILE", (Row("chosen by", ctx.chosen_by), Row("file", data["file"]),
+                                Row("log", log.path_of(ctx.profile)))),
+            Section("PROJECT", (Row("folder", data["project"]),
+                                Row("configuration", ctx.project_path or "none found"))),
+            Section("PATHS OF THE PROFILE", tuple(Row(name, folder) for name, folder in data["paths"].items())
+                    or ("none: those of the project are used",)),
+        )))
 
     def action_profile_path(self):
         """A folder of [paths] in the profile of this TUI; the commands use it at once."""
@@ -1090,7 +1063,7 @@ class FamiliarApp(App):
             new = self._open(options, ctx.chosen_by)
         except FamiliarError as e:
             self._failed(what, e)
-            self.push_screen(InfoScreen(what, (f"problem  {e}", "",
+            self.push_screen(InfoScreen(what, (Row("problem", e, kind="problem"), "",
                                                "the TUI goes on with the configuration it had")))
             return False
         self._use(new)
@@ -1099,13 +1072,31 @@ class FamiliarApp(App):
     def action_config_check(self):
         """familiar config check: the files read again, then what they give."""
         if self._read_again("check the configuration"):
-            self.push_screen(InfoScreen("configuration", actions.config.check_lines(actions.config.check(self.ctx))))
+            data = actions.config.check(self.ctx)
+            files = [Row("profile", data["profile"], f"chosen by {data['chosen_by']}"),
+                     Row("profile file", data["profile_file"]),
+                     Row("user config", data["user_config"] or "none, defaults used"),
+                     Row("mode", data["mode"], "a bare familiar opens it"),
+                     Row("project config", data["project_config"] or "none found",
+                         None if data["project_config"] else "familiar.toml here or above, or --config FILE")]
+            sections = [Section("Files", files)]
+            if data["project_config"]:
+                trusted = data["project_trusted"]
+                files.append(Row("trusted", "yes" if trusted else "no", None if trusted else
+                                 "asked before the first run; Profile, Trust the configuration"))
+                sections.append(Section("Paths", tuple(Row(name, entry["path"], f"from {entry['from']}")
+                                                       for name, entry in data["paths"].items())))
+            self.push_screen(InfoScreen("configuration", sections, end=("configuration OK", "ok"), tabs=True))
 
     def action_doctor(self):
         """familiar doctor: the files read again, then every check (in the background: it reads the ports)."""
         if self._read_again("run the doctor"):
-            self.work("doctor", lambda ctx: actions.doctor.lines(actions.doctor.check(ctx)),
-                      lambda lines: self.push_screen(InfoScreen("doctor", lines)))
+            def done(found):
+                rows = [Row(f.status, f.message, f.hint if f.status != "ok" else None, f.status) for f in found]
+                worst = next((s for s in ("problem", "warning") if any(f.status == s for f in found)), "ok")
+                self.push_screen(InfoScreen("doctor", rows, end=(actions.doctor.summary(found), worst)))
+
+            self.work("doctor", actions.doctor.check, done)
 
     def _switch_to(self, name):
         old = self.ctx
