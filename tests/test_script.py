@@ -174,3 +174,20 @@ def test_the_scripts_run_last_are_kept_the_newest_first_and_a_broken_file_does_n
         assert script.recent(open_ctx()) == []
     assert cli(capfd, "script", "run", "hello")[0] == EXIT_OK
     assert script.recent(open_ctx()) == [str(scripts / "hello.sh")]
+
+
+@pytest.mark.parametrize("text, about", [
+    ("#!/bin/sh\n# SPDX-License-Identifier: MIT\n#\n# Check the card.\n#\n# Options:\n#   -v  say more\n\n# not this\n",
+     "Check the card.\n\nOptions:\n  -v  say more"),
+    ("# One line.\necho x\n# not this\n", "One line."),
+    ('#!/usr/bin/env python3\n"""Count.\n\n    Usage:\n      count A B\n    """\nimport sys\n',
+     "Count.\n\nUsage:\n  count A B"),
+    ('"""One line."""\n', "One line."),
+    ("#!/bin/sh\necho x\n# not this\n", ""),
+    ("", ""),
+])
+def test_about_is_the_whole_description_at_the_start(tmp_path, text, about):
+    path = tmp_path / "script"
+    path.write_text(text)
+    assert script.about(path) == about
+    assert script.describe(path) == about.split("\n")[0]

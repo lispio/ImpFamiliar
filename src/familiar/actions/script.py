@@ -2,9 +2,12 @@
 """The scripts of a project: the files in its scripts folders (the paths scripts and scripts_*), listed with what
 each does, and run one; the ones run last are kept for the TUI."""
 
+import inspect
+import itertools
 import json
 import os
 import sys
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +16,7 @@ from ..errors import ConfigError, UsageError
 from . import running
 
 _SKIP = ("__pycache__",)
+ABOUT_LINES = 200  # how far from the start of a script its description may go
 RECENT_KEPT = 20  # files remembered: more than are shown, as some may be of another project or gone
 
 
@@ -83,26 +87,31 @@ def _scripts(where):
                   if p.is_file() and not p.name.startswith(".") and p.name not in _SKIP and p.suffix != ".pyc")
 
 
-def describe(path):
-    """The first line that says what a script does: a comment after #! and SPDX, or a Python docstring."""
+def about(path):
+    """What a script says of itself at its start, its lines as written: the first block of comments after #! and
+    SPDX (to an empty line or the code), or a Python docstring; "" without one."""
     try:
         with path.open(encoding="utf-8", errors="replace") as f:
-            lines = [next(f, "") for _ in range(30)]
+            lines = [line.rstrip() for line in itertools.islice(f, ABOUT_LINES)]
     except OSError:
         return ""
-    for text in (line.strip() for line in lines):
-        if not text or text.startswith("#!") or "SPDX-License-Identifier" in text:
-            continue
-        for quote in ('"""', "'''"):
-            if text.startswith(quote):
-                return text[3:].split(quote)[0].strip()
-        if text.startswith("#"):
-            text = text.lstrip("#").strip()
-            if text:
-                return text
-            continue
-        return ""
-    return ""
+    found = []
+    for number, line in enumerate(lines):
+        text = line.strip()
+        if not found and (not text.strip("#") or text.startswith("#!") or "SPDX-License-Identifier" in text):
+            continue  # before the description: empty lines, #!, the license
+        if not found and text[:3] in ('"""', "'''"):
+            rest = "\n".join([text[3:]] + lines[number + 1:])
+            return inspect.cleandoc(rest.split(text[:3])[0])
+        if not text.startswith("#"):
+            break
+        found.append(text[1:])
+    return textwrap.dedent("\n".join(found)).strip()
+
+
+def describe(path):
+    """The first line of what a script says of itself."""
+    return about(path).partition("\n")[0].strip()
 
 
 def rows_of(folder):

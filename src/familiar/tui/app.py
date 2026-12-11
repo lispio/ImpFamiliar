@@ -18,7 +18,7 @@ from pathlib import Path
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Grid, Horizontal, Vertical
+from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Footer, Input, OptionList, SelectionList, Static, TabbedContent
@@ -55,7 +55,7 @@ KEYS = (
     "p            switch the profile, in this TUI only (not while an action runs)",
     "Up, Down     the row before, the next row in a panel",
     "c            the panel of the commands, or of the scripts (a click on its title too); r, R, d and Enter work",
-    "             on what it shows",
+    "             on what it shows; under the scripts: what the highlighted one says of itself at its start",
     "r            run the highlighted command: its highlighted variant, on the highlighted board; or the script",
     "R            run it with options (Shift+r): the arguments after -- (args = true), save the output, stop",
     "             after a time; then Run or Dry run",
@@ -361,6 +361,9 @@ class FamiliarApp(App):
     #boards, #right { width: 1fr; }
     #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
     #right.scripts #scripts { display: block; }
+    #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    #about:focus { border: round $accent; }
+    #right.scripts #about.described { display: block; }
     #outputs { height: 1fr; display: none; }
     #tabs { height: 1fr; }
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
@@ -414,6 +417,8 @@ class FamiliarApp(App):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
                 yield Panel("Scripts", ("Script", "Help"), id="scripts")
+                with VerticalScroll(id="about"):
+                    yield Static(markup=False)
         with Vertical(id="outputs"):
             yield TabbedContent(id="tabs")
         yield Footer()
@@ -486,14 +491,28 @@ class FamiliarApp(App):
                        for f in actions.script.folders(self.ctx)]
         except FamiliarError as e:  # no folder is set: not a failure
             self.scripts = {}
+            self.show_about()
             panel.show([], f"{e}; here: the menu Profile, Set a folder (paths), the name scripts")
             return
         except OSError as e:
             self.scripts = {}
+            self.show_about()
             panel.show([], f"the scripts cannot be read ({e.strerror})")
             return
         self.scripts = {row["path"]: row for _, rows in folders for row in rows or ()}
         panel.show(script_rows(folders, actions.script.recent(self.ctx)), "" if self.scripts else "no scripts")
+        self.show_about()
+
+    def show_about(self):
+        """Under the scripts: the whole description the highlighted one has at its start, only when it has one."""
+        row = self.scripts.get(script_path(self.query_one("#scripts", Panel).current()))
+        text = actions.script.about(Path(row["path"])) if row else ""
+        box = self.query_one("#about")
+        box.set_class(bool(text), "described")
+        if text:
+            box.border_title = Content(f"About {self._script_name(row)}")
+            box.query_one(Static).update(text)
+            box.scroll_home(animate=False)
 
     def action_scripts_toggle(self):
         self.action_show_panel("commands" if self.shows_scripts else "scripts")
@@ -524,6 +543,8 @@ class FamiliarApp(App):
     def on_data_table_row_highlighted(self, event):
         if event.data_table.parent.id == "commands":  # a heading never comes here: the panel stops it
             self.show_variants(event.data_table.parent.current())
+        elif event.data_table.parent.id == "scripts" and self.is_running:
+            self.show_about()
 
     def action_refresh(self):
         self.refresh_panels()

@@ -1900,6 +1900,28 @@ def test_each_folder_has_its_section_and_enter_shows_the_details(open_ctx, scrip
     drive(open_ctx(), scenario)
 
 
+def test_the_description_of_the_highlighted_script_is_under_the_list_only_when_it_has_one(open_ctx, scripts):
+    (scripts / "bare.sh").write_text("echo bare\n")
+    (scripts / "check.sh").write_text("# Check the [card].\n#\n# Options:\n#   -v  say more\n\necho ok\n")
+
+    async def scenario(app, pilot):
+        about = app.query_one("#about")
+        assert not about.display
+        await to_scripts(app, pilot, scripts / "check.sh")
+        assert about.display and str(about.query_one(Static).render()) == (
+            "Check the [card].\n\nOptions:\n  -v  say more")
+        assert about.region.y >= panel(app, "scripts").region.bottom and about.region.height >= 4
+        await highlight(app, pilot, "scripts", str(scripts / "bare.sh"))
+        assert not about.display
+        await highlight(app, pilot, "scripts", str(scripts / "fail.sh"))
+        assert about.display and str(about.query_one(Static).render()) == "Fail."
+        await pilot.press("c")
+        await pilot.pause()
+        assert not about.display and panel(app, "variants").display
+
+    drive(open_ctx(), scenario)
+
+
 def test_without_a_scripts_folder_the_panel_says_how_to_set_it_and_f5_finds_a_new_script(open_ctx, runs, home):
     async def scenario(app, pilot):
         await pilot.press("c", "r")
