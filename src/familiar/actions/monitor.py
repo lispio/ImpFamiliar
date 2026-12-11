@@ -4,7 +4,7 @@
 from .. import monitor as serial_monitor
 from .. import project, runner
 from ..errors import FamiliarError, UsageError
-from . import board, running
+from . import board, history, running
 
 
 def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, save=None, duration=None,
@@ -38,7 +38,9 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; {ctx.ui.stop_key} ends it")
     ctx.log.info("monitor: %s", chosen.describe())
     try:
-        status = serial_monitor.run(opened, ctx.ui.output, save_file, duration, ctx.ui.stop)
+        with history.use(ctx, "monitor", chosen) as outcome:
+            status = serial_monitor.run(opened, ctx.ui.output, save_file, duration, ctx.ui.stop)
+            outcome["result"] = status
     finally:
         opened.close()
         if save_file is not None:

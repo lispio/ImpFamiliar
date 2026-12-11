@@ -1,0 +1,174 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The history of the boards: what is written down, and whose it is after a rename or a removal."""
+
+import json
+import stat
+
+import pytest
+
+from familiar import actions, boards, history, ports, profiles
+from familiar import monitor as serial_monitor
+from familiar.cli import main
+from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_USAGE
+
+ESP_ID = "AA:BB:CC:00:00:01"
+ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
+
+LAB = """\
+[familiar]
+format = "v1"
+
+[project]
+name = "Lab"
+
+[[types]]
+name = "esp"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+read_id = ["true"]
+
+[[variants.app]]
+name = "small"
+
+[[commands]]
+name = "flash"
+variant = "app"
+board = true
+run = ["true"]
+
+[[commands]]
+name = "bad"
+board = true
+args = true
+run = ["sh", "-c", "exit 7"]
+
+[[commands]]
+name = "gone"
+board = true
+run = ["no-such-program-x"]
+
+[[commands]]
+name = "build"
+run = ["true"]
+"""
+
+
+@pytest.fixture
+def lab(home, monkeypatch):
+    """The project, desk connected and in the collection; nothing in the history yet."""
+    (home / "work" / "familiar.toml").write_text(LAB)
+    monkeypatch.setattr(boards, "scan", lambda: [ESP])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    boards.save({"desk": boards.Board("desk", "esp", ESP_ID, "a secret note")})
+    return home
+
+
+def cli(capfd, *argv):
+    code = main(list(argv))
+    out, err = capfd.readouterr()
+    return code, out, err
+
+
+def events():
+    found, wrong = history.read()
+    assert wrong == 0
+    return found
+
+
+def test_a_run_on_a_board_is_written_down_with_its_result(capfd, lab):
+    assert cli(capfd, "run", "flash", "small", "--yes")[0] == EXIT_OK
+    assert cli(capfd, "run", "bad", "--yes", "--", "my argument")[0] == EXIT_FAILED
+    cli(capfd, "run", "build", "--yes")  # not on a board: not here
+    flash, bad = events()
+    assert tuple(flash) == history.FIELDS  # every field, always
+    assert (flash["event"], flash["board"], flash["command"], flash["variant"]) == ("run", "desk", "flash", "small")
+    assert (flash["result"], flash["exit_code"], flash["project"], flash["profile"]) == ("ok", 0, "Lab", "default")
+    assert (bad["result"], bad["exit_code"], bad["variant"], bad["pipeline"]) == ("failed", 7, None, None)
+    assert flash["id"] != bad["id"] and flash["time"].endswith("+00:00")
+
+
+def test_a_program_that_is_not_there_is_a_failed_run(capfd, lab):
+    assert cli(capfd, "run", "gone", "--yes")[0] != EXIT_OK
+    assert [(e["command"], e["result"]) for e in events()] == [("gone", "failed")]
+
+
+def test_nothing_private_is_in_the_file_and_only_the_user_reads_it(capfd, lab, home):
+    cli(capfd, "run", "bad", "--yes", "--", "my argument")
+    cli(capfd, "board", "note", "desk", "another note")
+    text = history.path().read_text()
+    assert not any(part in text for part in (ESP_ID, "note", "my argument", str(home), "/dev/"))
+    assert stat.S_IMODE(history.path().stat().st_mode) == 0o600
+
+
+def test_the_monitor_and_identify_are_written_down(open_ctx, lab, monkeypatch):
+    class Opened:
+        def close(self):
+            pass
+
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: Opened())
+    monkeypatch.setattr(serial_monitor, "run", lambda *args: "disconnected")
+    actions.monitor.watch(open_ctx())
+    actions.board.identify(open_ctx(True), "/dev/ttyACM0")
+    assert [(e["event"], e["result"]) for e in events()] == [("monitor", "disconnected"), ("identify", "ok")]
+
+
+def test_the_history_follows_a_new_name_and_starts_again_after_a_removal(capfd, lab):
+    cli(capfd, "run", "flash", "small", "--yes")
+    cli(capfd, "board", "rename", "desk", "hub")
+    cli(capfd, "board", "role", "hub", "nexus")
+    out = cli(capfd, "board", "history", "hub")[1].splitlines()
+    assert [line.split("  ")[1].strip() for line in out] == ["role nexus", "renamed from desk", "flash small"]
+    assert cli(capfd, "board", "history", "desk")[0] == EXIT_USAGE  # called otherwise now
+    cli(capfd, "board", "remove", "hub", "--yes")
+    assert cli(capfd, "board", "history", "hub")[1].count("\n") == 4  # removed: its history is still there
+    cli(capfd, "board", "add", "hub")
+    out = cli(capfd, "board", "history", "hub")[1]
+    assert "added" in out and out.count("\n") == 1  # a board of the same name, but a new one
+
+
+def test_the_history_is_one_for_every_profile(capfd, lab):
+    profiles.create("other")
+    cli(capfd, "--profile", "other", "run", "flash", "small", "--yes")
+    assert "flash small  ok  Lab, profile other" in cli(capfd, "board", "history", "desk")[1]
+
+
+def test_the_list_of_boards_shows_the_last_run(capfd, lab):
+    assert cli(capfd, "board", "list")[1].strip() == "/dev/ttyACM0: desk (esp); note: a secret note"
+    cli(capfd, "run", "flash", "small", "--yes")
+    cli(capfd, "run", "bad", "--yes")
+    assert "; last run: bad (failed), 2" in cli(capfd, "board", "list")[1]
+    row = json.loads(cli(capfd, "--json", "board", "list")[1])[0]
+    assert row["last_run"]["command"] == "bad" and row["last_used"] == row["last_run"]["time"]
+
+
+def test_last_says_how_many_and_every_board_is_shown_without_a_name(capfd, lab):
+    for _ in range(3):
+        cli(capfd, "run", "flash", "small", "--yes")
+    out = cli(capfd, "board", "history", "--last", "2")[1].splitlines()
+    assert len(out) == 2 and all("desk" in line for line in out)
+    assert cli(capfd, "board", "history", "--last", "0")[0] == EXIT_USAGE
+    code, out, err = cli(capfd, "board", "history", "nope")
+    assert code == EXIT_USAGE and "no board 'nope' in the collection, nor in the history" in err
+
+
+def test_a_board_without_a_history(capfd, lab):
+    assert cli(capfd, "board", "history", "desk")[1].strip() == "no history of board 'desk' yet"
+    assert cli(capfd, "board", "history")[1].strip() == "no history yet"
+
+
+def test_lines_that_are_not_events_are_skipped_and_told_about(capfd, lab):
+    cli(capfd, "run", "flash", "small", "--yes")
+    with history.path().open("a") as f:
+        f.write('half a li\n{"schema": 2, "event": "run", "board": "desk", "time": "2030-01-01T00:00:00+00:00"}\n[]\n')
+    code, out, err = cli(capfd, "board", "history", "desk")
+    assert code == EXIT_OK and out.count("\n") == 1 and "warning: 3 line(s) of" in err
+
+
+def test_a_history_that_cannot_be_written_does_not_stop_the_work(capfd, lab, monkeypatch):
+    def full(event, board, **values):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(history, "add", full)
+    code, out, err = cli(capfd, "run", "flash", "small", "--yes")
+    assert code == EXIT_OK and "warning: the history of the boards cannot be written" in err

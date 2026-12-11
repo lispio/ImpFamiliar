@@ -3,7 +3,8 @@
 
     config_dir()  $XDG_CONFIG_HOME/familiar   (default ~/.config/familiar): config.toml, profiles/, trust/
     state_dir()   $XDG_STATE_HOME/familiar    (default ~/.local/state/familiar): the logs of the profiles
-    data_dir()    $XDG_DATA_HOME/familiar     (default ~/.local/share/familiar): saved output, per profile
+    data_dir()    $XDG_DATA_HOME/familiar     (default ~/.local/share/familiar): saved output, per profile; the
+                                                                      history of the boards
 """
 
 import os

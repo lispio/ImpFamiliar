@@ -9,6 +9,7 @@ import dataclasses
 
 from .. import boards, pick, ports, profiles, project, runner
 from ..errors import FamiliarError, UsageError
+from . import history
 
 
 def types(ctx):
@@ -50,7 +51,7 @@ def _port_row(ctx, port, collection, known_types):
 
 def list_all(ctx, all_=False):
     """The connected ports, each with its board if it is known and the programs that use it; all_: also the boards
-    that are not connected (port None)."""
+    that are not connected (port None). last_run, last_used: from the history of the board, in every profile."""
     collection, known_types = boards.load(), types(ctx)
     rows = [_port_row(ctx, port, collection, known_types) for port in boards.scan()]
     if all_:
@@ -61,6 +62,11 @@ def list_all(ctx, all_=False):
                              "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
                              "type": board.type, "types": [], "id": None,
                              "candidates": None, "in_use": [], "note": board.note or None})
+    latest = history.latest(ctx, [r["board"] for r in rows if r["board"]])
+    for row in rows:
+        run, used = latest.get(row["board"], (None, None))
+        row["last_run"] = run and {key: run[key] for key in ("time", "command", "variant", "result")}
+        row["last_used"] = used
     return rows
 
 
@@ -131,6 +137,7 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
     boards.save(collection)
     ctx.log.info("board added: %s (%s)", name, board_type.name)
     ctx.log.debug("board %s: id %s", name, board_id)
+    history.add(ctx, "added", name)
     return {"name": name, "type": board_type.name}
 
 
@@ -152,6 +159,7 @@ def rename(ctx, old, new):
     boards.save(collection)
     profiles.rename_board(old, new)
     ctx.log.info("board renamed: %s -> %s", old, new)
+    history.add(ctx, "renamed", new, old_name=old)
     return {"old": old, "new": new, "type": board.type}
 
 
@@ -166,6 +174,7 @@ def remove(ctx, name, yes=False):
     boards.save(collection)
     profiles.forget_board(name)
     ctx.log.info("board removed: %s", name)
+    history.add(ctx, "removed", name)
     return {"name": name}
 
 
@@ -196,6 +205,13 @@ def _roles_now(ctx, name):
     return {"name": name, "role": role_of(ctx, name), "extra_roles": extra_roles_of(ctx, name)}
 
 
+def _roles_changed(ctx, name):
+    """The new roles of a board go to its history; the result of the action."""
+    now = _roles_now(ctx, name)
+    history.add(ctx, "role", name, role=now["role"], extra_roles=",".join(now["extra_roles"]) or None)
+    return now
+
+
 def set_role(ctx, name, role=None, clear=False):
     """The role of a board in the profile of this run (role None and clear: no role); with roles defined, only one
     of them. A board with extra roles keeps its role: they go first (remove_extra)."""
@@ -216,7 +232,7 @@ def set_role(ctx, name, role=None, clear=False):
         ctx.log.info("role cleared: %s", name)
     else:
         ctx.log.info("role set: %s = %s", name, role)
-    return _roles_now(ctx, name)
+    return _roles_changed(ctx, name)
 
 
 def add_extra(ctx, name, role):
@@ -232,7 +248,7 @@ def add_extra(ctx, name, role):
         raise UsageError(f"{role} is an extra role of board '{name}' already")
     profiles.set_extra_roles(ctx.profile, name, extra + [role])
     ctx.log.info("extra role added: %s + %s", name, role)
-    return _roles_now(ctx, name)
+    return _roles_changed(ctx, name)
 
 
 def remove_extra(ctx, name, role):
@@ -244,7 +260,7 @@ def remove_extra(ctx, name, role):
         raise UsageError(f"{role} is not an extra role of board '{name}'{has}")
     profiles.set_extra_roles(ctx.profile, name, [r for r in extra if r != role])
     ctx.log.info("extra role removed: %s - %s", name, role)
-    return _roles_now(ctx, name)
+    return _roles_changed(ctx, name)
 
 
 HELP_MAX = boards.NOTE_MAX
@@ -470,7 +486,9 @@ def identify(ctx, device, type_name=None, yes=False):
         raise FamiliarError("nothing was done")
     ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
                  ", the board resets" if board_type.read_id_resets else "")
-    result = runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
+    with history.use(ctx, "identify", pick.Target(port, known, role_of(ctx, known.name) if known else None)) as outcome:
+        result = runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
+        outcome.update(result=result.status, exit_code=result.code)
     if result.status != "ok":
         ctx.log.info("identify: %s: %s, exit code %s", who, result.status, result.code)
     else:

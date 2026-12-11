@@ -221,8 +221,19 @@ def _role(row):
     return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
 
 
+def _last_run(row):
+    """"; last run: flash blinky, 2026-12-11 14:02", with the result when it was not ok."""
+    run = row["last_run"]
+    if not run:
+        return ""
+    result = "" if run["result"] == "ok" else f" ({run['result']})"
+    what = " ".join(part for part in (run["command"], run["variant"]) if part)
+    return f"; last run: {what}{result}, {actions.history.time_text(run['time'])}"
+
+
 def _port_line(row):
-    return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _note(row)
+    return (_port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _last_run(row)
+            + _note(row))
 
 
 def _port_text(row):
@@ -244,7 +255,7 @@ def board_list(ctx, args):
     lines = [_port_line(r) for r in rows if r["port"]] or ["no USB serial port connected"]
     for row in rows:
         if row["port"] is None:
-            lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_note(row)}")
+            lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_last_run(row)}{_note(row)}")
     ctx.emit(rows, "\n".join(lines))
 
 
@@ -318,6 +329,12 @@ def role_remove(ctx, args):
 def board_note(ctx, args):
     data = actions.board.set_note(ctx, args.name, args.note, args.clear)
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
+
+
+def board_history(ctx, args):
+    events = actions.history.show(ctx, args.name, args.last)
+    ctx.emit(events, "\n".join(actions.history.lines(events, with_board=args.name is None))
+             or (f"no history of board '{args.name}' yet" if args.name else "no history yet"))
 
 
 def board_identify(ctx, args):
@@ -477,6 +494,11 @@ COMMANDS = (
               metavar="NOTE"),
         Param("--clear", "take the note away", type=bool),
     )),
+    Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
+            board_history, (
+                Param("name", "the board (default: every board)", optional=True, metavar="NAME"),
+                Param("--last", f"how many (default: {actions.history.LAST})", type=int, metavar="N"),
+            )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (
         *_board_params(),
         Param("--baud", "the speed of the port (default: 115200)", type=int, default=115200),

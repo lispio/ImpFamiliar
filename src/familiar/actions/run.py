@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from .. import project, runner
 from ..errors import ConfigError, UsageError
-from . import board, config, output, running
+from . import board, config, history, output, running
 
 
 OTHER = "other"  # the group of the commands without one, when others have one
@@ -173,8 +173,11 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
     steps = planned.steps
     ctx.log.info("run: %s (%d step%s)", planned.label, len(steps), "" if len(steps) == 1 else "s")
     try:
-        result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save_file, duration,
-                            ctx.ui.output, ctx.ui.stop, ctx.ui.direct)
+        with history.use(ctx, "run", on_board, command=command.name,
+                         variant=variant.name if variant else None) as outcome:
+            result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save_file, duration,
+                                ctx.ui.output, ctx.ui.stop, ctx.ui.direct)
+            outcome.update(result=result.status, exit_code=result.code)
     finally:
         if save_file is not None:
             save_file.close()
