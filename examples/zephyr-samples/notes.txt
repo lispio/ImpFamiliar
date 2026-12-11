@@ -1,0 +1,10 @@
+FIRST STEPS
+  familiar run talk          a quick check: no board, no build
+  familiar run build blinky  the first build takes the longest
+
+THE BOARD DOES NOT ANSWER
+  Hold BOOT, press and release RESET, release BOOT; then flash again.
+  A cable only for charging has no data lines: no port appears.
+
+AFTER flash-erase
+  The whole flash is empty: also what the old program stored there.

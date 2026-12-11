@@ -75,6 +75,8 @@ A project may also bring board types ([[types]], as in familiar.boards) and the 
     help = "the hub"
 
 With [[roles]], familiar board role accepts only these names; without them, any name.
+
+What the project is, its devices, documents and notes (familiar project): see familiar.card.
 """
 
 import os
@@ -83,7 +85,7 @@ import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, config
+from . import boards, card, config
 from .template import expand, placeholders
 from .errors import ConfigError, UsageError
 
@@ -95,7 +97,7 @@ PATH_SOURCES = ("default", "project", "profile", "--path")
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
                  "board", "interrupts", "args", "default_args", "group")
 BOARD_VALUES = ("port", "board", "role")  # in the steps of a command with board = true
-_PROJECT_KEYS = {"workdir": str}
+_PROJECT_KEYS = {"workdir": str, "name": str, "help": str, "notes": str}
 
 
 @dataclass(frozen=True)
@@ -136,6 +138,7 @@ class Project:
     builds_from: str = "default"  # one of PATH_SOURCES
     paths: dict = None  # name -> Path
     paths_from: dict = None  # name -> one of PATH_SOURCES
+    card: object = None  # familiar.card.Card: what the project says of itself
 
 
 def _fail(path, where, message):
@@ -345,7 +348,7 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
                 _fail(path, f"variants.{set_name} '{variant.name}'",
                       f"no role '{role}' (roles: {', '.join(roles)})")
     project = Project(path, folder, workdir, sets, commands, types, roles, paths["builds"], sources["builds"], paths,
-                      sources)
+                      sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])))
     _check_outputs(project)
     return project
 

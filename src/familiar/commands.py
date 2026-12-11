@@ -71,6 +71,20 @@ def config_trust(ctx, args):
     ctx.emit(data, f"{data['file']} is trusted {'already' if already else 'now'}")
 
 
+def project_command(ctx, args):
+    if args.notes:
+        if args.device is not None:
+            raise UsageError("give a DEVICE, or --notes")
+        data = actions.project.notes(ctx)
+        ctx.emit(data, "\n".join(actions.project.text_lines(data)))
+    elif args.device is not None:
+        data = actions.project.device(ctx, args.device)
+        ctx.emit(data, "\n".join(actions.project.device_lines(data)))
+    else:
+        data = actions.project.show(ctx)
+        ctx.emit(data, "\n".join(actions.project.lines(data)))
+
+
 _EXIT_CODES = {"failed": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
@@ -370,6 +384,11 @@ COMMANDS = (
     )),
     Command("doctor", "check that the environment is ready: programs, paths, ports, boards (changes nothing)",
             doctor_command),
+    Command("project", "the card of the project: what it is, its devices, parts, documents and notes",
+            project_command, (
+                Param("device", "one device: its board, parts and wiring", optional=True, metavar="DEVICE"),
+                Param("--notes", "the notes of the project", type=bool),
+            )),
     Command("run", "run a command of the project configuration", run, (
         Param("name", "the command; without it: the list of commands", optional=True, metavar="COMMAND"),
         Param("variant", "the variant, for a command that needs one", optional=True, metavar="VARIANT"),

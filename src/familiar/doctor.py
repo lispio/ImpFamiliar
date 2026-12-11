@@ -15,7 +15,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, profiles, project, trust
+from . import boards, card, profiles, project, trust
 from .errors import ConfigError
 from .template import expand
 
@@ -26,7 +26,7 @@ _BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE"}
 
 @dataclass(frozen=True)
 class Finding:
-    check: str  # python, configuration, trust, programs, paths, ports, boards
+    check: str  # python, configuration, trust, programs, paths, card, ports, boards
     status: str  # one of STATUSES
     message: str
     hint: str = ""
@@ -199,6 +199,15 @@ def check_boards(ctx, found_ports, types, collection):
     return found
 
 
+def check_card(ctx):
+    """The files the card of the project names (familiar project)."""
+    if ctx.project is None:
+        return []
+    hint = f"fix it in {ctx.project_path.name}, or add the file"
+    return [Finding("card", "warning", f"project card: {problem}", hint)
+            for problem in card.problems(ctx.project.folder, ctx.project.card)]
+
+
 def run(ctx):
     """Every check, in order: [Finding]."""
     found = check_python()
@@ -212,6 +221,7 @@ def run(ctx):
         types, collection = {}, {}
     found += check_programs(ctx, types)
     found += check_paths(ctx)
+    found += check_card(ctx)
     if any(f.status == "problem" for f in found if f.check == "python"):
         found.append(Finding("ports", "info", "serial ports and boards not checked: pyserial is missing"))
         return found

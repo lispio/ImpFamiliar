@@ -44,7 +44,7 @@ SCHEMAS = {
         "extra_roles": None,  # checked by familiar.profiles
         "defined_roles": None,  # checked by familiar.profiles
     },
-    # Only the tables here; what is in them is checked by familiar.project and familiar.boards.
+    # Only the tables here; what is in them is checked by familiar.project, familiar.boards and familiar.card.
     "project": {
         "familiar": {"format": str},
         "project": None,
@@ -53,6 +53,8 @@ SCHEMAS = {
         "commands": None,
         "types": None,
         "roles": None,
+        "docs": None,
+        "devices": None,
     },
     "board-types": {
         "familiar": {"format": str},
