@@ -3,10 +3,12 @@
 
 import json
 import re
+import stat
 
 import pytest
 
 from familiar import log, paths
+from familiar.actions import script
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE
 
@@ -108,3 +110,67 @@ def test_another_folder_from_the_command_line_also_without_a_project(capfd, home
     (home / "mine" / "own.sh").write_text("# My own script.\necho own\n")
     assert cli(capfd, "--path", "scripts=../mine", "script", "list")[1] == "own.sh  My own script.\n"
     assert cli(capfd, "--path", "scripts=../mine", "script", "run", "own")[1] == "own\n"
+
+
+@pytest.fixture
+def two(scripts, home):
+    """A second folder of scripts (scripts_sd), with one name that both have."""
+    (home / "work" / "familiar.toml").write_text(LAB + 'scripts_sd = "{project}/sd-tools"\n')
+    folder = home / "work" / "sd-tools"
+    folder.mkdir()
+    (folder / "hello.sh").write_text("# Say hello from the card.\necho card\n")
+    (folder / "check.sh").write_text("# Check the card.\necho checked\n")
+    return folder
+
+
+def test_several_folders_are_listed_each_under_its_name(capfd, two):
+    assert cli(capfd, "script", "list")[1].splitlines() == [
+        "scripts:", "  count.py  Count the arguments.", "  hello.sh  Say hello and the arguments.",
+        "sd-tools:", "  check.sh  Check the card.", "  hello.sh  Say hello from the card."]
+    rows = json.loads(cli(capfd, "--json", "script", "list")[1])
+    assert rows[2] == {"name": "check.sh", "help": "Check the card.", "folder": "sd-tools",
+                       "path": str(two / "check.sh")}
+
+
+def test_a_name_in_two_folders_needs_the_folder_too(capfd, two):
+    assert cli(capfd, "script", "run", "check")[1] == "checked\n"  # only one folder has it
+    code, out, err = cli(capfd, "script", "run", "hello")
+    assert code == EXIT_USAGE
+    assert "several scripts are named 'hello': scripts/hello.sh, sd-tools/hello.sh; give the whole name" in err
+    assert cli(capfd, "script", "run", "sd-tools/hello")[1] == "card\n"
+    assert cli(capfd, "script", "run", "scripts_sd/hello.sh")[1] == "card\n"  # the name of the path too
+    assert cli(capfd, "script", "run", "scripts/hello")[1] == "hello\n"
+    assert cli(capfd, "script", "run", "nowhere/hello")[0] == EXIT_USAGE
+
+
+def test_folders_of_the_same_name_show_the_one_above_and_the_same_folder_is_there_once(capfd, scripts, home):
+    (home / "sd" / "scripts").mkdir(parents=True)
+    (home / "sd" / "scripts" / "check.sh").write_text("# Check the card.\necho checked\n")
+    (home / "work" / "familiar.toml").write_text(
+        LAB + f'scripts_again = "{{project}}/scripts"\nscripts_sd = "{home}/sd/scripts"\n')
+    lines = cli(capfd, "script", "list")[1].splitlines()
+    assert [line for line in lines if not line.startswith(" ")] == ["work/scripts:", "sd/scripts:"]
+    assert cli(capfd, "script", "run", "sd/scripts/check")[1] == "checked\n"
+
+
+def test_a_missing_folder_is_told_and_the_others_work(capfd, scripts, home):
+    (home / "work" / "familiar.toml").write_text(LAB + 'scripts_sd = "{project}/sd-tools"\n')
+    code, out, err = cli(capfd, "script", "list")
+    assert code == EXIT_OK and "hello.sh" in out
+    assert f"warning: the scripts folder {home / 'work' / 'sd-tools'} (scripts_sd) is not a folder" in err
+    assert cli(capfd, "script", "run", "hello")[1] == "hello\n"
+
+
+def test_the_scripts_run_last_are_kept_the_newest_first_and_a_broken_file_does_not_matter(
+        capfd, scripts, home, open_ctx):
+    for name in ("hello", "count", "hello"):
+        assert cli(capfd, "script", "run", name)[0] == EXIT_OK
+    cli(capfd, "script", "run", "count", "--dry-run")  # nothing ran
+    assert script.recent(open_ctx()) == [str(scripts / "hello.sh"), str(scripts / "count.py")]
+    kept = paths.state_dir() / "recent-scripts-default.json"
+    assert stat.S_IMODE(kept.stat().st_mode) == 0o600
+    for broken in ("{", "[]", '{"scripts": 1}'):
+        kept.write_text(broken)
+        assert script.recent(open_ctx()) == []
+    assert cli(capfd, "script", "run", "hello")[0] == EXIT_OK
+    assert script.recent(open_ctx()) == [str(scripts / "hello.sh")]

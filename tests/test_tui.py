@@ -16,7 +16,7 @@ from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
                               PathScreen)
 from familiar.tui.output import Tile  # noqa: E402
-from familiar.tui.panels import Panel  # noqa: E402
+from familiar.tui.panels import Panel, script_rows  # noqa: E402
 from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
                                 RoleDefScreen, RoleScreen)
@@ -1753,39 +1753,93 @@ def scripts(runs):
     return runs / "tools"
 
 
-async def script_options(app, pilot, downs):
-    """Commands, Scripts, the script downs below the first one: the dialog of its options."""
-    await from_menu(app, pilot, "commands", 1)
-    await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
-    assert app.screen.options == ["fail.sh   Fail.", "hello.sh  Say [hello] to the arguments."]
-    await pilot.press(*["down"] * downs, "enter")
-    await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
-    return app.screen
+def script_keys(app):
+    """The rows of the panel Scripts: a heading as its text, a script as its first cell."""
+    return [cells[0] for _, cells in panel(app, "scripts").shown]
 
 
-def test_a_script_from_the_list_runs_with_the_arguments_and_they_are_there_again(open_ctx, scripts):
+async def to_scripts(app, pilot, path):
+    """The panel Scripts shown (c), the row of the file path highlighted."""
+    if not app.shows_scripts:
+        await pilot.press("c")
+    await pilot.pause()
+    await highlight(app, pilot, "scripts", str(path))
+
+
+def test_c_or_a_click_on_the_title_shows_the_scripts_or_the_commands(open_ctx, scripts):
     async def scenario(app, pilot):
-        screen = await script_options(app, pilot, 1)
-        screen.query_one("#args", Input).value = "'a  b' c"
+        shown = lambda: [name for name in ("commands", "variants", "scripts") if panel(app, name).display]  # noqa: E731
+        assert shown() == ["commands", "variants"]
+        await pilot.press("c")
+        await pilot.pause()
+        assert shown() == ["scripts"] and app.focused.parent is panel(app, "scripts")
+        assert script_keys(app) == ["fail.sh", "hello.sh"]  # one folder, nothing used: no headings
+        await pilot.click("#scripts", offset=(4, 0))  # Commands in the title
+        await pilot.pause()
+        assert shown() == ["commands", "variants"]
+        await pilot.click("#commands", offset=(15, 0))  # Scripts
+        await pilot.pause()
+        assert shown() == ["scripts"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_r_and_big_r_run_the_highlighted_script_and_d_shows_what_would_run(open_ctx, scripts):
+    async def scenario(app, pilot):
+        await to_scripts(app, pilot, scripts / "hello.sh")
+        await pilot.press("r")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "script hello.sh" and tab.lines() == ["hello ", "familiar: hello.sh: done"]
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+        app.screen.query_one("#args", Input).value = "'a  b' c"
         await pilot.press("enter")
+        await until(pilot, lambda: shown_tab(app) is not tab)
         tab = await ended(pilot, app)
         assert tab.title_text == "script hello.sh -- 'a  b' c" and tab.state == "ok"
         assert tab.lines() == ["hello a  b c", "familiar: hello.sh: done"]
-        screen = await script_options(app, pilot, 1)
-        assert screen.query_one("#args", Input).value == "'a  b' c"
-        await pilot.click("#dry")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+        assert app.screen.query_one("#args", Input).value == "'a  b' c"  # of the last time
+        await pilot.press("escape")
+        await pilot.press("d")
         await until(pilot, lambda: shown_tab(app) is not tab)
         tab = await ended(pilot, app)
-        assert tab.title_text == "dry run: script hello.sh -- 'a  b' c"
-        assert tab.lines() == [f"in {scripts.parent}:", f"  bash {scripts / 'hello.sh'} 'a  b' c"]
+        assert tab.title_text == "dry run: script hello.sh"
+        assert tab.lines() == [f"in {scripts.parent}:", f"  bash {scripts / 'hello.sh'}"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_square_brackets_are_shown_as_they_are_in_the_panels_and_the_titles(open_ctx, scripts):
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
+
+    async def scenario(app, pilot):
+        assert panel(app, "boards").rows()[0][5] == "[old] [/] cable"
+        app.notify("[/] said")  # an error may name a file with [ ]
+        await pilot.pause()
+        assert panel(app, "scripts").rows()[1] == ["hello.sh", "Say [hello] to the arguments."]
+        await to_scripts(app, pilot, scripts / "hello.sh")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+        app.screen.query_one("#args", Input).value = "[a] [/]"
+        await pilot.press("enter")
+        tab = await ended(pilot, app)
+        assert tab.lines()[0] == "hello [a] [/]"
+        assert str(app.query_one("#tabs", TabbedContent).get_tab(tab.id).label) == "✓ script hello.sh -- '[a]' '[/]'"
+        await pilot.press("v")
+        await pilot.pause()
+        assert app.query_one(Tile)._border_title.plain == "✓ script hello.sh -- '[a]' '[/]'"
 
     drive(open_ctx(), scenario)
 
 
 def test_a_script_that_fails_says_so_and_a_save_has_its_name(open_ctx, scripts, home):
     async def scenario(app, pilot):
-        screen = await script_options(app, pilot, 0)
-        screen.query_one("#save").value = True
+        await to_scripts(app, pilot, scripts / "fail.sh")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+        app.screen.query_one("#save").value = True
         await pilot.pause()
         await pilot.click("#run")
         tab = await ended(pilot, app)
@@ -1796,17 +1850,69 @@ def test_a_script_that_fails_says_so_and_a_save_has_its_name(open_ctx, scripts, 
     drive(open_ctx(), scenario)
 
 
-def test_without_a_scripts_folder_or_scripts_it_says_so_and_opens_nothing(open_ctx, scripts):
-    for path in scripts.iterdir():
-        path.unlink()
+def test_the_scripts_used_last_come_first_also_in_the_next_tui(open_ctx, scripts):
+    async def scenario(app, pilot):
+        await to_scripts(app, pilot, scripts / "hello.sh")
+        await pilot.press("r")
+        await ended(pilot, app)
+        assert script_keys(app) == ["── last used (1) ──", "hello.sh", "── tools (2) ──", "fail.sh", "hello.sh"]
+        assert panel(app, "scripts").current() == str(scripts / "hello.sh")  # where it was, not in the new section
+
+    async def again(app, pilot):
+        await pilot.press("c")
+        await pilot.pause()
+        assert script_keys(app)[:2] == ["── last used (1) ──", "hello.sh"]
+        await pilot.press("r")  # the first row: the one used last
+        assert (await ended(pilot, app)).title_text == "script hello.sh"
+
+    drive(open_ctx(), scenario)
+    drive(open_ctx(), again)
+
+
+def test_only_the_last_five_are_shown_and_not_those_that_are_gone():
+    rows = [{"name": f"{n}.sh", "help": "", "folder": "tools", "path": f"/t/{n}.sh"} for n in range(8)]
+    shown = script_rows([("tools", rows)], ["/gone.sh"] + [f"/t/{n}.sh" for n in (7, 6, 5, 4, 3, 2)])
+    assert [cells[0] for _, cells in shown][:7] == ["── last used (5) ──", "7.sh", "6.sh", "5.sh", "4.sh", "3.sh",
+                                                    "── tools (8) ──"]
+    assert len({key for key, _ in shown}) == len(shown)  # a script in two sections: two rows
+
+
+def test_each_folder_has_its_section_and_enter_shows_the_details(open_ctx, scripts):
+    (scripts.parent / "familiar.toml").write_text(
+        RUNS + '\n[paths]\nscripts = "tools"\nscripts_gone = "gone"\nscripts_sd = "sd"\n')
+    (scripts.parent / "sd").mkdir()
+    (scripts.parent / "sd" / "hello.sh").write_text("# Hello [from] the card.\necho card\n")
 
     async def scenario(app, pilot):
-        app.action_scripts()
-        assert app.notified == [f"no scripts in {scripts}"]
-        scripts.rmdir()
-        app.action_scripts()
+        await to_scripts(app, pilot, scripts.parent / "sd" / "hello.sh")
+        assert script_keys(app) == ["── tools (2) ──", "fail.sh", "hello.sh", "── sd (1) ──", "hello.sh",
+                                    "── gone (no such folder) ──"]
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "script sd/hello.sh"
+        assert app.screen.lines[0] == "help:  Hello [from] the card."
+        await pilot.press("escape")
+        await pilot.press("r")  # the one highlighted, not the one of the same name
+        tab = await ended(pilot, app)
+        assert tab.title_text == "script sd/hello.sh" and tab.lines()[0] == "card"
+        assert script_keys(app)[:2] == ["── last used (1) ──", "sd/hello.sh"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_a_scripts_folder_the_panel_says_how_to_set_it_and_f5_finds_a_new_script(open_ctx, runs, home):
+    async def scenario(app, pilot):
+        await pilot.press("c", "r")
+        assert "no script to run" in app.notified
+        assert "no scripts folder" in panel(app, "scripts").note and "Set a folder" in panel(app, "scripts").note
+        (home / "mine").mkdir()
+        profiles.set_path("default", "scripts", str(home / "mine"))
+        app._reload_project()
+        assert panel(app, "scripts").note == "no scripts"
+        (home / "mine" / "new.sh").write_text("# New.\n")
+        await pilot.press("f5")
         await pilot.pause()
-        assert f"the scripts folder {scripts} is not a folder" in app.notified and len(app.screen_stack) == 1
+        assert script_keys(app) == ["new.sh"] and panel(app, "scripts").note == ""
 
     drive(open_ctx(), scenario)
 

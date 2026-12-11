@@ -136,8 +136,20 @@ def run(ctx, args):
 # --- scripts ----------------------------------------------------------------------------------------------------
 
 def script_list(ctx, args):
-    rows, folder = actions.script.list_all(ctx)
-    ctx.emit(rows, "\n".join(actions.script.lines(rows)) or f"no scripts in {folder}")
+    rows, where = actions.script.list_all(ctx)
+    every = actions.script.folders(ctx)
+    for folder in every:
+        if not folder.where.is_dir():
+            ctx.ui.notice(f"warning: the scripts folder {folder.where} ({folder.path_name}) is not a folder")
+    lines = actions.script.lines(rows)
+    if len(every) > 1:  # under the name of each folder, as the commands under their groups
+        shown = []
+        for row, line in zip(rows, lines):
+            if f"{row['folder']}:" not in shown:
+                shown.append(f"{row['folder']}:")
+            shown.append(f"  {line}")
+        lines = shown
+    ctx.emit(rows, "\n".join(lines) or f"no scripts in {where}")
 
 
 def script_run(ctx, args):
@@ -371,9 +383,10 @@ COMMANDS = (
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
               "(for scripts)", type=bool),
     ), extra=True),
-    Command("script list", "the scripts in the scripts folder, with what each does", script_list),
-    Command("script run", "run one script of the scripts folder: familiar script run NAME -- ARGS", script_run, (
-        Param("name", "the script: its file name, or without .py/.sh when that is clear", metavar="NAME"),
+    Command("script list", "the scripts of the scripts folders, with what each does", script_list),
+    Command("script run", "run one script of the scripts folders: familiar script run NAME -- ARGS", script_run, (
+        Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "
+              "two folders have it", metavar="NAME"),
         Param("--dry-run", "show what would run, run nothing", type=bool),
         Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
               "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),

@@ -1,17 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 """The panels of the TUI: a table with a title, and a note under it when there is something to say instead.
 
-A table may have sections (the Boards panel; the Commands panel when the commands have a group): a heading row
-over the rows of each, only when it has some. The cursor
-never stays on a heading: Up and Down go over it, and a heading is never "the highlighted row".
+A table may have sections (the Boards panel; the Commands panel when the commands have a group; the Scripts panel):
+a heading row over the rows of each. The cursor never stays on a heading: Up and Down go over it, and a heading is
+never "the highlighted row".
 """
 
+from rich.text import Text
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
-from .. import actions
+from .. import actions, project
 
 
 NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
@@ -125,7 +126,7 @@ class Panel(Vertical):
         table.clear()
         keys = []
         for key, cells in rows:
-            table.add_row(*cells, key=key)
+            table.add_row(*(Text(cell) for cell in cells), key=key)  # Text: a note or a help may hold [ ]
             keys.append(key)
         if before in keys:
             table.move_cursor(row=keys.index(before))
@@ -223,6 +224,41 @@ def board_rows(rows):
             found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "")))
             found.extend(entries)
     return found
+
+
+LAST_USED = 5  # how many scripts the section "last used" shows
+LAST = "*"  # the key of a row there starts with it: the same script has its own row in the section of its folder
+
+
+def script_path(key):
+    """The file of the script of a row of the panel Scripts (None: no row)."""
+    return key and key.removeprefix(LAST)
+
+
+def script_rows(folders, recent):
+    """The rows of the panel Scripts: (script, help), a key for each (the file). folders: [(title, rows, or None
+    when there is no such folder)]; recent: the files run last. First the ones used last, then a section for each
+    folder, under its name; one folder and nothing used yet: no headings. Folders with nothing to show come last."""
+    by_path = {r["path"]: r for _, rows in folders for r in rows or ()}
+    last = [by_path[path] for path in recent if path in by_path][:LAST_USED]
+    found = []
+    if last:
+        several = len(folders) > 1
+        found.append((SECTION + LAST, (f"── last used ({len(last)}) ──", "")))
+        found.extend((LAST + r["path"], (f"{r['folder']}/{r['name']}" if several else r["name"], r["help"]))
+                     for r in last)
+    for title, rows in sorted(folders, key=lambda folder: not folder[1]):
+        if last or len(folders) > 1:
+            count = "no such folder" if rows is None else len(rows)
+            found.append((f"{SECTION}/{title}", (f"── {title} ({count}) ──", "")))
+        found.extend((r["path"], (r["name"], r["help"])) for r in rows or ())
+    return found
+
+
+def script_lines(row, planned):
+    """The details of a script: what it does, its file, what runs and where (actions.script.plan, no arguments)."""
+    return [f"help:  {row['help'] or '-'}", f"file:  {row['path']}", f"runs:  {project.show(planned.step)}",
+            f"in:    {planned.cwd}"]
 
 
 def variant_rows(command, kind, rows):

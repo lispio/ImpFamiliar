@@ -221,11 +221,11 @@ def scripts(home):
 
 
 def test_scripts_are_listed_with_what_they_do(open_ctx, scripts):
-    rows, folder = actions.script.list_all(open_ctx())
-    assert folder == scripts.resolve()
-    assert rows == [{"name": "fail.sh", "help": "Fail on purpose."},
-                    {"name": "hello.sh", "help": "Say hello and the arguments."},
-                    {"name": "tool", "help": ""}]
+    rows, where = actions.script.list_all(open_ctx())
+    folder = scripts.resolve()
+    assert where == str(folder)
+    assert rows == [{"name": name, "help": text, "folder": folder.name, "path": str(folder / name)} for name, text in (
+        ("fail.sh", "Fail on purpose."), ("hello.sh", "Say hello and the arguments."), ("tool", ""))]
 
 
 def test_a_plan_runs_nothing(open_ctx, scripts):

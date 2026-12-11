@@ -14,6 +14,7 @@ from collections import deque
 
 from rich.text import Text
 from textual.containers import Vertical
+from textual.content import Content
 from textual.widgets import RichLog, TabPane
 
 MAX_LINES = 10_000
@@ -33,7 +34,8 @@ class Output:
 
     @property
     def mark(self):
-        return f"{MARKS[self.state]} {self.title_text}"
+        """For the title of the tab or tile: a Content, as the arguments in it may hold [ ]."""
+        return Content(f"{MARKS[self.state]} {self.title_text}")
 
     def add(self, text):
         """A line (on the app thread)."""

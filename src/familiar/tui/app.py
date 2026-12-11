@@ -29,7 +29,8 @@ from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_lines, presents_itself)
 from .output import Output, OutputPane, TabOutput, Tile
-from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
+from .panels import (Panel, board_rows, command_lines, command_rows, script_lines, script_path, script_rows,
+                     variant_rows)
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
@@ -40,7 +41,7 @@ MENUS = (
                             ("profile_path", "Set a folder (paths)"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
-    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts", "Scripts (list, run)"))),
+    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts_toggle", "Commands or scripts  c"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
                       ("zoom", "Zoom the output  z"))),
     ("help", "Help", (("keys", "Keys"),)),
@@ -53,7 +54,9 @@ KEYS = (
     "             (the boards also by themselves: [tui] boards_refresh, 2s if not set)",
     "p            switch the profile, in this TUI only (not while an action runs)",
     "Up, Down     the row before, the next row in a panel",
-    "r            run the highlighted command: its highlighted variant, on the highlighted board",
+    "c            the panel of the commands, or of the scripts (a click on its title too); r, R, d and Enter work",
+    "             on what it shows",
+    "r            run the highlighted command: its highlighted variant, on the highlighted board; or the script",
     "R            run it with options (Shift+r): the arguments after -- (args = true), save the output, stop",
     "             after a time; then Run or Dry run",
     "d            dry run: what would run, in a new tab; nothing runs",
@@ -77,7 +80,7 @@ KEYS = (
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
-                 "remove_board")
+                 "remove_board", "scripts_toggle")
 
 TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
 WAIT_S = 0.05
@@ -165,7 +168,7 @@ class PathScreen(ModalScreen):
         with Vertical():
             yield Static(f"a folder of profile {self.profile}: over the one of the project, e.g. {{scripts}} in "
                          "its commands; an empty folder takes the path away", classes="title", markup=False)
-            yield Input("scripts", placeholder="the name, e.g. scripts", id="name")
+            yield Input("scripts", placeholder="the name, e.g. scripts, or scripts_sd for one more folder", id="name")
             yield Input(self.folders.get("scripts", ""), placeholder="the folder, e.g. ~/dev/scripts", id="folder")
             with Horizontal():
                 yield Button("Save", id="save")
@@ -356,6 +359,8 @@ class FamiliarApp(App):
     #where { width: auto; padding: 0 1; color: $text-muted; }
     #panels { height: 1fr; }
     #boards, #right { width: 1fr; }
+    #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
+    #right.scripts #scripts { display: block; }
     #outputs { height: 1fr; display: none; }
     #tabs { height: 1fr; }
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
@@ -368,7 +373,7 @@ class FamiliarApp(App):
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
-                ("z", "zoom", "Zoom"),
+                ("z", "zoom", "Zoom"), ("c", "scripts_toggle", "Commands/scripts"),
                 ("p", "switch_profile", "Profile")]
 
     def __init__(self, ctx):
@@ -387,7 +392,9 @@ class FamiliarApp(App):
         self.view = "tabs"  # or "tiles"
         self.zoomed = False  # the output chosen has the whole window (z)
         self.before_zoom = None  # the widget that had the focus before
-        self.last_options = {}  # ("run", command), ("monitor", board) or ("script", name) -> the fields of
+        self.shows_scripts = False  # the panel Scripts in place of Commands and Variants (c)
+        self.scripts = {}  # file -> the row of each script in the panel (actions.script.rows_of)
+        self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
                                 # its options the last time, in this TUI only, never saved
 
     @property
@@ -406,13 +413,19 @@ class FamiliarApp(App):
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
+                yield Panel("Scripts", ("Script", "Help"), id="scripts")
         with Vertical(id="outputs"):
             yield TabbedContent(id="tabs")
         yield Footer()
 
     def on_mount(self):
+        self._title_panels()
         self.refresh_panels()
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
+
+    def notify(self, message, *, markup=False, **options):
+        """The text as it is: a path or a name in it may hold [ ]."""
+        super().notify(message, markup=markup, **options)
 
     def _failed(self, name, error):
         """As in the command line: the kind of the error in the log, its text (paths) only with --debug."""
@@ -456,6 +469,40 @@ class FamiliarApp(App):
         else:
             panel.show(command_rows(rows), "" if rows else "no commands")
         self.show_variants(panel.current())
+        self.show_scripts()
+
+    def _title_panels(self):
+        """Commands | Scripts as the title of both panels, the one shown marked; a click on a word shows it."""
+        for name in ("commands", "scripts"):
+            words = [f"[{'bold reverse ' if which == name else ''}@click=app.show_panel('{which}')]{which.title()}[/]"
+                     for which in ("commands", "scripts")]
+            self.query_one(f"#{name}", Panel).border_title = " | ".join(words)
+
+    def show_scripts(self):
+        """The scripts of every folder, under its name, and the ones used last."""
+        panel = self.query_one("#scripts", Panel)
+        try:
+            folders = [(f.title, actions.script.rows_of(f) if f.where.is_dir() else None)
+                       for f in actions.script.folders(self.ctx)]
+        except FamiliarError as e:  # no folder is set: not a failure
+            self.scripts = {}
+            panel.show([], f"{e}; here: the menu Profile, Set a folder (paths), the name scripts")
+            return
+        except OSError as e:
+            self.scripts = {}
+            panel.show([], f"the scripts cannot be read ({e.strerror})")
+            return
+        self.scripts = {row["path"]: row for _, rows in folders for row in rows or ()}
+        panel.show(script_rows(folders, actions.script.recent(self.ctx)), "" if self.scripts else "no scripts")
+
+    def action_scripts_toggle(self):
+        self.action_show_panel("commands" if self.shows_scripts else "scripts")
+
+    def action_show_panel(self, name):
+        """The panel of the commands (with their variants) or of the scripts; r, R, d and Enter work on it."""
+        self.shows_scripts = name == "scripts"
+        self.query_one("#right").set_class(self.shows_scripts, "scripts")
+        self.query_one(f"#{name}", Panel).query_one("DataTable").focus()
 
     def show_variants(self, name):
         """The variants of the command name (None: no command), with what is built or ready."""
@@ -488,6 +535,18 @@ class FamiliarApp(App):
             self.show_board(event.key)
         elif event.panel.id == "commands":
             self.show_command(event.key)
+        elif event.panel.id == "scripts":
+            self.show_script(script_path(event.key))
+
+    def show_script(self, path):
+        row = self.scripts[path]
+        try:
+            planned = actions.script.plan(self.ctx, f"{row['folder']}/{row['name']}")
+        except FamiliarError as e:  # e.g. not executable
+            self._failed("script details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.push_screen(InfoScreen(f"script {self._script_name(row)}", script_lines(row, planned)))
 
     def show_command(self, name):
         """What the command runs and where the paths it uses are (its scripts, its builds)."""
@@ -990,44 +1049,41 @@ class FamiliarApp(App):
 
         self.work("output remove", action, done)
 
-    def action_scripts(self):
-        """familiar script list, then script run: a script from the list, its options, Run or Dry run."""
-        try:
-            rows, folder = actions.script.list_all(self.ctx)
-        except FamiliarError as e:
-            self._failed("scripts", e)
-            self.notify(str(e), severity="error", timeout=10)
-            return
-        if not rows:
-            self.notify(f"no scripts in {folder}", severity="warning")
-            return
+    def _script(self):
+        """The row of the highlighted script, or None (and it is told)."""
+        row = self.scripts.get(script_path(self.query_one("#scripts", Panel).current()))
+        if row is None:
+            self.notify("no script to run", severity="warning")
+        return row
 
-        def chosen(index):
-            if index is not None:
-                self._script_options(rows[index]["name"])
+    def _script_name(self, row):
+        """The name of a script for the user: with its folder when there are several."""
+        several = len({r["folder"] for r in self.scripts.values()}) > 1
+        return f"{row['folder']}/{row['name']}" if several else row["name"]
 
-        self.push_screen(ChooseScreen("Run a script:", actions.script.lines(rows)), chosen)
-
-    def _script_options(self, name):
+    def _script_options(self, row):
+        """R on a script: its options in a dialog (with those of its last time), then Run or Dry run."""
         def answered(answer):
             if answer is not None:
-                self.last_options["script", name] = answer["fields"]
-                self._run_script(name, answer)
+                self.last_options["script", row["path"]] = answer["fields"]
+                self._run_script(row, answer["how"] == "dry", answer["extra"], answer["save"], answer["duration"],
+                                 answer["duration_text"])
 
-        self.push_screen(OptionsScreen(f"run script {name} with options", self._save_folder(),
-                                       self.last_options.get(("script", name)), args=True, script=True), answered)
+        self.push_screen(OptionsScreen(f"run script {self._script_name(row)} with options", self._save_folder(),
+                                       self.last_options.get(("script", row["path"])), args=True, script=True),
+                         answered)
 
-    def _run_script(self, name, options):
-        """options: as OptionsScreen gives them."""
-        dry, extra = options["how"] == "dry", options["extra"]
+    def _run_script(self, row, dry, extra=None, save=None, duration=None, duration_text=None):
+        """Run (or dry run) a script; the rest as in _start."""
+        name = self._script_name(row)
         title = f"script {name}" + (f" -- {shlex.join(extra)}" if extra else "")
 
         def action(ctx):
-            planned = actions.script.plan(ctx, name, extra)
+            planned = actions.script.plan(ctx, f"{row['folder']}/{row['name']}", extra)
             if dry:
                 return self._dry_tab(ctx, title, planned.cwd, [planned.step])
-            return self._run_tab(ctx, title, planned.path.name, lambda: actions.script.run(
-                ctx, planned, options["save"], options["duration"], options["duration_text"]))
+            return self._run_tab(ctx, title, planned.path.name,
+                                 lambda: actions.script.run(ctx, planned, save, duration, duration_text))
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
@@ -1192,10 +1248,19 @@ class FamiliarApp(App):
         self.refresh_panels()  # what is built now
 
     def action_run(self):
-        self._start(dry=False)
+        self._run_shown(dry=False)
 
     def action_dry_run(self):
-        self._start(dry=True)
+        self._run_shown(dry=True)
+
+    def _run_shown(self, dry):
+        """r, d: the highlighted row of the panel shown, a command or a script."""
+        if not self.shows_scripts:
+            self._start(dry)
+            return
+        row = self._script()
+        if row is not None:
+            self._run_script(row, dry)
 
     def _save_folder(self):
         """Where a save without a file goes, with ~ for the home folder."""
@@ -1204,6 +1269,11 @@ class FamiliarApp(App):
 
     def action_run_options(self):
         """R: the options of a run in a dialog (with those of the last time of the command), then Run or Dry run."""
+        if self.shows_scripts:
+            row = self._script()
+            if row is not None:
+                self._script_options(row)
+            return
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")

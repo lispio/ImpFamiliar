@@ -124,7 +124,12 @@ def check_paths(ctx):
             found.append(Finding("paths", "info", f"path builds: {folder} does not exist yet (the first build "
                                  "makes it)"))
         else:
-            what = "familiar script does not work" if name == "scripts" else f"the commands with {{{name}}} may fail"
+            if name == "scripts":
+                what = "familiar script does not work"
+            elif name.startswith("scripts_"):
+                what = "its scripts are not in familiar script list"
+            else:
+                what = f"the commands with {{{name}}} may fail"
             found.append(Finding("paths", "warning", f"path {name}: {folder} does not exist: {what}",
                                  f"make it, or give another folder for {name} (the profile, or --path)"))
     return found

@@ -3,6 +3,7 @@
 write its note, rename it, add a role or change what it means."""
 
 from textual.containers import Horizontal, Vertical
+from textual.content import Content  # a text as it is: it may hold [ ]
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
@@ -70,7 +71,7 @@ def role_of(option):
 def role_options(roles):
     """The options of a choice of role: no role first, then the roles defined with what they mean, then a new one."""
     return ([Option("(no role)", id=NO_ROLE)]
-            + [Option(f"{name}: {meaning}" if meaning else name, id=name) for name, meaning in roles.items()]
+            + [Option(Content(f"{name}: {meaning}" if meaning else name), id=name) for name, meaning in roles.items()]
             + [Option("+ new role", id=NEW_ROLE)])
 
 
@@ -255,7 +256,7 @@ class ExtraRolesScreen(ModalScreen):
         with Vertical():
             yield Static(f"extra roles of board {self.board_name} (role {self.main}) in this profile: chosen "
                          "only with --extra", classes="title", markup=False)
-            yield SelectionList(*((f"{r}: {meaning}" if meaning else r, r, r in self.current)
+            yield SelectionList(*((Content(f"{r}: {meaning}" if meaning else r), r, r in self.current)
                                   for r, meaning in self.roles.items()))
             with Horizontal():
                 yield Button("Save", id="save")

@@ -1,16 +1,19 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The scripts of a project: the files in its scripts folder, listed with what each does, and run one."""
+"""The scripts of a project: the files in its scripts folders (the paths scripts and scripts_*), listed with what
+each does, and run one; the ones run last are kept for the TUI."""
 
+import json
 import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import runner
+from .. import paths, runner
 from ..errors import ConfigError, UsageError
 from . import running
 
 _SKIP = ("__pycache__",)
+RECENT_KEPT = 20  # files remembered: more than are shown, as some may be of another project or gone
 
 
 @dataclass(frozen=True)
@@ -23,18 +26,55 @@ class Planned:
     arguments: int
 
 
-def folder(ctx):
-    """The folder of the scripts: the path scripts of the project (also from the profile or --path), or --path
-    scripts=DIR without a project."""
-    if ctx.project is not None and "scripts" in ctx.project.paths:
-        found = ctx.project.paths["scripts"]
-    elif ctx.flag_paths and "scripts" in ctx.flag_paths:
-        found = (ctx.cwd / Path(ctx.flag_paths["scripts"]).expanduser()).resolve()
+@dataclass(frozen=True)
+class Folder:
+    """A folder of scripts: the name of its path ("scripts", "scripts_sd"), its title (what the user sees and gives:
+    the name of the folder, with the one above it when two have the same), where it is."""
+
+    path_name: str
+    title: str
+    where: Path
+
+
+def is_scripts(path_name):
+    """A path of [paths] that holds scripts: scripts, scripts_sd, ..."""
+    return path_name == "scripts" or path_name.startswith("scripts_")
+
+
+def _titles(found):
+    """{name of the path: title} for {name of the path: folder}: short, but never the same twice."""
+    for title in (lambda name: found[name].name, lambda name: "/".join(found[name].parts[-2:]), lambda name: name):
+        titles = {name: title(name) for name in found}
+        if len(set(titles.values())) == len(titles):
+            return titles
+    return titles
+
+
+def folders(ctx):
+    """Every Folder of scripts, also one that does not exist: the path scripts, then scripts_* by name, of the
+    project (also from the profile or --path), or only --path without a project. The same folder once."""
+    if ctx.project is not None:
+        paths_now = ctx.project.paths
     else:
+        paths_now = {name: (ctx.cwd / Path(given).expanduser()).resolve()
+                     for name, given in (ctx.flag_paths or {}).items()}
+    found = {}
+    for name in sorted(filter(is_scripts, paths_now)):  # "scripts" comes first by itself
+        if paths_now[name] not in found.values():
+            found[name] = paths_now[name]
+    if not found:
         raise ConfigError("no scripts folder: scripts in [paths] of the project or the profile, "
                           "or --path scripts=DIR")
-    if not found.is_dir():
-        raise ConfigError(f"the scripts folder {found} is not a folder")
+    titles = _titles(found)
+    return [Folder(name, titles[name], where) for name, where in found.items()]
+
+
+def _existing(ctx):
+    """The folders that exist; an error when there is none."""
+    every = folders(ctx)
+    found = [f for f in every if f.where.is_dir()]
+    if not found:
+        raise ConfigError(f"the scripts folder {every[0].where} is not a folder")
     return found
 
 
@@ -65,10 +105,16 @@ def describe(path):
     return ""
 
 
+def rows_of(folder):
+    """The scripts of a Folder: name, what each does (help), the title of the folder, the file (path)."""
+    return [{"name": p.name, "help": describe(p), "folder": folder.title, "path": str(p)}
+            for p in _scripts(folder.where)]
+
+
 def list_all(ctx):
-    """(rows: name and what each does, the folder)."""
-    where = folder(ctx)
-    return [{"name": p.name, "help": describe(p)} for p in _scripts(where)], where
+    """(the rows of every folder that exists, where they are, as text)."""
+    found = _existing(ctx)
+    return [row for folder in found for row in rows_of(folder)], ", ".join(str(f.where) for f in found)
 
 
 def lines(rows):
@@ -77,18 +123,25 @@ def lines(rows):
     return [f"{r['name']:<{width}}  {r['help']}".rstrip() for r in rows]
 
 
-def _find(where, name):
-    if not name or "/" in name or name in (".", ".."):
-        raise UsageError(f"'{name}': give the name of a script in {where} (see: familiar script list)")
-    path = where / name
-    if path.is_file():
-        return path
-    found = [p for p in _scripts(where) if p.stem == name]
-    if len(found) == 1:
-        return found[0]
-    if found:
-        raise UsageError(f"several scripts are named '{name}': {', '.join(p.name for p in found)}; give the whole name")
-    raise UsageError(f"no script '{name}' in {where}; see: familiar script list")
+def _find(found, name):
+    """The file of the script NAME, or FOLDER/NAME, in the folders found. The whole file name goes before the name
+    without its suffix."""
+    in_folder, _, file_name = name.rpartition("/")
+    chosen = [f for f in found if in_folder in ("", f.title, f.path_name)]
+    if not chosen or file_name in ("", ".", ".."):
+        raise UsageError(f"'{name}': give the name of a script in {', '.join(str(f.where) for f in found)} "
+                         "(see: familiar script list)")
+    matches = [(f, f.where / file_name) for f in chosen if (f.where / file_name).is_file()]
+    matches = matches or [(f, p) for f in chosen for p in _scripts(f.where) if p.stem == file_name]
+    if len(matches) == 1:
+        return matches[0][1]
+    if not matches:
+        raise UsageError(f"no script '{name}' in {', '.join(str(f.where) for f in chosen)}; see: familiar script list")
+    if len({f.title for f, _ in matches}) == 1:
+        shown = [p.name for _, p in matches]
+    else:
+        shown = [f"{f.title}/{p.name}" for f, p in matches]
+    raise UsageError(f"several scripts are named '{name}': {', '.join(shown)}; give the whole name")
 
 
 def _command_for(path):
@@ -101,9 +154,31 @@ def _command_for(path):
     raise UsageError(f"{path.name} is not executable: chmod +x it, or name it .py or .sh")
 
 
+def _recent_file(profile):
+    return paths.state_dir() / f"recent-scripts-{profile}.json"
+
+
+def recent(ctx):
+    """The files of the scripts run last in this profile, the newest first (some may be gone)."""
+    try:
+        found = json.loads(_recent_file(ctx.profile).read_text(encoding="utf-8"))["scripts"]
+        return [path for path in found if isinstance(path, str)]
+    except (OSError, ValueError, KeyError, TypeError):  # none yet, or not readable: only a help, never an error
+        return []
+
+
+def _remember(ctx, path):
+    found = [str(path)] + [p for p in recent(ctx) if p != str(path)]
+    try:
+        paths.write_private(_recent_file(ctx.profile),
+                            json.dumps({"schema": 1, "scripts": found[:RECENT_KEPT]}, indent=2) + "\n")
+    except OSError as e:
+        ctx.log.warning("the scripts run last cannot be kept (%s)", e.strerror)
+
+
 def plan(ctx, name, extra=None):
-    """What running the script NAME with the arguments extra would run (nothing runs yet)."""
-    path = _find(folder(ctx), name)
+    """What running the script NAME (or FOLDER/NAME) with the arguments extra would run (nothing runs yet)."""
+    path = _find(_existing(ctx), name)
     extra = list(extra or [])
     cwd = ctx.project.workdir if ctx.project is not None else ctx.cwd
     return Planned(path, _command_for(path) + extra, cwd, len(extra))
@@ -115,6 +190,7 @@ def run(ctx, planned, save=None, duration=None, duration_text=None):
     ctx.log.info("script: %s (%d argument%s)", planned.path.name, planned.arguments,
                  "" if planned.arguments == 1 else "s")
     ctx.log.debug("script path: %s", planned.path)
+    _remember(ctx, planned.path)
     try:
         result = runner.run([planned.step], planned.cwd, save=save_file, duration=duration, out=ctx.ui.output,
                             stop=ctx.ui.stop, direct=ctx.ui.direct)
