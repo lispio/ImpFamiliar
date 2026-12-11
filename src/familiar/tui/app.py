@@ -40,7 +40,7 @@ MENUS = (
                             ("profile_path", "Set a folder (paths)"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
-    ("commands", "Commands", (("outputs", "Outputs (list, remove)"),)),
+    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts", "Scripts (list, run)"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
                       ("zoom", "Zoom the output  z"))),
     ("help", "Help", (("keys", "Keys"),)),
@@ -257,12 +257,12 @@ class OptionsScreen(ModalScreen):
     OptionsScreen Button { margin-right: 2; }
     """
 
-    def __init__(self, title, folder, last=None, args=None, monitor=False):
+    def __init__(self, title, folder, last=None, args=None, monitor=False, script=False):
         """folder: where a save without a file goes, as shown; args: None for a monitor; True or False: the command
-        takes arguments after -- or not."""
+        takes arguments after -- or not; script: a script, not a command (it has no default_args)."""
         super().__init__()
         self.title_text, self.folder, self.last = title, folder, dict(last or {})
-        self.args, self.monitor = args, monitor
+        self.args, self.monitor, self.script = args, monitor, script
 
     def compose(self):
         last = self.last
@@ -270,11 +270,15 @@ class OptionsScreen(ModalScreen):
             yield Static(self.title_text, classes="title", markup=False)
             if not self.monitor:
                 takes = bool(self.args)
-                yield Static("arguments after -- (empty: none, not its default_args)" if takes else
-                             "arguments after --: this command takes none (args = true in familiar.toml)",
-                             classes="label", markup=False)
-                yield Input(last.get("args", "") if takes else "", placeholder="e.g. -s sample.basic.helloworld",
-                            id="args", disabled=not takes)
+                if self.script:
+                    label, example = "arguments after -- (empty: none)", 'e.g. /media/card --name "two words"'
+                else:
+                    label = ("arguments after -- (empty: none, not its default_args)" if takes else
+                             "arguments after --: this command takes none (args = true in familiar.toml)")
+                    example = "e.g. -s sample.basic.helloworld"
+                yield Static(label, classes="label", markup=False)
+                yield Input(last.get("args", "") if takes else "", placeholder=example, id="args",
+                            disabled=not takes)
             yield Checkbox("save the output, each line with the time of the computer", last.get("save", False),
                            id="save", classes="label")
             yield Input(last.get("file", ""), placeholder=f"the file; empty: a new file in {self.folder}/",
@@ -383,8 +387,8 @@ class FamiliarApp(App):
         self.view = "tabs"  # or "tiles"
         self.zoomed = False  # the output chosen has the whole window (z)
         self.before_zoom = None  # the widget that had the focus before
-        self.last_options = {}  # ("run", command) or ("monitor", board) -> the fields of its options the last
-                                # time (R, o), in this TUI only, never saved
+        self.last_options = {}  # ("run", command), ("monitor", board) or ("script", name) -> the fields of
+                                # its options the last time, in this TUI only, never saved
 
     @property
     def busy(self):
@@ -986,6 +990,47 @@ class FamiliarApp(App):
 
         self.work("output remove", action, done)
 
+    def action_scripts(self):
+        """familiar script list, then script run: a script from the list, its options, Run or Dry run."""
+        try:
+            rows, folder = actions.script.list_all(self.ctx)
+        except FamiliarError as e:
+            self._failed("scripts", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        if not rows:
+            self.notify(f"no scripts in {folder}", severity="warning")
+            return
+
+        def chosen(index):
+            if index is not None:
+                self._script_options(rows[index]["name"])
+
+        self.push_screen(ChooseScreen("Run a script:", actions.script.lines(rows)), chosen)
+
+    def _script_options(self, name):
+        def answered(answer):
+            if answer is not None:
+                self.last_options["script", name] = answer["fields"]
+                self._run_script(name, answer)
+
+        self.push_screen(OptionsScreen(f"run script {name} with options", self._save_folder(),
+                                       self.last_options.get(("script", name)), args=True, script=True), answered)
+
+    def _run_script(self, name, options):
+        """options: as OptionsScreen gives them."""
+        dry, extra = options["how"] == "dry", options["extra"]
+        title = f"script {name}" + (f" -- {shlex.join(extra)}" if extra else "")
+
+        def action(ctx):
+            planned = actions.script.plan(ctx, name, extra)
+            if dry:
+                return self._dry_tab(ctx, title, planned.cwd, [planned.step])
+            return self._run_tab(ctx, title, planned.path.name, lambda: actions.script.run(
+                ctx, planned, options["save"], options["duration"], options["duration_text"]))
+
+        self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
+
     def action_trust(self):
         def done(result):
             data, already = result
@@ -1114,28 +1159,37 @@ class FamiliarApp(App):
             title += f" · {planned.target.describe()}" if planned.target else ""
             if dry:
                 data = actions.run.dry_run(ctx, planned)
-                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
                 where = f" (board: {data['board']})" if data["board"] else ""
-                for line in [f"in {data['workdir']}{where}:"] + [f"  {project.show(s)}" for s in data["steps"]]:
-                    out.line(line)
-                return out, "ok"
-            out = self.from_thread(self._new_output, ctx.ui, title)
-            try:
-                result = actions.run.run(ctx, planned, save, duration, duration_text)
-            except FamiliarError as e:
-                out.note(f"familiar: {e}")
-                self.from_thread(self._mark, out.output, "error")
-                raise
-            if result.status == "ok":
-                out.note(f"familiar: {planned.label}: done")
-            return out, result.status
+                return self._dry_tab(ctx, title, data["workdir"] + where, data["steps"])
+            return self._run_tab(ctx, title, planned.label,
+                                 lambda: actions.run.run(ctx, planned, save, duration, duration_text))
 
-        def done(result):
-            out, state = result
-            self._mark(out.output, state)
-            self.refresh_panels()  # what is built now
+        self.work(name, action, self._run_ended, here=command)
 
-        self.work(name, action, done, here=command)
+    def _dry_tab(self, ctx, title, where, steps):
+        """What would run, in a new tab; (its TabOutput, state). From the worker of the action."""
+        out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
+        for line in [f"in {where}:"] + [f"  {project.show(step)}" for step in steps]:
+            out.line(line)
+        return out, "ok"
+
+    def _run_tab(self, ctx, title, label, run):
+        """run() (it gives a runner.Result) with its output in a new tab; (its TabOutput, state). From the worker."""
+        out = self.from_thread(self._new_output, ctx.ui, title)
+        try:
+            result = run()
+        except FamiliarError as e:
+            out.note(f"familiar: {e}")
+            self.from_thread(self._mark, out.output, "error")
+            raise
+        if result.status == "ok":
+            out.note(f"familiar: {label}: done")
+        return out, result.status
+
+    def _run_ended(self, result):
+        out, state = result
+        self._mark(out.output, state)
+        self.refresh_panels()  # what is built now
 
     def action_run(self):
         self._start(dry=False)

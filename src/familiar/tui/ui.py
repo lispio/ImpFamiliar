@@ -80,7 +80,7 @@ class ChooseScreen(ModalScreen):
             if self.source:
                 yield Static(f"asked by: {self.source}", classes="source", markup=False)
             yield Static(self.question, classes="question", markup=False)
-            yield OptionList(*self.options)
+            yield OptionList(*self.options, markup=False)  # a text may hold [ ]
 
     def on_mount(self):
         options = self.query_one(OptionList)

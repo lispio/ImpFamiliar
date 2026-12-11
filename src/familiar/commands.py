@@ -137,9 +137,7 @@ def run(ctx, args):
 
 def script_list(ctx, args):
     rows, folder = actions.script.list_all(ctx)
-    width = max((len(r["name"]) for r in rows), default=0)
-    text = "\n".join(f"{r['name']:<{width}}  {r['help']}".rstrip() for r in rows)
-    ctx.emit(rows, text or f"no scripts in {folder}")
+    ctx.emit(rows, "\n".join(actions.script.lines(rows)) or f"no scripts in {folder}")
 
 
 def script_run(ctx, args):

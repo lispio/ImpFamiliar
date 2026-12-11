@@ -1740,6 +1740,77 @@ def test_no_outputs_dialog_while_a_command_runs_but_a_monitor_does_not_matter(op
     drive(open_ctx(), scenario)
 
 
+# --- the scripts ------------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def scripts(runs):
+    """The scripts folder of runs: one script that says its arguments, one that fails."""
+    path = runs / "familiar.toml"
+    path.write_text(RUNS + '\n[paths]\nscripts = "tools"\n')
+    (runs / "tools").mkdir()
+    (runs / "tools" / "hello.sh").write_text('#!/bin/sh\n# Say [hello] to the arguments.\necho "hello $@"\n')
+    (runs / "tools" / "fail.sh").write_text("# Fail.\nexit 3\n")
+    return runs / "tools"
+
+
+async def script_options(app, pilot, downs):
+    """Commands, Scripts, the script downs below the first one: the dialog of its options."""
+    await from_menu(app, pilot, "commands", 1)
+    await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+    assert app.screen.options == ["fail.sh   Fail.", "hello.sh  Say [hello] to the arguments."]
+    await pilot.press(*["down"] * downs, "enter")
+    await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+    return app.screen
+
+
+def test_a_script_from_the_list_runs_with_the_arguments_and_they_are_there_again(open_ctx, scripts):
+    async def scenario(app, pilot):
+        screen = await script_options(app, pilot, 1)
+        screen.query_one("#args", Input).value = "'a  b' c"
+        await pilot.press("enter")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "script hello.sh -- 'a  b' c" and tab.state == "ok"
+        assert tab.lines() == ["hello a  b c", "familiar: hello.sh: done"]
+        screen = await script_options(app, pilot, 1)
+        assert screen.query_one("#args", Input).value == "'a  b' c"
+        await pilot.click("#dry")
+        await until(pilot, lambda: shown_tab(app) is not tab)
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: script hello.sh -- 'a  b' c"
+        assert tab.lines() == [f"in {scripts.parent}:", f"  bash {scripts / 'hello.sh'} 'a  b' c"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_script_that_fails_says_so_and_a_save_has_its_name(open_ctx, scripts, home):
+    async def scenario(app, pilot):
+        screen = await script_options(app, pilot, 0)
+        screen.query_one("#save").value = True
+        await pilot.pause()
+        await pilot.click("#run")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "script fail.sh" and tab.state == "failed"
+        assert tab.lines()[-1] == "familiar: fail.sh: failed with exit code 3"
+        assert [f.name.startswith("script-fail-") for f in saved(home)] == [True]
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_a_scripts_folder_or_scripts_it_says_so_and_opens_nothing(open_ctx, scripts):
+    for path in scripts.iterdir():
+        path.unlink()
+
+    async def scenario(app, pilot):
+        app.action_scripts()
+        assert app.notified == [f"no scripts in {scripts}"]
+        scripts.rmdir()
+        app.action_scripts()
+        await pilot.pause()
+        assert f"the scripts folder {scripts} is not a folder" in app.notified and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
 # --- the groups of the commands, their details ---------------------------------------------------------------------
 
 GROUPED = """\

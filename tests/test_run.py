@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 import io
 import json
+import os
 import re
 import stat
 import threading
@@ -331,6 +332,23 @@ def test_a_stop_given_before_runs_nothing(tmp_path):
 
 def test_without_a_stop_the_time_limit_still_ends_it(tmp_path):
     assert runner.run([["sleep", "30"]], tmp_path, duration=0.3, stop=threading.Event()).status == "stopped"
+
+
+def test_not_direct_a_program_has_no_input_and_takes_nothing_from_the_terminal(tmp_path):
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"keys of the view\n")
+    before = os.dup(0)
+    os.dup2(read_end, 0)  # the input of the tests is now a pipe with a line waiting, as a terminal
+    try:
+        out = io.BytesIO()
+        step = ["sh", "-c", "read line || line=nothing; echo \"$line\""]
+        assert runner.run([step], tmp_path, out=out, direct=False).status == "ok"
+        assert out.getvalue() == b"nothing\n"
+        assert os.read(read_end, 100) == b"keys of the view\n"  # still there
+    finally:
+        os.dup2(before, 0)
+        for fd in (before, read_end, write_end):
+            os.close(fd)
 
 
 def test_not_direct_the_output_comes_through_the_pipe_without_a_save(tmp_path, capfd):

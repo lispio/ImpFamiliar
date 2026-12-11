@@ -105,7 +105,8 @@ def _wait(proc, deadline, stop):
 def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, out=None, stop=None, direct=True):
     """Run the steps one after another; the first that fails, or a stop, ends the run.
     out: where the output goes (default: stdout); stop: an Event a view sets to stop the run; direct: without a
-    save, programs write to the terminal themselves (False: always through the pipe to out)."""
+    save, programs write to the terminal themselves (False: always through the pipe to out, and they have no input:
+    the terminal belongs to the view, a program that reads would take its keys)."""
     out = sys.stdout.buffer if out is None else out
     deadline = time.monotonic() + duration if duration else None
     for number, step in enumerate(steps, 1):
@@ -117,6 +118,8 @@ def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, o
         piped = save is not None or not direct
         if piped:
             options.update(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if not direct:
+            options["stdin"] = subprocess.DEVNULL
         try:
             proc = subprocess.Popen(step, **options)
         except FileNotFoundError:

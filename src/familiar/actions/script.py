@@ -71,6 +71,12 @@ def list_all(ctx):
     return [{"name": p.name, "help": describe(p)} for p in _scripts(where)], where
 
 
+def lines(rows):
+    """The rows of list_all as lines to read (the command line and the TUI)."""
+    width = max((len(r["name"]) for r in rows), default=0)
+    return [f"{r['name']:<{width}}  {r['help']}".rstrip() for r in rows]
+
+
 def _find(where, name):
     if not name or "/" in name or name in (".", ".."):
         raise UsageError(f"'{name}': give the name of a script in {where} (see: familiar script list)")
