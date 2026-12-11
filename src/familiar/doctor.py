@@ -15,7 +15,7 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, card, profiles, project, trust
+from . import boards, card, pipeline, profiles, project, trust
 from .errors import ConfigError
 from .template import expand
 
@@ -43,22 +43,28 @@ def check_python():
 
 
 def check_configuration(ctx):
-    files = 1 + (ctx.user_path is not None) + (ctx.project_path is not None)
+    files = 1 + (ctx.user_path is not None) + (ctx.project_path is not None) + bool(
+        ctx.project and ctx.project.pipelines)
     found = [Finding("configuration", "ok", f"configuration: {files} file(s) valid (profile {ctx.profile})")]
     if ctx.project_path is None:
         found.append(Finding("configuration", "info", "no project configuration: familiar run has no commands",
                              "familiar.toml here or above, --config FILE, config in the profile, or a new one: "
                              "familiar config init"))
+    elif pipeline.name_problem(ctx.project):
+        found.append(Finding("configuration", "warning", pipeline.name_problem(ctx.project),
+                             "write the same name in both files"))
     return found
 
 
 def check_trust(ctx):
     if ctx.project_path is None:
         return []
-    if trust.is_trusted(ctx.profile, ctx.project_path):
-        return [Finding("trust", "ok", f"{ctx.project_path.name} is trusted")]
-    return [Finding("trust", "warning", f"{ctx.project_path.name} is not trusted: its commands ask first",
-                    "read its commands and trust it: familiar config trust")]
+    files = [(ctx.project_path, "commands")]
+    if ctx.project.pipelines:
+        files.append((ctx.project.pipelines.path, "pipelines"))
+    return [Finding("trust", "ok", f"{path.name} is trusted") if trust.is_trusted(ctx.profile, path) else
+            Finding("trust", "warning", f"{path.name} is not trusted: its {what} ask first",
+                    f"read its {what} and trust it: familiar config trust") for path, what in files]
 
 
 def _program_problem(program, workdir):

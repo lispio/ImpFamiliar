@@ -37,9 +37,12 @@ def test_the_examples_are_valid_without_their_comment_sign(home):
     path = home / "work" / "familiar.toml"
     text = re.sub(r"^#(?=\S)", "", starter.text("lab"), flags=re.MULTILINE)
     path.write_text(text)
+    # the file of the pipelines is shown whole, in a comment
+    shown = re.findall(r"^#     (.*)$", starter.text("lab"), flags=re.MULTILINE)
+    (home / "work" / "pipelines.toml").write_text("\n".join(shown))
     proj = project.load(path)
     assert list(proj.commands) == ["hello", "build", "flash"] and list(proj.roles) == ["node"]
-    assert list(proj.pipelines) == ["check"] and len(proj.pipelines["check"].steps) == 3
+    assert proj.pipelines.project == "lab" and len(proj.pipelines.by_name["check"].steps) == 3
     assert list(proj.types) == ["esp32c6-usb"] and list(proj.card.devices) == ["sensor-node"]
     assert set(proj.paths) == {"builds", "scripts", "wiring"} and proj.card.notes == "doc/notes.txt"
 

@@ -18,6 +18,10 @@ LAB = """\
 [familiar]
 format = "v1"
 
+[project]
+name = "Lab"
+pipelines = "pipelines.toml"
+
 [paths]
 scripts = "{project}/scripts"
 
@@ -70,8 +74,11 @@ run = ["echo", "follow"]
 """
 
 
+HEAD = '[familiar]\nformat = "v1"\n\n[project]\nname = "Lab"\n'
+
+
 def pipeline(*steps):
-    return LAB + '\n[[pipelines]]\nname = "check"\nhelp = "the whole check"\nsteps = [\n' + "".join(
+    return HEAD + '\n[[pipelines]]\nname = "check"\nhelp = "the whole check"\nsteps = [\n' + "".join(
         f"    {{ {step} }},\n" for step in steps) + "]\n"
 
 
@@ -85,7 +92,8 @@ FULL = pipeline('run = "test", args = ["-s", "{builds}/one"]', 'run = "build", v
 def lab(home, monkeypatch):
     """The project; desk (node) connected, shelf (node) not; old has no role and does not present itself."""
     work = home / "work"
-    (work / "familiar.toml").write_text(FULL)
+    (work / "familiar.toml").write_text(LAB)
+    (work / "pipelines.toml").write_text(FULL)
     (work / "scripts").mkdir()
     (work / "scripts" / "report.py").write_text("# makes a report\n")
     connected = [DESK]
@@ -101,7 +109,8 @@ def lab(home, monkeypatch):
 
 
 def write(home, *steps):
-    (home / "work" / "familiar.toml").write_text(pipeline(*steps))
+    (home / "work" / "familiar.toml").write_text(LAB)
+    (home / "work" / "pipelines.toml").write_text(pipeline(*steps))
 
 
 def cli(capfd, *argv):
@@ -124,10 +133,26 @@ def test_the_list_shows_the_steps(capfd, lab):
 
 
 def test_a_project_without_pipelines(capfd, lab, home):
-    (home / "work" / "familiar.toml").write_text(LAB)
+    (home / "work" / "familiar.toml").write_text(LAB.replace('pipelines = "pipelines.toml"\n', ""))
     assert cli(capfd, "pipeline", "list")[1].strip() == "no pipelines"
     code, out, err = cli(capfd, "pipeline", "run", "check", "--dry-run")
-    assert code == EXIT_USAGE and "no pipeline 'check' in familiar.toml" in err
+    assert code == EXIT_USAGE and "familiar.toml names no file of pipelines" in err
+
+
+def test_a_pipeline_that_is_not_there(capfd, lab):
+    code, out, err = cli(capfd, "pipeline", "run", "chek", "--dry-run")
+    assert code == EXIT_USAGE and "no pipeline 'chek' in pipelines.toml (pipelines: check)" in err
+
+
+def test_the_name_of_another_project_is_a_warning(capfd, lab, home):
+    path = home / "work" / "pipelines.toml"
+    path.write_text(FULL.replace('name = "Lab"', 'name = "Garden"'))
+    warning = "pipelines.toml is of the project 'Garden', familiar.toml of 'Lab'"
+    code, out, err = cli(capfd, "pipeline", "list")
+    assert code == EXIT_OK and f"warning: {warning}" in err and "check" in out
+    assert warning in cli(capfd, "doctor")[1]
+    path.write_text(FULL)
+    assert "warning" not in cli(capfd, "pipeline", "list")[2] and warning not in cli(capfd, "doctor")[1]
 
 
 def test_a_dry_run_shows_every_step_with_its_boards_and_runs_nothing(capfd, lab, home):
@@ -224,11 +249,24 @@ def test_a_script_that_is_not_there_is_a_problem(open_ctx, lab, home):
     assert "no script 'gone'" in plan(open_ctx())["problems"][0]
 
 
-def test_the_question_about_trust_shows_the_pipelines(open_ctx, lab):
+def test_each_file_is_trusted_on_its_own(open_ctx, lab, home):
+    ctx = open_ctx(True, True)
+    data, already = actions.config.trust(ctx)
+    assert data["pipelines_file"] == str(home / "work" / "pipelines.toml") and not already
+    question, shown = ctx.ui.asked[1]
+    assert question == "Trust pipelines.toml and let familiar run these pipelines in profile default?"
+    assert shown[1:3] == ["  check:", "    test -- -s '{builds}/one'"]
+    write(home, 'run = "test"')  # only this file changed: only it is asked about, and the commands go on
     ctx = open_ctx(True)
-    actions.config.trust(ctx)
-    shown = ctx.ui.asked[0][1]
-    assert shown[shown.index("and these pipelines:") + 1:][:2] == ["  check:", "    test -- -s '{builds}/one'"]
+    data = actions.config.check(ctx)
+    assert data["project_trusted"] and not data["pipelines_trusted"]
+    assert not actions.config.trust(ctx)[1] and len(ctx.ui.asked) == 1
+    assert actions.config.trust(open_ctx())[1]
+
+
+def test_the_configuration_check_and_the_doctor_tell_about_the_file(capfd, lab, home):
+    assert f"pipelines:      {home / 'work' / 'pipelines.toml'}" in cli(capfd, "config", "check")[1]
+    assert "pipelines.toml is not trusted: its pipelines ask first" in cli(capfd, "doctor")[1]
 
 
 @pytest.mark.parametrize("step, message", [
@@ -277,6 +315,39 @@ def test_what_never_ends_needs_a_duration_unless_it_is_the_last_step(home, step)
     ('[pipelines]\nname = "x"\n', "must be a list of entries: [[pipelines]]"),
 ])
 def test_a_wrong_pipeline_is_an_error_when_the_file_is_read(capfd, home, text, message):
-    (home / "work" / "familiar.toml").write_text(LAB + "\n" + text)
+    (home / "work" / "familiar.toml").write_text(LAB)
+    (home / "work" / "pipelines.toml").write_text(HEAD + "\n" + text)
+    code, out, err = cli(capfd, "config", "check")
+    assert code == EXIT_CONFIG and "pipelines.toml: " in err and message in err
+
+
+@pytest.mark.parametrize("text, message", [
+    ('[familiar]\nformat = "v1"\n', "pipelines.toml: [project]: name is required"),
+    ('[familiar]\nformat = "v1"\n[project]\nname = " "\n', "pipelines.toml: [project]: name is required"),
+    ('[familiar]\nformat = "v1"\n[project]\nname = "Lab"\nhelp = "x"\n', "unknown key 'help' in [project]"),
+    (HEAD + '[[commands]]\nname = "x"\n', "unknown table [commands]"),
+    ('[project]\nname = "Lab"\n', "not a familiar configuration"),
+])
+def test_a_wrong_file_is_an_error(capfd, lab, home, text, message):
+    (home / "work" / "pipelines.toml").write_text(text)
     code, out, err = cli(capfd, "config", "check")
     assert code == EXIT_CONFIG and message in err
+
+
+@pytest.mark.parametrize("name, message", [
+    ("gone.toml", "pipelines: gone.toml: no such file"),
+    ("../other.toml", "pipelines: ../other.toml is outside its folder"),
+    ("/tmp/pipelines.toml", "pipelines must be a file in the folder of the project"),
+    ("", "pipelines must be a file in the folder of the project"),
+])
+def test_the_file_must_be_in_the_folder_of_the_project(capfd, home, name, message):
+    (home / "work" / "familiar.toml").write_text(LAB.replace("pipelines.toml", name))
+    (home / "other.toml").write_text(HEAD)
+    code, out, err = cli(capfd, "config", "check")
+    assert code == EXIT_CONFIG and message in err
+
+
+def test_pipelines_in_the_project_configuration_say_where_they_belong(capfd, home):
+    (home / "work" / "familiar.toml").write_text(LAB + '\n[[pipelines]]\nname = "x"\n')
+    code, out, err = cli(capfd, "config", "check")
+    assert code == EXIT_CONFIG and 'a file of their own, named in [project]: pipelines = "pipelines.toml"' in err

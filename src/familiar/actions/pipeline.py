@@ -4,7 +4,7 @@ boards."""
 
 from dataclasses import dataclass
 
-from .. import boards, pick, profiles, project
+from .. import boards, pick, pipeline, profiles, project
 from ..errors import FamiliarError, UsageError
 from ..template import expand
 from . import board, config, script
@@ -32,17 +32,28 @@ class Planned:
         return [f"step {n}, {s.step.label()}: {s.problem}" for n, s in enumerate(self.steps, 1) if s.problem]
 
 
+def _of(ctx, proj):
+    """{name: pipeline.Pipeline} of the project, {} without a file of them; a warning when it names another project."""
+    problem = pipeline.name_problem(proj)
+    if problem:
+        ctx.ui.notice(f"warning: {problem}")
+    return proj.pipelines.by_name if proj.pipelines else {}
+
+
 def list_all(ctx):
     """The pipelines of the project: name, help, the steps in a few words each."""
-    proj = config.need_project(ctx)
-    return [{"name": p.name, "help": p.help, "steps": [s.label() for s in p.steps]} for p in proj.pipelines.values()]
+    found = _of(ctx, config.need_project(ctx))
+    return [{"name": p.name, "help": p.help, "steps": [s.label() for s in p.steps]} for p in found.values()]
 
 
-def _find(proj, name):
-    if name not in proj.pipelines:
-        known = f" (pipelines: {', '.join(proj.pipelines)})" if proj.pipelines else ""
-        raise UsageError(f"no pipeline '{name}' in {proj.path.name}{known}")
-    return proj.pipelines[name]
+def _find(ctx, proj, name):
+    if proj.pipelines is None:
+        raise UsageError(f'{proj.path.name} names no file of pipelines: pipelines = "pipelines.toml" in [project]')
+    found = _of(ctx, proj)
+    if name not in found:
+        known = f" (pipelines: {', '.join(found)})" if found else ""
+        raise UsageError(f"no pipeline '{name}' in {proj.pipelines.path.name}{known}")
+    return found[name]
 
 
 def _fits(name, step, roles, extra):
@@ -118,7 +129,7 @@ def plan(ctx, name):
     """What the pipeline would run and on which boards (Planned); nothing runs. What keeps it from running is in its
     problems, so the whole list can be shown all the same."""
     proj = config.need_project(ctx)
-    found = _find(proj, name)
+    found = _find(ctx, proj, name)
     collection, roles, extra = boards.load(), profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
     on_board = [s for s in found.steps if s.role]
     wanted = {b for b in collection if any(_fits(b, s, roles, extra) for s in on_board)}

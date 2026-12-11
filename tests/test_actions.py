@@ -54,7 +54,7 @@ def test_trust_needs_a_project(open_ctx):
 def test_trust_shows_the_commands_and_trusts_after_a_yes(open_ctx, project_file):
     ctx = open_ctx(True)
     data, already = actions.config.trust(ctx)
-    assert data == {"file": str(project_file.resolve()), "trusted": True} and not already
+    assert data == {"file": str(project_file.resolve()), "pipelines_file": None, "trusted": True} and not already
     question, details = ctx.ui.asked[0]
     assert question == "Trust familiar.toml and let familiar run these commands in profile default?"
     assert details[0].endswith("familiar.toml defines these commands:")

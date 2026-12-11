@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: Apache-2.0
+# The pipelines of the Zephyr samples: the commands of familiar.toml, one after another.
+#
+#   familiar pipeline list
+#   familiar pipeline run check --dry-run   # what it would run, and on which boards
+
+[familiar]
+format = "v1"
+
+[project]
+name = "Zephyr samples"   # the name in familiar.toml
+
+# A step on a board is done on every connected board that has the role as its main one.
+[[pipelines]]
+name = "check"
+help = "test and build hello_world, flash it, watch it start"
+steps = [
+    { run = "twister", args = ["-s", "sample.basic.helloworld"] },
+    { run = "build", variant = "hello_world" },
+    { run = "flash", variant = "hello_world", role = "sample" },
+    { monitor = true, role = "sample", reset = true, duration = "20s", save = true },
+]

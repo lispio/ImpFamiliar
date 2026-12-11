@@ -19,6 +19,9 @@ def check(ctx):
         "mode": ctx.mode,
         "project_config": str(ctx.project_path) if ctx.project_path else None,
         "project_trusted": trusted_files.is_trusted(ctx.profile, ctx.project_path) if ctx.project_path else None,
+        "pipelines_config": str(proj.pipelines.path) if proj and proj.pipelines else None,
+        "pipelines_trusted": trusted_files.is_trusted(ctx.profile, proj.pipelines.path)
+        if proj and proj.pipelines else None,
         "paths": {name: {"path": str(folder), "from": proj.paths_from[name]} for name, folder in proj.paths.items()}
         if proj else None,
     }
@@ -36,6 +39,9 @@ def check_lines(data):
     if data["project_config"]:
         trusted = data["project_trusted"]
         text.append(f"trusted:        {'yes' if trusted else 'no (asked before the first run; familiar config trust)'}")
+        if data["pipelines_config"]:
+            text.append(f"pipelines:      {data['pipelines_config']}")
+            text.append(f"trusted:        {'yes' if data['pipelines_trusted'] else 'no (familiar config trust)'}")
         for name, entry in data["paths"].items():
             text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
     text.append("configuration OK")
@@ -85,7 +91,7 @@ def init_lines(ctx, data):
 
 
 def command_lines(proj):
-    """The commands and pipelines of a project configuration, as they are shown before it is trusted."""
+    """The commands of a project configuration, as they are shown before it is trusted."""
     lines = [f"{proj.path} defines these commands:"]
     for command in proj.commands.values():
         marks = [m for m, on in (("shell", command.shell), ("low priority", command.low_priority)) if on]
@@ -93,31 +99,52 @@ def command_lines(proj):
         lines.extend(f"    {project.show(step)}" for step in command.steps)
     if not proj.commands:
         lines.append("  (none)")
-    if proj.pipelines:
-        lines.append("and these pipelines:")
-    for pipeline in proj.pipelines.values():
+    return lines
+
+
+def pipeline_lines(pipelines):
+    """The pipelines of a project, as they are shown before their file is trusted."""
+    lines = [f"{pipelines.path} defines these pipelines:"]
+    for pipeline in pipelines.by_name.values():
         lines.append(f"  {pipeline.name}:")
         lines.extend(f"    {step.label()}{' -- ' + shlex.join(step.args) if step.args else ''}"
                      for step in pipeline.steps)
+    if not pipelines.by_name:
+        lines.append("  (none)")
     return lines
+
+
+def _ensure(ctx, path, what, lines, yes):
+    """Whether the file was trusted already; a new or changed one is shown and asked about, and a no is an error."""
+    if trusted_files.is_trusted(ctx.profile, path):
+        return True
+    if not ctx.ui.confirm(f"Trust {path.name} and let familiar run these {what} in profile {ctx.profile}?", lines,
+                          yes):
+        ctx.log.info("configuration not trusted: %s", path.name)
+        raise FamiliarError(f"{path.name} is not trusted: nothing was run")
+    trusted_files.trust(ctx.profile, path)
+    ctx.log.info("configuration trusted: %s", path.name)
+    return False
 
 
 def ensure_trusted(ctx, proj, yes=False):
     """Before the commands of a project run: a new or changed file is shown and asked about; no means nothing runs."""
-    if trusted_files.is_trusted(ctx.profile, proj.path):
-        return
-    question = f"Trust {proj.path.name} and let familiar run these commands in profile {ctx.profile}?"
-    if not ctx.ui.confirm(question, command_lines(proj), yes):
-        ctx.log.info("configuration not trusted: %s", proj.path.name)
-        raise FamiliarError(f"{proj.path.name} is not trusted: nothing was run")
-    trusted_files.trust(ctx.profile, proj.path)
-    ctx.log.info("configuration trusted: %s", proj.path.name)
+    return _ensure(ctx, proj.path, "commands", command_lines(proj), yes)
 
 
 def trust(ctx, yes=False):
-    """Trust the project configuration: (its data, whether it was trusted already)."""
+    """Trust the project configuration, and the file of its pipelines (a question for each): (their data, whether
+    both were trusted already)."""
     proj = need_project(ctx)
-    already = trusted_files.is_trusted(ctx.profile, proj.path)
-    if not already:
-        ensure_trusted(ctx, proj, yes)
-    return {"file": str(proj.path), "trusted": True}, already
+    already = ensure_trusted(ctx, proj, yes)
+    pipelines = proj.pipelines
+    if pipelines:
+        already = _ensure(ctx, pipelines.path, "pipelines", pipeline_lines(pipelines), yes) and already
+    return {"file": str(proj.path), "pipelines_file": str(pipelines.path) if pipelines else None,
+            "trusted": True}, already
+
+
+def trust_text(data, already):
+    """The result of trust as a line to read (the command line and the TUI)."""
+    files = [file for file in (data["file"], data["pipelines_file"]) if file]
+    return f"{' and '.join(files)} {'is' if len(files) == 1 else 'are'} trusted {'already' if already else 'now'}"

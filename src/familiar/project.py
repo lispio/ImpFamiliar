@@ -76,8 +76,9 @@ A project may also bring board types ([[types]], as in familiar.boards) and the 
 
 With [[roles]], familiar board role accepts only these names; without them, any name.
 
-Several commands, scripts and the monitor, one after another ([[pipelines]]): see familiar.pipeline. What the project
-is, its devices, documents and notes (familiar project): see familiar.card.
+Several commands, scripts and the monitor, one after another, are in a file of their own (pipelines = "pipelines.toml"
+in [project]): see familiar.pipeline. What the project is, its devices, documents and notes (familiar project): see
+familiar.card.
 """
 
 import os
@@ -98,7 +99,7 @@ PATH_SOURCES = ("default", "project", "profile", "--path")
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
                  "board", "interrupts", "args", "default_args", "group")
 BOARD_VALUES = ("port", "board", "role")  # in the steps of a command with board = true
-_PROJECT_KEYS = {"workdir": str, "name": str, "help": str, "notes": str}
+_PROJECT_KEYS = {"workdir": str, "name": str, "help": str, "notes": str, "pipelines": str}
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,7 @@ class Project:
     paths: dict = None  # name -> Path
     paths_from: dict = None  # name -> one of PATH_SOURCES
     card: object = None  # familiar.card.Card: what the project says of itself
-    pipelines: dict = None  # name -> familiar.pipeline.Pipeline
+    pipelines: object = None  # familiar.pipeline.Pipelines: the file of the pipelines; None: the project has none
 
 
 def _fail(path, where, message):
@@ -353,8 +354,9 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
     project = Project(path, folder, workdir, sets, commands, types, roles, paths["builds"], sources["builds"], paths,
                       sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])))
     _check_outputs(project)
-    return replace(project, pipelines=pipeline.parse(path, data.get("pipelines", []), project,
-                                                     BUILTINS + tuple(paths)))
+    if "pipelines" not in settings:
+        return project
+    return replace(project, pipelines=pipeline.load(project, settings["pipelines"], BUILTINS + tuple(paths)))
 
 
 def load(path, profile_paths=None, flag_paths=None, cwd=None):

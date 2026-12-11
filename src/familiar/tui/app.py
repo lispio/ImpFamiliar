@@ -1185,6 +1185,9 @@ class FamiliarApp(App):
                 trusted = data["project_trusted"]
                 files.append(Row("trusted", "yes" if trusted else "no", None if trusted else
                                  "asked before the first run; Profile, Trust the configuration"))
+                if data["pipelines_config"]:
+                    files.append(Row("pipelines", data["pipelines_config"]))
+                    files.append(Row("trusted", "yes" if data["pipelines_trusted"] else "no"))
                 sections.append(Section("Paths", tuple(Row(name, entry["path"], f"from {entry['from']}")
                                                        for name, entry in data["paths"].items())))
             self.push_screen(InfoScreen("configuration", sections, end=("configuration OK", "ok"), tabs=True))
@@ -1286,7 +1289,7 @@ class FamiliarApp(App):
     def action_trust(self):
         def done(result):
             data, already = result
-            self.notify(f"{data['file']} is trusted {'already' if already else 'now'}")
+            self.notify(actions.config.trust_text(data, already))
 
         self.work("trust", actions.config.trust, done)
 

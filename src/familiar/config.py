@@ -14,6 +14,7 @@ Unknown tables and keys are errors, reported with the file and, where it can be 
     user     ~/.config/familiar/config.toml            general settings (optional)
     profile  ~/.config/familiar/profiles/<name>.toml   one profile (familiar.profiles)
     project  any name, by default familiar.toml        what a project defines (familiar.project)
+    pipelines  the file pipelines in [project] names   the pipelines of a project (familiar.pipeline)
     board-types  ~/.config/familiar/board-types.toml   the user's board types (familiar.boards)
     boards   ~/.config/familiar/boards.toml            the collection of boards (familiar.boards)
 """
@@ -52,11 +53,15 @@ SCHEMAS = {
         "paths": None,
         "variants": None,
         "commands": None,
-        "pipelines": None,
         "types": None,
         "roles": None,
         "docs": None,
         "devices": None,
+    },
+    "pipelines": {
+        "familiar": {"format": str},
+        "project": {"name": str},
+        "pipelines": None,  # checked by familiar.pipeline
     },
     "board-types": {
         "familiar": {"format": str},
@@ -67,6 +72,10 @@ SCHEMAS = {
         "boards": None,
     },
 }
+
+# A table in the wrong file: where it belongs.
+_ELSEWHERE = {("project", "pipelines"): 'the pipelines are in a file of their own, named in [project]: '
+                                        'pipelines = "pipelines.toml"'}
 
 _TABLE = re.compile(r"^\s*\[\[?\s*([A-Za-z0-9_.-]+)\s*\]")
 _FORMAT = re.compile(r"v([1-9][0-9]*)")
@@ -118,8 +127,8 @@ def parse(text, path, kind):
     schema = SCHEMAS[kind]
     for table, values in data.items():
         if table not in schema:
-            allowed = ", ".join(sorted(schema))
-            raise ConfigError(f"{where(path, text, table)}: unknown table [{table}] (allowed: {allowed})")
+            hint = _ELSEWHERE.get((kind, table), f"allowed: {', '.join(sorted(schema))}")
+            raise ConfigError(f"{where(path, text, table)}: unknown table [{table}] ({hint})")
         if schema[table] is None:
             continue  # checked elsewhere
         if not isinstance(values, dict):

@@ -27,6 +27,7 @@ format = "v1"   # the format of this file: leave it as it is
 name = @NAME@
 #help = "one line about the project"
 #notes = "doc/notes.txt"     # a short text file with what one often looks for (its first 100 lines are shown)
+#pipelines = "pipelines.toml"  # commands one after another, see the end of the commands below
 #workdir = "."               # the folder the commands run in, relative to this file
 
 # Documents: a file of the project, or an address.
@@ -85,16 +86,26 @@ run = ["echo", "Hello from familiar"]
 #interrupts = "The board restarts with the new firmware."
 #run = ["esptool", "--port", "{port}", "write-flash", "0x0", "{builds}/{app.name}/firmware.bin"]
 
-# Several of them under one name, one after another, to the first that fails: familiar pipeline run check --dry-run.
-# A step is a command (run), a script of the scripts folders (script), or the monitor of a board.
-#[[pipelines]]
-#name = "check"
-#help = "build, write to the boards with the role node, watch them start"
-#steps = [
-#{ run = "build", variant = "small" },
-#{ run = "flash", variant = "small", role = "node" },
-#{ monitor = true, role = "node", reset = true, duration = "20s", save = true },
-#]
+# Several of them under one name, one after another, to the first that fails: pipelines. They are in a file of their
+# own, named in [project] above. A step is a command (run), a script of the scripts folders (script), or the monitor of
+# a board. The whole file pipelines.toml, for the examples of this one:
+#
+#     [familiar]
+#     format = "v1"
+#
+#     [project]
+#     name = @NAME@
+#
+#     [[pipelines]]
+#     name = "check"
+#     help = "build, write to the boards with the role node, watch them start"
+#     steps = [
+#         { run = "build", variant = "small" },
+#         { run = "flash", variant = "small", role = "node" },
+#         { monitor = true, role = "node", reset = true, duration = "20s", save = true },
+#     ]
+#
+# Then: familiar pipeline run check --dry-run
 
 # --- boards -------------------------------------------------------------------------------------------------------
 

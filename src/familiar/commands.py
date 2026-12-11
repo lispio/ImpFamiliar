@@ -74,7 +74,7 @@ def doctor_command(ctx, args):
 
 def config_trust(ctx, args):
     data, already = actions.config.trust(ctx, args.yes)
-    ctx.emit(data, f"{data['file']} is trusted {'already' if already else 'now'}")
+    ctx.emit(data, actions.config.trust_text(data, already))
 
 
 def project_command(ctx, args):
@@ -422,7 +422,7 @@ COMMANDS = (
                 Param("folder", "the folder of the project (default: the current one)", optional=True,
                       metavar="FOLDER"),
             )),
-    Command("config trust", "show the commands of the project configuration and trust it", config_trust, (
+    Command("config trust", "show the commands and pipelines of the project and trust their files", config_trust, (
         Param("--yes", "trust without asking (for scripts)", type=bool),
     )),
     Command("doctor", "check that the environment is ready: programs, paths, ports, boards (changes nothing)",

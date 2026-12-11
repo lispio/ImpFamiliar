@@ -1,5 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The pipelines of a project: commands, scripts and the monitor, one after another, under one name.
+"""The pipelines of a project: commands, scripts and the monitor, one after another, under one name. They are in a
+file of their own, in the folder of the project, which the project configuration names:
+
+    [project]
+    pipelines = "pipelines.toml"
+
+The file:
+
+    [familiar]
+    format = "v1"
+
+    [project]
+    name = "Imp Lab"     # whose pipelines these are, for who opens this file alone: the name in familiar.toml
 
     [[pipelines]]
     name = "check"
@@ -33,8 +45,9 @@ steps before: whether a script is there, and the needs of a command.
 """
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from . import runner
+from . import card, config, runner
 from .card import NAME
 from .errors import ConfigError, UsageError
 from .template import placeholders
@@ -69,6 +82,13 @@ class Pipeline:
     name: str
     help: str
     steps: tuple  # of Step
+
+
+@dataclass(frozen=True)
+class Pipelines:
+    path: Path
+    project: str  # the name of the project, as this file has it
+    by_name: dict  # name -> Pipeline
 
 
 def _fail(path, where, message):
@@ -150,9 +170,8 @@ def _step(path, where, entry, last, project, values):
                 entry.get("extra", False), entry.get("reset", False), entry.get("duration"), entry.get("save", False))
 
 
-def parse(path, data, project, values):
-    """{name: Pipeline} of a configuration file; project: its Project (the commands, variants and roles), values:
-    the names args may use."""
+def _parse(path, data, project, values):
+    """{name: Pipeline} of [[pipelines]]."""
     if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
         _fail(path, "pipelines", "must be a list of entries: [[pipelines]]")
     found = {}
@@ -175,3 +194,28 @@ def parse(path, data, project, values):
             _step(path, f"{where} step {n}", step, n == len(steps), project, values)
             for n, step in enumerate(steps, 1)))
     return found
+
+
+def load(project, name, values):
+    """The Pipelines in the file name of the folder of the project (its Project: the commands, variants and roles);
+    values: the names args may use."""
+    if not name or Path(name).is_absolute():
+        _fail(project.path, "[project]", 'pipelines must be a file in the folder of the project, e.g. "pipelines.toml"')
+    problem = card.file_problem(project.folder, name)
+    if problem:
+        _fail(project.path, "[project]", f"pipelines: {problem}")
+    path = (project.folder / name).resolve()
+    data = config.load(path, "pipelines")
+    owner = data.get("project", {}).get("name", "")
+    if not owner.strip() or not owner.isprintable():
+        _fail(path, "[project]", "name is required: the name of the project these pipelines are of, one line of text")
+    return Pipelines(path, owner, _parse(path, data.get("pipelines", []), project, values))
+
+
+def name_problem(project):
+    """The file of the pipelines names another project than the project configuration does; None when it does not.
+    Only a warning: the name is for people."""
+    found, own = project.pipelines, project.card.name
+    if found is None or own is None or found.project == own:
+        return None
+    return f"{found.path.name} is of the project '{found.project}', {project.path.name} of '{own}'"
