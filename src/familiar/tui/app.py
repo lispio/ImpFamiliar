@@ -19,8 +19,9 @@ from pathlib import Path
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical
+from textual.content import Content
 from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Footer, Input, OptionList, Static, TabbedContent
+from textual.widgets import Button, Checkbox, Footer, Input, OptionList, SelectionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
 from .. import __version__, actions, boards, context, log, profiles, project, runner
@@ -39,6 +40,7 @@ MENUS = (
                             ("profile_path", "Set a folder (paths)"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
+    ("commands", "Commands", (("outputs", "Outputs (list, remove)"),)),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
@@ -184,6 +186,48 @@ class PathScreen(ModalScreen):
 
     def _done(self):
         self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
+
+
+class OutputsScreen(ModalScreen):
+    """The outputs of the commands (builds), a line each, to tick: dismissed with the list of the indexes of the ones
+    to remove (Remove), or None (Esc, Close). Nothing is ticked at first; the app asks before it removes."""
+
+    BINDINGS = [("escape", "dismiss", "Close")]
+    DEFAULT_CSS = """
+    OutputsScreen { align: center middle; }
+    OutputsScreen > Vertical { width: 110; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                               background: $surface; }
+    OutputsScreen .title { text-style: bold; margin-bottom: 1; }
+    OutputsScreen SelectionList { height: auto; max-height: 12; }
+    OutputsScreen Horizontal { height: auto; margin-top: 1; }
+    OutputsScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, lines):
+        super().__init__()
+        self.lines = list(lines)
+
+    def compose(self):
+        with Vertical():
+            yield Static("the outputs of the commands; tick the ones to remove (it asks first)", classes="title",
+                         markup=False)
+            yield SelectionList(*((Content(line), i) for i, line in enumerate(self.lines)))  # Content: no markup
+            with Horizontal():
+                yield Button("Remove", id="remove", disabled=True)
+                yield Button("Select all", id="all")
+                yield Button("Close", id="close")
+
+    def on_mount(self):
+        self.query_one(SelectionList).focus()
+
+    def on_selection_list_selected_changed(self, event):
+        self.query_one("#remove", Button).disabled = not event.selection_list.selected
+
+    def on_button_pressed(self, event):
+        if event.button.id == "all":
+            self.query_one(SelectionList).select_all()
+        else:
+            self.dismiss(sorted(self.query_one(SelectionList).selected) if event.button.id == "remove" else None)
 
 
 class OptionsScreen(ModalScreen):
@@ -896,6 +940,39 @@ class FamiliarApp(App):
         new.log.info("tui: profile switched from %s", old.profile)
         self._use(new)
         self.notify(f"profile {name}" + ("" if new.project_path else ": no project configuration found"))
+
+    def action_outputs(self):
+        """familiar output list and output remove: the outputs that exist, to tick; the core asks before it removes
+        them. Not while a command runs (a build may write there now); a monitor does not matter."""
+        runs = ", ".join(ui.name for ui in self.running if not ui.stoppable)
+        if runs:
+            self.notify(f"{runs} is running: see the outputs when it ends", severity="warning")
+            return
+
+        def listed(rows):
+            if not rows:
+                self.notify("no outputs")
+                return
+            lines = [actions.output.line(self.ctx.project, row) for row in rows]
+            self.push_screen(OutputsScreen(lines),
+                             lambda chosen: self._remove_outputs([rows[i] for i in chosen or ()]))
+
+        self.work("output list", actions.output.list_all, listed)  # in the background: it adds up the sizes
+
+    def _remove_outputs(self, rows):
+        if not rows:  # Esc, Close
+            return
+
+        def action(ctx):
+            try:
+                return actions.output.remove(ctx, rows)
+            finally:
+                self.from_thread(self.refresh_panels)  # what is built now, also when only some could be removed
+
+        def done(removed):
+            self.notify(f"removed {len(removed)} folder(s), {actions.output.mib(sum(r['size'] for r in removed))}")
+
+        self.work("output remove", action, done)
 
     def action_trust(self):
         def done(result):

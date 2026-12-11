@@ -13,7 +13,8 @@ import serial  # noqa: E402
 from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
-from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, PathScreen  # noqa: E402
+from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
+                              PathScreen)
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
@@ -77,7 +78,7 @@ def ask_in_worker(app, question, name="test"):
 def test_the_menu_bar_has_its_menus_and_the_profile(open_ctx):
     async def scenario(app, pilot):
         menus = [str(b.label) for b in app.query("#menubar Button")]
-        assert menus == ["Familiar", "Profile", "Roles", "View", "Help"]
+        assert menus == ["Familiar", "Profile", "Roles", "Commands", "View", "Help"]
 
     drive(open_ctx(), scenario)
 
@@ -1570,6 +1571,99 @@ def test_no_check_while_an_action_runs(open_ctx, runs):
         assert "run long is running: check the configuration when it ends" in app.notified
         assert "run long is running: run the doctor when it ends" in app.notified
         assert app.ctx is ctx and len(app.screen_stack) == 1
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the outputs of the commands --------------------------------------------------------------------------------------
+
+async def outputs_dialog(app, pilot):
+    """Commands, then Outputs: the dialog with the outputs."""
+    await from_menu(app, pilot, "commands", 0)
+    await until(pilot, lambda: isinstance(app.screen, OutputsScreen) and not app.busy)
+    return app.screen
+
+
+@pytest.fixture
+def builds(runs):
+    """The folder of the builds of runs: small (1 MiB) and big (empty)."""
+    (runs / "build" / "big").mkdir()
+    return runs / "build"
+
+
+def test_an_output_ticked_is_removed_after_a_yes_and_the_panel_shows_it(open_ctx, builds):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "build")
+        assert panel(app, "variants").rows()[0][1].startswith("built ")
+        screen = await outputs_dialog(app, pilot)
+        assert [line.split("  ")[0] for line in screen.lines] == ["build small", "build big"]
+        assert screen.query_one("#remove").disabled  # nothing is ticked at first
+        screen.query_one(SelectionList).select(0)
+        await pilot.pause()
+        await pilot.click("#remove")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Remove these 1 folder(s) (1.0 MiB)? This cannot be undone."
+        await pilot.press("y")
+        await until(pilot, lambda: "removed 1 folder(s), 1.0 MiB" in app.notified)
+        assert not (builds / "small").exists() and (builds / "big").exists()
+        assert panel(app, "variants").rows()[0][:2] == ["small", "-"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_select_all_takes_every_output_but_a_no_or_esc_removes_nothing(open_ctx, builds):
+    async def scenario(app, pilot):
+        await outputs_dialog(app, pilot)
+        await pilot.click("#all")
+        await pilot.press("escape")  # the dialog closes: nothing is asked
+        await pilot.pause()
+        assert len(app.screen_stack) == 1 and not app.busy
+        for answer in ("n", "y"):
+            await outputs_dialog(app, pilot)
+            await pilot.click("#all")
+            await pilot.pause()
+            await pilot.click("#remove")
+            await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+            assert app.screen.question.startswith("Remove these 2 folder(s)")
+            assert (builds / "small").exists() and (builds / "big").exists()
+            await pilot.press(answer)
+            await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert list(builds.iterdir()) == []
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_outputs_there_is_no_dialog(open_ctx, runs):
+    (runs / "build" / "small" / "image.bin").unlink()
+    (runs / "build" / "small").rmdir()
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "commands", 0)
+        await until(pilot, lambda: "no outputs" in app.notified)
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_no_outputs_dialog_while_a_command_runs_but_a_monitor_does_not_matter(open_ctx, builds, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        app.action_outputs()
+        await pilot.pause()
+        assert "run long is running: see the outputs when it ends" in app.notified and len(app.screen_stack) == 1
+        await pilot.press("s")
+        await ended(pilot, app)
+        await pilot.press("m")
+        await until(pilot, lambda: app.busy == "monitor desk")
+        app.action_outputs()
+        await until(pilot, lambda: isinstance(app.screen, OutputsScreen))
+        await pilot.press("escape")
         await pilot.press("s")
         await ended(pilot, app)
 
