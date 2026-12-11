@@ -91,6 +91,12 @@ class Panel(Vertical):
                 table.move_cursor(row=target)
                 return
 
+    def choose(self, key):
+        """Highlight the row key, if it is there."""
+        keys = [shown for shown, _ in self.shown]
+        if key in keys:
+            self.query_one(DataTable).move_cursor(row=keys.index(key))
+
     def opened(self):
         key = self.current()
         if key is not None:

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+sphinx # SPDX-License-Identifier: Apache-2.0
 """The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
 
 import asyncio
@@ -17,8 +17,8 @@ from familiar.tui.app import FamiliarApp, InfoScreen, MenuScreen, OptionsScreen,
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel  # noqa: E402
 from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
-from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleDefScreen,  # noqa: E402
-                                RoleScreen)
+from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
+                                RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
@@ -710,7 +710,8 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         assert screen.title_text == "board desk" and screen.buttons == [
-            ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("remove", "Remove")]
+            ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("rename", "Rename"),
+            ("remove", "Remove")]
         assert "role:        nexus" in screen.lines
         assert "extra roles: -" in screen.lines
         assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
@@ -798,6 +799,74 @@ def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
         assert boards.load()["desk"].note == "old note" and len(app.screen_stack) == 1
         await edit_note(app, pilot, "")
         assert boards.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+async def rename(app, pilot, name, new):
+    """Open the board name, Rename, put new in the field."""
+    await open_board(app, pilot, name)
+    await pilot.click("#rename")
+    await until(pilot, lambda: isinstance(app.screen, RenameScreen))
+    assert app.screen.query_one("Input").value == name
+    app.screen.query_one("Input").value = new
+
+
+def test_rename_takes_the_roles_along_and_the_board_stays_highlighted(open_ctx, lab):
+    lab.insert(0, boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif"))
+    boards.save(dict(boards.load(), first=boards.Board("first", "esp32c6-usb", "AA:BB:CC:00:00:02")))
+    profiles.set_extra_roles("default", "desk", ["node"])
+
+    async def scenario(app, pilot):
+        app.last_options["monitor", "desk"] = {"duration": "15m"}
+        await rename(app, pilot, "desk", "bench")
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, BoardScreen) and not app.busy)
+        assert app.screen.title_text == "board bench"
+        assert "board 'desk' is now 'bench' (its roles in every profile too)" in app.notified
+        assert set(boards.load()) == {"bench", "old", "first"}
+        assert profiles.roles("default") == {"bench": "nexus"}
+        assert profiles.extra_roles("default") == {"bench": ["node"]}
+        assert app.last_options == {("monitor", "bench"): {"duration": "15m"}}
+        await pilot.press("escape")
+        await pilot.pause()
+        assert panel(app, "boards").current() == "bench"  # not the first one of the list
+
+    drive(open_ctx(), scenario)
+
+
+@pytest.mark.parametrize("new, said", [("old", "board 'old' is in the collection already"),
+                                       ("my desk", "invalid board name 'my desk'")])
+def test_rename_to_a_taken_or_a_wrong_name_is_told_and_changes_nothing(open_ctx, lab, new, said):
+    async def scenario(app, pilot):
+        await rename(app, pilot, "desk", new)
+        await pilot.click("#save")
+        await until(pilot, lambda: any(said in m for m in app.notified) and not app.busy)
+        assert set(boards.load()) == {"desk", "old"} and profiles.roles("default") == {"desk": "nexus"}
+
+    drive(open_ctx(), scenario)
+
+
+def test_rename_with_esc_or_the_same_name_changes_nothing(open_ctx, lab):
+    async def scenario(app, pilot):
+        for key, text in (("escape", "bench"), ("enter", "desk"), ("enter", "")):
+            await rename(app, pilot, "desk", text)
+            await pilot.press(key)
+            await pilot.pause()
+            assert len(app.screen_stack) == 1 and not app.busy and app.notified == []
+        assert set(boards.load()) == {"desk", "old"}
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_ctx, lab):
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        rows = [[button.id for button in row.query("Button")] for row in screen.query("Horizontal")]
+        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "close"]]
+        box = screen.query_one("Vertical").content_region
+        assert all(box.contains_region(button.region) for button in screen.query("Button"))
+        assert {button.region.height for button in screen.query("Button")} == {2}
 
     drive(open_ctx(), scenario)
 

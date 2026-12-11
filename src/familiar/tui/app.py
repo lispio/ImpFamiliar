@@ -25,8 +25,8 @@ from textual.widgets.option_list import Option
 
 from .. import __version__, actions, boards, context, log, profiles, project, runner
 from ..errors import FamiliarError
-from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RoleDefScreen, RoleScreen,
-                    board_lines, presents_itself)
+from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
+                    RoleScreen, board_lines, presents_itself)
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import Panel, board_rows, command_lines, command_rows, variant_rows
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
@@ -437,8 +437,8 @@ class FamiliarApp(App):
         self.push_screen(InfoScreen(f"command {name}", command_lines(data)))
 
     def show_board(self, key):
-        """The details of the board key (a name, or the port of an unknown board): Set role and Edit note for a
-        board of the collection, Add board for an unknown one that presents itself."""
+        """The details of the board key (a name, or the port of an unknown board): Set role, Edit note, Rename
+        and Remove for a board of the collection, Add board for an unknown one that presents itself."""
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
@@ -460,6 +460,8 @@ class FamiliarApp(App):
                                  lambda chosen: self._set_extra_roles(name, data["extra_roles"], chosen))
             elif choice == "add":
                 self._add_board(data["port"])
+            elif choice == "rename":
+                self.push_screen(RenameScreen(name), lambda new: self._rename_board(name, new))
             elif choice == "remove":
                 self._remove_board(name)
 
@@ -476,7 +478,7 @@ class FamiliarApp(App):
         can_show = data["has_id"] and data["id"] is None
         if name:
             buttons = [("role", "Set role")] + ([("extra", "Extra roles")] if data["role"] else []) + [
-                ("edit", "Edit note"), ("remove", "Remove")]
+                ("edit", "Edit note"), ("rename", "Rename"), ("remove", "Remove")]
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
         self.push_screen(BoardScreen(title, board_lines(data), buttons,
@@ -548,6 +550,23 @@ class FamiliarApp(App):
             self.notify("no board of your collection is highlighted", severity="warning")
             return
         self._remove_board(key)
+
+    def _rename_board(self, old, new):
+        """The new name from the dialog; the board stays highlighted under it, so the next action is on it too."""
+        new = (new or old).strip()  # Esc, Cancel or an empty field: the name stays as it was
+        if not new or new == old:
+            return
+
+        def done(data):
+            options = self.last_options.pop(("monitor", old), None)
+            if options is not None:
+                self.last_options["monitor", new] = options
+            self.notify(f"board '{data['old']}' is now '{data['new']}' (its roles in every profile too)")
+            self.refresh_boards()
+            self.query_one("#boards", Panel).choose(new)
+            self.show_board(new)
+
+        self.work("board rename", lambda ctx: actions.board.rename(ctx, old, new), done)
 
     def _remove_board(self, name):
         """Remove a board from the collection: the core asks first (No has the focus)."""

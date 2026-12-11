@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
-write its note, add a role or change what it means."""
+write its note, rename it, add a role or change what it means."""
 
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
@@ -86,7 +86,8 @@ class BoardScreen(ModalScreen):
                              background: $surface; }
     BoardScreen .title { text-style: bold; margin-bottom: 1; }
     BoardScreen Horizontal { height: auto; margin-top: 1; }
-    BoardScreen Button { margin-right: 1; min-width: 0; }  /* up to six buttons: each as wide as its label */
+    /* small buttons: as wide as the label, two rows high (no upper edge, also under the mouse) */
+    BoardScreen Button { margin-right: 1; min-width: 0; border-top: none !important; }
     """
 
     def __init__(self, title, lines, buttons=(), reveal=None):
@@ -97,9 +98,11 @@ class BoardScreen(ModalScreen):
         with Vertical():
             yield Static(self.title_text, classes="title", markup=False)
             yield Static("\n".join(self.lines), id="lines", markup=False)
+            if self.buttons:  # what changes the board, in a row of its own
+                with Horizontal():
+                    for button_id, label in self.buttons:
+                        yield Button(label, id=button_id)
             with Horizontal():
-                for button_id, label in self.buttons:
-                    yield Button(label, id=button_id)
                 if self.reveal:
                     yield Button("Show id", id="show-id")
                 yield Button("Close", id="close")
@@ -148,6 +151,42 @@ class NoteScreen(ModalScreen):
             yield Static(f"note of board {self.board_name}: one line, at most {NOTE_MAX} characters; empty takes "
                          "it away", classes="title", markup=False)
             yield Input(self.note, max_length=NOTE_MAX, placeholder="e.g. loose USB socket")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self.dismiss(event.value)
+
+    def on_button_pressed(self, event):
+        self.dismiss(self.query_one(Input).value if event.button.id == "save" else None)
+
+
+class RenameScreen(ModalScreen):
+    """The name of a board in a field: dismissed with the text (Enter, Save), or None (Esc, Cancel)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    RenameScreen { align: center middle; }
+    RenameScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                              background: $surface; }
+    RenameScreen .title { text-style: bold; margin-bottom: 1; }
+    RenameScreen Horizontal { height: auto; margin-top: 1; }
+    RenameScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, name):
+        super().__init__()
+        self.board_name = name
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"a new name for board {self.board_name}: letters, digits, - and _; its roles in every "
+                         "profile follow it", classes="title", markup=False)
+            yield Input(self.board_name, placeholder="e.g. xiao-2")
             with Horizontal():
                 yield Button("Save", id="save")
                 yield Button("Cancel", id="cancel")
