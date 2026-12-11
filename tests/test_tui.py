@@ -14,7 +14,7 @@ from familiar import __version__, actions, boards, log, ports, profiles, trust  
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
-                              PathScreen)
+                              PathScreen, ProfileScreen)
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
 from textual.widgets import DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
@@ -209,11 +209,11 @@ def test_choose_gives_the_index_and_esc_is_no_answer(open_ctx):
 
 
 def trust_from_the_menu(app, pilot):
-    """Profile, then its fourth item: Trust the configuration."""
+    """Profile, then its fifth item: Trust the configuration."""
     async def go():
         await pilot.click("#menu-profile")
         await pilot.pause()
-        await pilot.press("down", "down", "down", "enter")
+        await pilot.press("down", "down", "down", "down", "enter")
     return go()
 
 
@@ -1570,6 +1570,95 @@ def test_no_switch_while_an_action_runs(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
+# --- a new profile --------------------------------------------------------------------------------------------------
+
+async def new_profile(app, pilot, name, project="", config=""):
+    """Profile, Create a profile, its fields filled in and sent with Enter."""
+    await from_menu(app, pilot, "profile", 2)
+    await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
+    await pilot.pause()
+    for key, value in (("name", name), ("project", project), ("config", config)):
+        app.screen.query_one(f"#{key}", Input).value = value
+    await pilot.press("enter", "enter", "enter")
+
+
+def test_create_a_profile_and_switch_to_it_after_a_yes(open_ctx, home):
+    theirs = home / "theirs"
+    theirs.mkdir()
+    (theirs / "lab.toml").write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        assert app.ctx.project is None
+        await new_profile(app, pilot, "lab", str(theirs), str(theirs / "lab.toml"))
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert profiles.load("lab")["profile"] == {"project": str(theirs.resolve()),
+                                                   "config": str((theirs / "lab.toml").resolve())}
+        assert "profile 'lab' created" in app.notified
+        assert app.ctx.profile == "default"  # not before the answer
+        await pilot.press("y")
+        await until(pilot, lambda: app.ctx.profile == "lab")
+        assert [r[0] for r in panel(app, "commands").rows()] == ["hello"]
+        text = log.path_of("default").read_text()
+        assert "profile created: lab" in text and str(theirs) not in text
+
+    drive(open_ctx(), scenario)
+
+
+def test_create_a_profile_with_a_name_only_and_stay(open_ctx):
+    async def scenario(app, pilot):
+        await new_profile(app, pilot, "lab")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("n")
+        await pilot.pause()
+        assert app.ctx.profile == "default" and len(app.screen_stack) == 1
+        assert profiles.exists("lab") and not profiles.load("lab").get("profile")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_profile_that_cannot_be_created_keeps_what_was_typed(open_ctx, home):
+    async def scenario(app, pilot):
+        await new_profile(app, pilot, "lab", str(home / "nowhere"))
+        await until(pilot, lambda: any("no such folder" in m for m in app.notified))
+        await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
+        await pilot.pause()
+        assert app.screen.query_one("#name", Input).value == "lab"
+        assert app.screen.query_one("#project", Input).value == str(home / "nowhere")
+        assert not profiles.exists("lab")
+        app.screen.query_one("#name", Input).value = "default"
+        app.screen.query_one("#project", Input).value = ""
+        await pilot.press("enter", "enter", "enter")
+        await until(pilot, lambda: "profile 'default' already exists" in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_esc_creates_no_profile(open_ctx):
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "profile", 2)
+        await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
+        await pilot.press("l", "a", "b", "escape")
+        await pilot.pause()
+        assert len(app.screen_stack) == 1 and profiles.names() == ["default"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_profile_is_created_while_an_action_runs_but_no_switch_is_offered(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await new_profile(app, pilot, "lab")
+        await until(pilot, lambda: "profile 'lab' created; run long is running: switch to it when it ends (p)"
+                    in app.notified)
+        assert profiles.exists("lab") and len(app.screen_stack) == 1
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
 # --- doctor, config check: the files read again ---------------------------------------------------------------------
 
 async def from_menu(app, pilot, menu, downs):
@@ -1586,7 +1675,7 @@ def test_check_the_configuration_reads_the_files_again_and_the_tui_uses_them(ope
     async def scenario(app, pilot):
         assert [r[0] for r in panel(app, "commands").rows()] == ["hello"]
         project_file.write_text(PROJECT + '\n[[commands]]\nname = "bye"\nrun = ["echo", "bye"]\n')
-        await from_menu(app, pilot, "profile", 2)  # Check the configuration
+        await from_menu(app, pilot, "profile", 3)  # Check the configuration
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "configuration"
         assert app.screen.lines[0] == "profile:        default (chosen by default)"
@@ -1605,7 +1694,7 @@ def test_a_wrong_file_is_told_and_the_tui_goes_on_with_what_it_had(open_ctx, hom
     async def scenario(app, pilot):
         ctx = app.ctx
         project_file.write_text(PROJECT + "\n[[commands]\n")
-        await from_menu(app, pilot, "profile", 2)
+        await from_menu(app, pilot, "profile", 3)
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "check the configuration"
         assert app.screen.lines[0].startswith("problem  ") and "familiar.toml" in app.screen.lines[0]
@@ -1995,7 +2084,7 @@ def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, h
     async def scenario(app, pilot):
         await pilot.click("#menu-profile")
         await pilot.pause()
-        await pilot.press("down", "down", "down", "down", "enter")  # Set a folder (paths)
+        await pilot.press("down", "down", "down", "down", "down", "enter")  # Set a folder (paths)
         await until(pilot, lambda: isinstance(app.screen, PathScreen))
         await pilot.press("enter")  # the name: scripts
         app.screen.query_one("#folder").value = str(mine)

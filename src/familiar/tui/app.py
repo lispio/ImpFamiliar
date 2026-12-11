@@ -37,6 +37,7 @@ from .ui import ChooseScreen, ConfirmScreen, TuiUi
 MENUS = (
     ("familiar", "Familiar", (("about", "About familiar"), ("doctor", "Check the setup (doctor)"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
+                            ("profile_create", "Create a profile"),
                             ("config_check", "Check the configuration"), ("trust", "Trust the configuration"),
                             ("profile_path", "Set a folder (paths)"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
@@ -196,6 +197,62 @@ class PathScreen(ModalScreen):
 
     def _done(self):
         self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
+
+
+class ProfileScreen(ModalScreen):
+    """A new profile: its name, the project folder and the configuration file (both may be empty); dismissed with
+    (name, folder, file) (Enter in the last field, Create), or None (Esc, Cancel). values: what the fields hold."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    ProfileScreen { align: center middle; }
+    ProfileScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                               background: $surface; }
+    ProfileScreen .title { text-style: bold; margin-bottom: 1; }
+    ProfileScreen .hint { color: $text-muted; }
+    ProfileScreen Horizontal { height: auto; margin-top: 1; }
+    ProfileScreen Button { margin-right: 2; }
+    """
+
+    FIELDS = (
+        ("name", "e.g. lab", "the name: letters, digits, - and _"),
+        ("project", "e.g. ~/src/my-project", "the project folder (may be empty): in it and below, this profile is "
+                                              "chosen by itself"),
+        ("config", "e.g. ~/src/my-project/familiar.toml", "the configuration file (may be empty: then the nearest "
+         "familiar.toml, in the folder familiar starts in or above it)"),
+    )
+
+    def __init__(self, values=("", "", "")):
+        super().__init__()
+        self.values = values
+
+    def compose(self):
+        with Vertical():
+            yield Static("create a profile", classes="title")
+            for (key, example, hint), value in zip(self.FIELDS, self.values):
+                yield Static(hint, classes="hint", markup=False)
+                yield Input(value, placeholder=example, id=key)
+            with Horizontal():
+                yield Button("Create", id="create")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one("#name", Input).focus()
+
+    def on_input_submitted(self, event):
+        if event.input.id == "config":
+            self._done()
+        else:
+            self.focus_next()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "create":
+            self._done()
+        else:
+            self.dismiss(None)
+
+    def _done(self):
+        self.dismiss(tuple(self.query_one(f"#{key}", Input).value.strip() for key, _, _ in self.FIELDS))
 
 
 class OutputsScreen(ModalScreen):
@@ -974,6 +1031,32 @@ class FamiliarApp(App):
                 self._switch_to(names[index])
 
         self.push_screen(ChooseScreen("Switch to the profile:", shown), answered)
+
+    def action_profile_create(self):
+        """familiar profile create; then the question whether this TUI switches to the new profile."""
+        self._ask_profile()
+
+    def _ask_profile(self, *values):
+        def answered(found):
+            if found is None:  # Esc, Cancel
+                return
+            name, folder, file = found
+            self.ctx.log.info("tui: profile create")
+            try:
+                actions.profile.create(self.ctx, name, folder or None, file or None)
+            except FamiliarError as e:
+                self._failed("profile create", e)
+                self.notify(str(e), severity="error", timeout=10)
+                self._ask_profile(found)  # what was typed is there to correct
+                return
+            if self.running:
+                self.notify(f"profile '{name}' created; {self.busy} is running: switch to it when it ends (p)")
+                return
+            self.notify(f"profile '{name}' created")
+            self.push_screen(ConfirmScreen(f"Switch this TUI to profile {name}?"),
+                             lambda yes: self._switch_to(name) if yes else None)
+
+        self.push_screen(ProfileScreen(*values), answered)
 
     def _open(self, options, chosen_by):
         """A new Context, as a run of the command line opens it (every file read again), for this TUI."""
