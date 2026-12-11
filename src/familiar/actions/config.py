@@ -21,6 +21,24 @@ def check(ctx):
     }
 
 
+def check_lines(data):
+    """The result of check as lines to read (the command line and the TUI)."""
+    text = [
+        f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
+        f"profile file:   {data['profile_file']}",
+        f"user config:    {data['user_config'] or 'none, defaults used'}",
+        f"mode:           {data['mode']} (a bare familiar opens it)",
+        f"project config: {data['project_config'] or 'none found (familiar.toml here or above, or --config FILE)'}",
+    ]
+    if data["project_config"]:
+        trusted = data["project_trusted"]
+        text.append(f"trusted:        {'yes' if trusted else 'no (asked before the first run; familiar config trust)'}")
+        for name, entry in data["paths"].items():
+            text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
+    text.append("configuration OK")
+    return text
+
+
 def need_project(ctx):
     if ctx.project is None:
         raise ConfigError("no project configuration: familiar.toml here or above, --config FILE, "

@@ -33,9 +33,10 @@ from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
 MENUS = (
-    ("familiar", "Familiar", (("about", "About familiar"), ("quit", "Quit"))),
+    ("familiar", "Familiar", (("about", "About familiar"), ("doctor", "Check the setup (doctor)"), ("quit", "Quit"))),
     ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
-                            ("trust", "Trust the configuration"), ("profile_path", "Set a folder (paths)"))),
+                            ("config_check", "Check the configuration"), ("trust", "Trust the configuration"),
+                            ("profile_path", "Set a folder (paths)"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
@@ -812,23 +813,66 @@ class FamiliarApp(App):
 
         self.push_screen(ChooseScreen("Switch to the profile:", shown), answered)
 
+    def _open(self, options, chosen_by):
+        """A new Context, as a run of the command line opens it (every file read again), for this TUI."""
+        new = context.open_context(options, cwd=self.ctx.cwd)
+        new = dataclasses.replace(new, chosen_by=chosen_by)
+        new.ui = TuiUi(self, "familiar")
+        return new
+
+    def _use(self, new):
+        """The TUI works with the Context new from now on: the panels, the profile in the menu bar."""
+        old = self.ctx
+        # the log of the start is closed by the command line; a profile opened again has the same log already
+        if old.log is not self.started_log and old.log is not new.log:
+            log.close(old.log)
+        self.ctx, self.boards_error = new, None
+        self.query_one("#where", Static).update(f"profile {new.profile}")
+        self.refresh_panels()
+
+    def _read_again(self, what):
+        """Every configuration file read again, as a run of the command line reads them (the profile of now, its
+        project configuration, the --path of the start), and used by the TUI at once. False when an action runs (it
+        works with the configuration it started with) or a file is wrong: the error in a dialog, the TUI goes on
+        with what it had."""
+        if self.running:
+            self.notify(f"{self.busy} is running: {what} when it ends", severity="warning")
+            return False
+        ctx = self.ctx
+        options = context.Options(ctx.profile, str(ctx.project_path) if ctx.project_path else None,
+                                  [f"{name}={value}" for name, value in (ctx.flag_paths or {}).items()], ctx.debug)
+        try:
+            new = self._open(options, ctx.chosen_by)
+        except FamiliarError as e:
+            self._failed(what, e)
+            self.push_screen(InfoScreen(what, (f"problem  {e}", "",
+                                               "the TUI goes on with the configuration it had")))
+            return False
+        self._use(new)
+        return True
+
+    def action_config_check(self):
+        """familiar config check: the files read again, then what they give."""
+        if self._read_again("check the configuration"):
+            self.push_screen(InfoScreen("configuration", actions.config.check_lines(actions.config.check(self.ctx))))
+
+    def action_doctor(self):
+        """familiar doctor: the files read again, then every check (in the background: it reads the ports)."""
+        if self._read_again("run the doctor"):
+            self.work("doctor", lambda ctx: actions.doctor.lines(actions.doctor.check(ctx)),
+                      lambda lines: self.push_screen(InfoScreen("doctor", lines)))
+
     def _switch_to(self, name):
         old = self.ctx
         try:
-            new = context.open_context(context.Options(profile=name, debug=old.debug), cwd=old.cwd)
+            new = self._open(context.Options(profile=name, debug=old.debug), "switched in the TUI")
         except FamiliarError as e:
             self._failed("profile switch", e)
             self.notify(f"profile {name}: {e}", severity="error", timeout=10)
             return
-        new = dataclasses.replace(new, chosen_by="switched in the TUI")
-        new.ui = TuiUi(self, "familiar")
         old.log.info("tui: profile switched to %s", name)
         new.log.info("tui: profile switched from %s", old.profile)
-        if old.log is not self.started_log:  # the log of the start is closed by the command line
-            log.close(old.log)
-        self.ctx, self.boards_error = new, None
-        self.query_one("#where", Static).update(f"profile {name}")
-        self.refresh_panels()
+        self._use(new)
         self.notify(f"profile {name}" + ("" if new.project_path else ": no project configuration found"))
 
     def action_trust(self):

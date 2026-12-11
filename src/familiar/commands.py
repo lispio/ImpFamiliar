@@ -57,33 +57,13 @@ def profile_path(ctx, args):
 
 def config_check(ctx, args):
     data = actions.config.check(ctx)
-    text = [
-        f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
-        f"profile file:   {data['profile_file']}",
-        f"user config:    {data['user_config'] or 'none, defaults used'}",
-        f"mode:           {data['mode']} (a bare familiar opens it)",
-        f"project config: {data['project_config'] or 'none found (familiar.toml here or above, or --config FILE)'}",
-    ]
-    if data["project_config"]:
-        trusted = data["project_trusted"]
-        text.append(f"trusted:        {'yes' if trusted else 'no (asked before the first run; familiar config trust)'}")
-        for name, entry in data["paths"].items():
-            text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
-    text.append("configuration OK")
-    ctx.emit(data, "\n".join(text))
+    ctx.emit(data, "\n".join(actions.config.check_lines(data)))
 
 
 def doctor_command(ctx, args):
     found = actions.doctor.check(ctx)
-    problems = sum(f.status == "problem" for f in found)
-    warnings = sum(f.status == "warning" for f in found)
-    lines = [f"{f.status:<8} {f.message}" + (f"; {f.hint}" if f.hint and f.status != "ok" else "") for f in found]
-    if problems or warnings:
-        lines.append(f"{problems + warnings} to look at: {problems} problem(s), {warnings} warning(s)")
-    else:
-        lines.append("all OK")
-    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(lines))
-    return EXIT_FAILED if problems else None
+    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(actions.doctor.lines(found)))
+    return EXIT_FAILED if any(f.status == "problem" for f in found) else None
 
 
 def config_trust(ctx, args):

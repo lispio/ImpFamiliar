@@ -196,11 +196,11 @@ def test_choose_gives_the_index_and_esc_is_no_answer(open_ctx):
 
 
 def trust_from_the_menu(app, pilot):
-    """Profile, then its third item: Trust the configuration."""
+    """Profile, then its fourth item: Trust the configuration."""
     async def go():
         await pilot.click("#menu-profile")
         await pilot.pause()
-        await pilot.press("down", "down", "enter")
+        await pilot.press("down", "down", "down", "enter")
     return go()
 
 
@@ -1428,6 +1428,83 @@ def test_no_switch_while_an_action_runs(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
+# --- doctor, config check: the files read again ---------------------------------------------------------------------
+
+async def from_menu(app, pilot, menu, downs):
+    """The item of a menu, downs below its first one."""
+    await pilot.click(f"#menu-{menu}")
+    await pilot.pause()
+    await pilot.press(*["down"] * downs, "enter")
+
+
+def test_check_the_configuration_reads_the_files_again_and_the_tui_uses_them(open_ctx, home):
+    project_file = home / "work" / "familiar.toml"
+    project_file.write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        assert [r[0] for r in panel(app, "commands").rows()] == ["hello"]
+        project_file.write_text(PROJECT + '\n[[commands]]\nname = "bye"\nrun = ["echo", "bye"]\n')
+        await from_menu(app, pilot, "profile", 2)  # Check the configuration
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "configuration"
+        assert app.screen.lines[0] == "profile:        default (chosen by default)"
+        assert app.screen.lines[-1] == "configuration OK"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert [r[0] for r in panel(app, "commands").rows()] == ["hello", "bye"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_wrong_file_is_told_and_the_tui_goes_on_with_what_it_had(open_ctx, home):
+    project_file = home / "work" / "familiar.toml"
+    project_file.write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        ctx = app.ctx
+        project_file.write_text(PROJECT + "\n[[commands]\n")
+        await from_menu(app, pilot, "profile", 2)
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "check the configuration"
+        assert app.screen.lines[0].startswith("problem  ") and "familiar.toml" in app.screen.lines[0]
+        assert app.screen.lines[-1] == "the TUI goes on with the configuration it had"
+        assert app.ctx is ctx and [r[0] for r in panel(app, "commands").rows()] == ["hello"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_doctor_from_the_menu_shows_its_findings_and_the_counts(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "familiar", 1)  # Check the setup (doctor)
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "doctor"
+        last = app.screen.lines[-1]
+        assert last == "all OK" or " to look at: " in last
+        assert any(line.startswith("ok ") for line in app.screen.lines)
+
+    drive(open_ctx(), scenario)
+
+
+def test_no_check_while_an_action_runs(open_ctx, runs):
+    async def scenario(app, pilot):
+        ctx = app.ctx
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        app.action_config_check()
+        app.action_doctor()
+        await pilot.pause()
+        assert "run long is running: check the configuration when it ends" in app.notified
+        assert "run long is running: run the doctor when it ends" in app.notified
+        assert app.ctx is ctx and len(app.screen_stack) == 1
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
 # --- the groups of the commands, their details ---------------------------------------------------------------------
 
 GROUPED = """\
@@ -1484,7 +1561,7 @@ def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, h
     async def scenario(app, pilot):
         await pilot.click("#menu-profile")
         await pilot.pause()
-        await pilot.press("down", "down", "down", "enter")  # Set a folder (paths)
+        await pilot.press("down", "down", "down", "down", "enter")  # Set a folder (paths)
         await until(pilot, lambda: isinstance(app.screen, PathScreen))
         await pilot.press("enter")  # the name: scripts
         app.screen.query_one("#folder").value = str(mine)
