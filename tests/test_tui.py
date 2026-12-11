@@ -17,8 +17,9 @@ from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen
                               PathScreen, ProfileScreen)
 from familiar.tui.info import Row, Section, tilde  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
+from familiar.tui.project import ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
-from textual.widgets import Button, DataTable, Input, SelectionList, Static, TabbedContent  # noqa: E402
+from textual.widgets import Button, DataTable, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
                                 RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
@@ -79,7 +80,7 @@ def ask_in_worker(app, question, name="test"):
 def test_the_menu_bar_has_its_menus_and_the_profile(open_ctx):
     async def scenario(app, pilot):
         menus = [str(b.label) for b in app.query("#menubar Button")]
-        assert menus == ["Familiar", "Profile", "Roles", "Commands", "View", "Help"]
+        assert menus == ["Familiar", "Profile", "Project", "Roles", "Commands", "View", "Help"]
 
     drive(open_ctx(), scenario)
 
@@ -1676,6 +1677,97 @@ def test_a_profile_is_created_while_an_action_runs_but_no_switch_is_offered(open
         assert profiles.exists("lab") and len(app.screen_stack) == 1
         await pilot.press("s")
         await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the card of the project ----------------------------------------------------------------------------------------
+
+CARD = PROJECT + """
+[project]
+name = "Imp Lab"
+notes = "notes.txt"
+
+[[devices]]
+name = "nexus"
+group = "hub"
+
+[[devices]]
+name = "th1"
+help = "temperature [x] and humidity"
+group = "nodes"
+parts = ["AHT10 sensor"]
+wiring = "th1.txt"
+"""
+WIDE = "XIAO D4 " + "-" * 150 + " SDA"
+
+
+@pytest.fixture
+def card(home):
+    (home / "work" / "familiar.toml").write_text(CARD)
+    (home / "work" / "notes.txt").write_text("FLASHING\n  hold BOOT [x]\n")
+    (home / "work" / "th1.txt").write_text(WIDE + "\n")
+    return home / "work"
+
+
+async def open_card(app, pilot):
+    await from_menu(app, pilot, "project", 0)
+    await until(pilot, lambda: isinstance(app.screen, ProjectScreen))
+    await pilot.pause()
+    return app.screen
+
+
+def test_the_card_has_a_tab_for_each_part_with_something_in_it(open_ctx, card):
+    async def scenario(app, pilot):
+        screen = await open_card(app, pilot)
+        assert screen.title_text == "project Imp Lab"
+        assert [s.title for s in screen.sections] == ["Overview", "Devices", "Parts", "Notes"]  # no roles, no docs
+        assert "AHT10 sensor: th1" in screen.lines and "FLASHING\n  hold BOOT [x]" in screen.lines
+        assert screen.focused.id == "close"
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_on_a_device_shows_its_parts_and_its_wiring_unbroken(open_ctx, card):
+    async def scenario(app, pilot):
+        screen = await open_card(app, pilot)
+        await pilot.press("right")
+        await until(pilot, lambda: isinstance(screen.focused, OptionList))
+        await pilot.press("down", "enter")  # from nexus, over the heading of the group, to th1
+        await until(pilot, lambda: app.screen is not screen)
+        await pilot.pause()
+        assert app.screen.title_text == "device th1"
+        assert "AHT10 sensor" in app.screen.lines and WIDE in app.screen.lines
+        drawing = app.screen.query_one("HorizontalScroll")
+        assert drawing.query_one(Static).region.height == 1  # one line, however wide
+        await pilot.press("right")
+        await pilot.pause()
+        assert drawing.scroll_x == 10
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is screen  # back on the card, on the devices
+        await pilot.press("right")
+        await until(pilot, lambda: screen.focused.id == "close")
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_card_tells_about_a_file_that_is_not_there(open_ctx, card):
+    (card / "notes.txt").unlink()
+
+    async def scenario(app, pilot):
+        screen = await open_card(app, pilot)
+        assert "warning: notes.txt: no such file" in screen.lines
+        assert "Notes" not in [s.title for s in screen.sections]
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_a_project_the_card_says_so(open_ctx):
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "project", 0)
+        await until(pilot, lambda: any("no project configuration" in m for m in app.notified))
+        assert len(app.screen_stack) == 1
 
     drive(open_ctx(), scenario)
 

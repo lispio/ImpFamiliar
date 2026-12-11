@@ -32,6 +32,7 @@ from .info import InfoScreen, Row, Section
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
                      script_rows, variant_rows)
+from .project import ProjectScreen, device_sections, project_sections
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
@@ -41,6 +42,7 @@ MENUS = (
                             ("profile_create", "Create a profile"),
                             ("config_check", "Check the configuration"), ("trust", "Trust the configuration"),
                             ("profile_path", "Set a folder (paths)"))),
+    ("project", "Project", (("project", "Show the project"),)),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
     ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts_toggle", "Commands or scripts  c"))),
@@ -88,8 +90,9 @@ KEYS = (  # a tab for each
           ("x", "close the tab or tile chosen (not while it runs)")),
     _keys("Windows",
           ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
-          ("Left, Right", "the tab before, the next tab"),
-          ("Esc, Enter", "close it")),
+          ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),
+          ("Enter", "close it; on a device of the project: its parts and its wiring"),
+          ("Esc", "close it")),
 )
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
@@ -811,13 +814,36 @@ class FamiliarApp(App):
             self._failed("role list", e)
             self.notify(str(e), severity="error", timeout=10)
             return
+        self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
+                                    self._role_rows(rows) or [actions.board.no_roles(self.ctx.profile)]))
+
+    def _role_rows(self, roles):
         file = self.ctx.project.path.name if self.ctx.project else None
         shown = []
-        for row in rows:
+        for row in roles:
             meaning, parts = actions.board.role_about(row, file, self.ctx.profile)
             shown.append(Row(row["name"], meaning or None, "\n".join(parts), "name" if row["allowed"] else "warning"))
-        self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
-                                    shown or [actions.board.no_roles(self.ctx.profile)]))
+        return shown
+
+    def action_project(self):
+        """familiar project: the card of the project, a tab for each part of it."""
+        def opened(name):
+            self.push_screen(InfoScreen(f"device {name}", device_sections(actions.project.device(self.ctx, name))))
+
+        try:
+            data = actions.project.show(self.ctx)
+        except FamiliarError as e:
+            self._failed("project", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        notes = None
+        if data["notes"]:
+            try:
+                notes = "\n".join(actions.project.text_lines(actions.project.notes(self.ctx)))
+            except FamiliarError:  # the card has the warning
+                pass
+        self.push_screen(ProjectScreen(f"project {data['name']}",
+                                       project_sections(data, self._role_rows(data["roles"]), notes), opened))
 
     def action_role_add(self):
         def add(name, meaning):

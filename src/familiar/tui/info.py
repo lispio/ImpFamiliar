@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from textual.app import ComposeResult
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TabbedContent, TabPane, Tabs
 
@@ -22,9 +22,15 @@ class Row(NamedTuple):
     kind: str | None = None
 
 
+class Drawing(NamedTuple):
+    """Lines that must not be broken (a drawing made of characters): a wide one scrolls sideways."""
+
+    text: str
+
+
 class Section(NamedTuple):
     title: str
-    rows: tuple  # of Row, or of str: a line as it is
+    rows: tuple  # of Row, of Drawing, or of str: text as it is
 
 
 def tilde(text):
@@ -37,12 +43,13 @@ def tilde(text):
 
 class InfoScreen(ModalScreen):
     """A title and lines of text, or Sections; end: (text, kind), the result, always in sight under them. tabs: each
-    section in a tab (Left, Right, a click). Closed with Close, Esc or Enter; what does not fit scrolls.
+    section in a tab (Left, Right, a click). Closed with Close, Esc or Enter; what does not fit scrolls (Left, Right
+    for a Drawing in a window without tabs).
     A window with buttons of its own: button_rows and pressed (BoardScreen)."""
 
     BINDINGS = [("escape", "dismiss", "Close"), ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"),
                 ("pageup", "scroll(-10)", "Page up"), ("pagedown", "scroll(10)", "Page down"),
-                ("left", "tab(-1)", "Tab before"), ("right", "tab(1)", "Next tab")]
+                ("left", "sideways(-1)", "Left"), ("right", "sideways(1)", "Right")]
     DEFAULT_CSS = """
     InfoScreen { align: center middle; }
     InfoScreen > Vertical { width: 100; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
@@ -53,6 +60,8 @@ class InfoScreen(ModalScreen):
     InfoScreen .section { text-style: bold; color: $text-accent; }
     InfoScreen .later { margin-top: 1; }
     InfoScreen .row { height: auto; }
+    InfoScreen HorizontalScroll { height: auto; }
+    InfoScreen .drawing { width: auto; text-wrap: nowrap; }
     InfoScreen .under { padding-left: 2; }
     InfoScreen .label { color: $text-muted; }
     InfoScreen .value { width: 1fr; }
@@ -86,6 +95,9 @@ class InfoScreen(ModalScreen):
         for row in (row for section in self.sections for row in section.rows):
             if isinstance(row, str):
                 found.append(row)
+                continue
+            if isinstance(row, Drawing):
+                found.extend(row.text.split("\n"))
                 continue
             found.append(f"{row.label}: {self._value(row)}")
             if row.hint:
@@ -143,6 +155,10 @@ class InfoScreen(ModalScreen):
             if isinstance(row, str):
                 yield Static(row, classes=under, markup=False)  # paths may hold [ ]: no markup
                 continue
+            if isinstance(row, Drawing):
+                yield HorizontalScroll(Static(row.text, classes="drawing", markup=False), classes=under,
+                                       can_focus=False)
+                continue
             label = Static(row.label, classes=f"label {row.kind or ''}", markup=False)
             label.styles.width = width
             value = [Static(self._value(row), markup=False)]
@@ -158,7 +174,7 @@ class InfoScreen(ModalScreen):
     def on_resize(self, event):
         around = (self.FRAME + (self.END if self.end else 0) + (self.TABS if self.tabs else 0)
                   + self.BUTTONS * len(self.button_rows()))
-        for text in self.query(VerticalScroll):
+        for text in self.query("VerticalScroll, OptionList"):
             text.styles.max_height = max(3, event.size.height - around)
 
     def action_scroll(self, lines):
@@ -166,9 +182,13 @@ class InfoScreen(ModalScreen):
             if text.is_on_screen:
                 text.scroll_relative(y=lines, animate=False)
 
-    def action_tab(self, step):
+    def action_sideways(self, step):
+        """The next tab or the one before; without tabs: a wide drawing."""
         for tabs in self.query(Tabs):
             tabs.action_next_tab() if step > 0 else tabs.action_previous_tab()
+        if not self.tabs:
+            for drawing in self.query(HorizontalScroll):
+                drawing.scroll_relative(x=10 * step, animate=False)
 
     async def on_button_pressed(self, event):  # not for a subclass: Textual would call both; pressed is
         await self.pressed(event.button.id)
