@@ -295,6 +295,9 @@ class FamiliarApp(App):
     #menubar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
     #menubar Button:hover, #menubar Button:focus { background: $accent; }
     #menubar .spacer { width: 1fr; }
+    /* a button has the background of its dialog: the frame tells them apart, in the colours of the panels */
+    ModalScreen Button { border: round $primary; }
+    ModalScreen Button:hover, ModalScreen Button:focus { border: round $accent; }
     #where { width: auto; padding: 0 1; color: $text-muted; }
     #panels { height: 1fr; }
     #boards, #right { width: 1fr; }

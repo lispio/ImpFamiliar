@@ -1,4 +1,4 @@
-sphinx # SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: Apache-2.0
 """The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
 
 import asyncio
@@ -866,7 +866,9 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
         assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "close"]]
         box = screen.query_one("Vertical").content_region
         assert all(box.contains_region(button.region) for button in screen.query("Button"))
-        assert {button.region.height for button in screen.query("Button")} == {2}
+        for button in screen.query("Button"):  # a frame that is not in the colour of the background
+            edge, colour = button.styles.border_top
+            assert edge == "round" and colour != screen.query_one("Vertical").styles.background
 
     drive(open_ctx(), scenario)
 

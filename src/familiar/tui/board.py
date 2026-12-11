@@ -86,8 +86,7 @@ class BoardScreen(ModalScreen):
                              background: $surface; }
     BoardScreen .title { text-style: bold; margin-bottom: 1; }
     BoardScreen Horizontal { height: auto; margin-top: 1; }
-    /* small buttons: as wide as the label, two rows high (no upper edge, also under the mouse) */
-    BoardScreen Button { margin-right: 1; min-width: 0; border-top: none !important; }
+    BoardScreen Button { margin-right: 1; min-width: 0; }  /* as wide as its label */
     """
 
     def __init__(self, title, lines, buttons=(), reveal=None):
