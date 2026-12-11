@@ -17,7 +17,7 @@ from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen
                               PathScreen, ProfileScreen)
 from familiar.tui.info import Row, Section, tilde  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
-from familiar.tui.project import ProjectScreen  # noqa: E402
+from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
 from textual.widgets import Button, DataTable, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
@@ -1767,6 +1767,69 @@ def test_without_a_project_the_card_says_so(open_ctx):
     async def scenario(app, pilot):
         await from_menu(app, pilot, "project", 0)
         await until(pilot, lambda: any("no project configuration" in m for m in app.notified))
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+# --- a new project configuration -------------------------------------------------------------------------------------
+
+async def new_project(app, pilot, folder=None):
+    """Project, Create a configuration; folder typed in place of the one given, then Enter."""
+    await from_menu(app, pilot, "project", 1)
+    await until(pilot, lambda: isinstance(app.screen, NewProjectScreen))
+    await pilot.pause()
+    if folder is not None:
+        app.screen.query_one(Input).value = str(folder)
+    await pilot.press("enter")
+
+
+def test_a_new_configuration_is_used_by_this_tui_at_once(open_ctx, home):
+    async def scenario(app, pilot):
+        assert panel(app, "commands").rows() == []
+        await new_project(app, pilot)  # the folder the TUI was started in
+        await until(pilot, lambda: app.ctx.project is not None)
+        assert app.ctx.project_path == home / "work" / "familiar.toml"
+        assert [r[0] for r in panel(app, "commands").rows()] == ["hello"]
+        assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_configuration_for_another_folder_offers_a_profile_filled_in(open_ctx, home):
+    (home / "work" / "familiar.toml").write_text(PROJECT)
+    other = home / "my lab"
+    other.mkdir()
+
+    async def scenario(app, pilot):
+        await new_project(app, pilot, other)
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert (other / "familiar.toml").is_file()
+        await pilot.press("y")
+        await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
+        await pilot.pause()
+        assert app.screen.query_one("#name", Input).value == "my-lab"
+        await pilot.press("enter", "enter", "enter")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))  # switch to it?
+        await pilot.press("y")
+        await until(pilot, lambda: app.ctx.profile == "my-lab")
+        assert app.ctx.project_path == other / "familiar.toml"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_file_that_is_there_stays_and_the_dialog_comes_back(open_ctx, home):
+    path = home / "work" / "familiar.toml"
+    path.write_text(PROJECT)
+
+    async def scenario(app, pilot):
+        await new_project(app, pilot, home / "work")
+        await until(pilot, lambda: any("is there already" in m for m in app.notified))
+        await until(pilot, lambda: isinstance(app.screen, NewProjectScreen))
+        await pilot.pause()
+        assert app.screen.query_one(Input).value == str(home / "work") and path.read_text() == PROJECT
+        await pilot.press("escape")
+        await pilot.pause()
         assert len(app.screen_stack) == 1
 
     drive(open_ctx(), scenario)

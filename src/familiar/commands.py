@@ -13,7 +13,7 @@ from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 
 GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
-    "config": "inspect and trust the configuration",
+    "config": "make, inspect and trust the configuration",
     "board": "the boards: connected ports, your collection, their types and roles",
     "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
@@ -58,6 +58,11 @@ def profile_path(ctx, args):
 def config_check(ctx, args):
     data = actions.config.check(ctx)
     ctx.emit(data, "\n".join(actions.config.check_lines(data)))
+
+
+def config_init(ctx, args):
+    data = actions.config.init(ctx, args.folder)
+    ctx.emit(data, "\n".join([f"created: {data['file']}"] + actions.config.init_lines(ctx, data)))
 
 
 def doctor_command(ctx, args):
@@ -379,6 +384,11 @@ COMMANDS = (
             )),
     Command("config check", "check every configuration file this run uses and show which ones they are",
             config_check),
+    Command("config init", "make a new familiar.toml: one command that works, and examples (never over a file)",
+            config_init, (
+                Param("folder", "the folder of the project (default: the current one)", optional=True,
+                      metavar="FOLDER"),
+            )),
     Command("config trust", "show the commands of the project configuration and trust it", config_trust, (
         Param("--yes", "trust without asking (for scripts)", type=bool),
     )),

@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The configuration of a run: which files it uses, and the trust in the project configuration."""
+"""The configuration of a run: which files it uses, the trust in the project configuration, and a new one."""
 
-from .. import profiles, project, trust as trusted_files
-from ..errors import ConfigError, FamiliarError
+import shlex
+from pathlib import Path
+
+from .. import config, profiles, project, starter, trust as trusted_files
+from ..errors import ConfigError, FamiliarError, UsageError
 
 
 def check(ctx):
@@ -42,8 +45,43 @@ def check_lines(data):
 def need_project(ctx):
     if ctx.project is None:
         raise ConfigError("no project configuration: familiar.toml here or above, --config FILE, "
-                          "or config in the profile")
+                          "config in the profile, or a new one: familiar config init")
     return ctx.project
+
+
+def init(ctx, folder=None):
+    """A new familiar.toml in a folder (default: the current one), with one command and examples commented out. A file
+    that is there is never changed. instead_of: the file this profile uses in that folder all the same (its config),
+    or the one of a folder above that it used there until now (used says which)."""
+    folder = (ctx.cwd / Path(folder or ".").expanduser()).resolve()
+    if not folder.is_dir():
+        raise UsageError(f"{folder}: no such folder")
+    path = folder / config.PROJECT_FILE
+    named = ctx.profile_data.get("profile", {}).get("config")
+    before = config.find_project_file(folder)
+    try:
+        with path.open("x", encoding="utf-8") as f:  # x: only a new file, also not through a link
+            f.write(starter.text(folder.name))
+    except FileExistsError:
+        raise UsageError(f"{path} is there already: nothing was changed") from None
+    except OSError as e:
+        raise FamiliarError(f"{path}: cannot be written ({e.strerror})") from None
+    ctx.log.info("config init: a new project configuration")
+    ctx.log.debug("config init: %s", path)
+    used = named is None or Path(named).resolve() == path
+    return {"file": str(path), "used": used, "instead_of": str(before) if used and before else None if used else named}
+
+
+def init_lines(ctx, data):
+    """What to do with the new file, as lines to read (the command line and the TUI)."""
+    path = Path(data["file"])
+    if not data["used"]:
+        return [f"warning: profile {ctx.profile} uses {data['instead_of']} in every folder, not the new file",
+                "a profile for the new one: " + shlex.join(
+                    ["familiar", "profile", "create", "NAME", "--project", str(path.parent), "--project-config",
+                     str(path)])]
+    lines = [f"in this folder it is used instead of {data['instead_of']}"] if data["instead_of"] else []
+    return lines + ["it has one command: familiar run hello", "the rest are examples: open the file and read on"]
 
 
 def command_lines(proj):

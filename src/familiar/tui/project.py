@@ -1,8 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The card of the project (actions.project): its window with a tab for each part, and the window of one device."""
+"""The card of the project (actions.project): its window with a tab for each part, and the window of one device; and
+the dialog for a new project configuration."""
 
+from textual.containers import Horizontal, Vertical
 from textual.content import Content
-from textual.widgets import OptionList
+from textual.screen import ModalScreen
+from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import actions
@@ -78,3 +81,41 @@ class ProjectScreen(InfoScreen):
 
     def on_option_list_option_selected(self, event):
         self.opened(event.option.id)
+
+
+class NewProjectScreen(ModalScreen):
+    """The folder of a new familiar.toml: dismissed with it (Enter, Create), or None (Esc, Cancel)."""
+
+    BINDINGS = [("escape", "dismiss", "Cancel")]
+    DEFAULT_CSS = """
+    NewProjectScreen { align: center middle; }
+    NewProjectScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
+                                  background: $surface; }
+    NewProjectScreen .title { text-style: bold; margin-bottom: 1; }
+    NewProjectScreen .hint { color: $text-muted; }
+    NewProjectScreen Horizontal { height: auto; margin-top: 1; }
+    NewProjectScreen Button { margin-right: 2; }
+    """
+
+    def __init__(self, folder):
+        super().__init__()
+        self.folder = folder
+
+    def compose(self):
+        with Vertical():
+            yield Static("create a configuration of a project (familiar.toml)", classes="title", markup=False)
+            yield Static("the folder of the project; a file that is there is never changed", classes="hint",
+                         markup=False)
+            yield Input(self.folder, placeholder="e.g. ~/src/my-project", id="folder")
+            with Horizontal():
+                yield Button("Create", id="create")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self.dismiss(event.value.strip())
+
+    def on_button_pressed(self, event):
+        self.dismiss(self.query_one(Input).value.strip() if event.button.id == "create" else None)

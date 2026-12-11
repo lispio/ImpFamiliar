@@ -11,6 +11,7 @@ The outputs are tabs, or tiles in two columns (v); s and x work on the tab or ti
 """
 
 import dataclasses
+import re
 import shlex
 import threading
 import time
@@ -24,15 +25,15 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Footer, Input, OptionList, SelectionList, Static, TabbedContent
 from textual.widgets.option_list import Option
 
-from .. import __version__, actions, boards, context, log, profiles, project, runner
+from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_sections, presents_itself)
-from .info import InfoScreen, Row, Section
+from .info import InfoScreen, Row, Section, tilde
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
                      script_rows, variant_rows)
-from .project import ProjectScreen, device_sections, project_sections
+from .project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
@@ -42,7 +43,7 @@ MENUS = (
                             ("profile_create", "Create a profile"),
                             ("config_check", "Check the configuration"), ("trust", "Trust the configuration"),
                             ("profile_path", "Set a folder (paths)"))),
-    ("project", "Project", (("project", "Show the project"),)),
+    ("project", "Project", (("project", "Show the project"), ("project_create", "Create a configuration"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
     ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts_toggle", "Commands or scripts  c"))),
@@ -844,6 +845,38 @@ class FamiliarApp(App):
                 pass
         self.push_screen(ProjectScreen(f"project {data['name']}",
                                        project_sections(data, self._role_rows(data["roles"]), notes), opened))
+
+    def action_project_create(self):
+        """familiar config init; then this TUI uses the new file, or, when it works with another one, the question
+        whether to create a profile for it."""
+        self._ask_new_project(tilde(self.ctx.cwd))
+
+    def _ask_new_project(self, typed):
+        def answered(folder):
+            if folder is None:  # Esc, Cancel
+                return
+            self.ctx.log.info("tui: config init")
+            try:
+                data = actions.config.init(self.ctx, folder)
+            except FamiliarError as e:
+                self._failed("config init", e)
+                self.notify(str(e), severity="error", timeout=10)
+                self._ask_new_project(folder)  # what was typed is there to correct
+                return
+            path = Path(data["file"])
+            self.notify(f"created: {tilde(path)}")
+            if self.ctx.project is None and config.find_project_file(self.ctx.cwd) == path:
+                self._read_again("use the new configuration")
+                return
+            using = f"works with {tilde(self.ctx.project_path)}" if self.ctx.project_path else "was started elsewhere"
+            name = re.sub(r"[^A-Za-z0-9_-]+", "-", path.parent.name).strip("-")
+            self.push_screen(
+                ConfirmScreen("Create a profile for the new configuration?",
+                              (f"created: {tilde(path)}",
+                               f"This TUI {using}: a profile of its own opens the new one.")),
+                lambda yes: self._ask_profile((name, tilde(path.parent), tilde(path))) if yes else None)
+
+        self.push_screen(NewProjectScreen(typed), answered)
 
     def action_role_add(self):
         def add(name, meaning):

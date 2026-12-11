@@ -47,7 +47,8 @@ def check_configuration(ctx):
     found = [Finding("configuration", "ok", f"configuration: {files} file(s) valid (profile {ctx.profile})")]
     if ctx.project_path is None:
         found.append(Finding("configuration", "info", "no project configuration: familiar run has no commands",
-                             "familiar.toml here or above, --config FILE, or config in the profile"))
+                             "familiar.toml here or above, --config FILE, config in the profile, or a new one: "
+                             "familiar config init"))
     return found
 
 
