@@ -337,6 +337,7 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
     workdir = (folder / settings.get("workdir", ".")).resolve()
     paths, sources = _paths(path, data.get("paths", {}), folder, workdir, profile_paths, flag_paths,
                             Path.cwd() if cwd is None else Path(cwd))
+    card.check_wiring_folder(path, folder, paths, sources)
     sets = _variants(path, data.get("variants", {}))
     commands = _commands(path, data.get("commands", []), sets, BUILTINS + tuple(paths))
     types = boards.parse_types(path, data.get("types", []), "project")

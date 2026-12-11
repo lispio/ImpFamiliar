@@ -44,12 +44,12 @@ def show(ctx):
         "roles": board.roles(ctx),
         "docs": [{"name": name, "link": link} for name, link in card.docs],
         "notes": card.notes,
-        "problems": cards.problems(proj.folder, card),
+        "problems": cards.problems(proj),
     }
 
 
-def _read(proj, name, limit):
-    lines, more, problem = cards.read(proj.folder, name, limit)
+def _read(folder, name, limit):
+    lines, more, problem = cards.read(folder, name, limit)
     return {"file": name, "lines": lines, "more": more, "problem": problem}
 
 
@@ -61,7 +61,8 @@ def device(ctx, name):
         known = ", ".join(devices) or "none, [[devices]] in the configuration of the project"
         raise UsageError(f"no device '{name}' (devices: {known})")
     found = devices[name]
-    return _row(found) | {"wiring": _read(proj, found.wiring, cards.WIRING_LINES) if found.wiring else None,
+    drawing = _read(cards.wiring_folder(proj), found.wiring, cards.WIRING_LINES) if found.wiring else None
+    return _row(found) | {"wiring": drawing,
                           "docs_problem": cards.link_problem(proj.folder, found.docs) if found.docs else None}
 
 
@@ -70,7 +71,7 @@ def notes(ctx):
     proj = need_project(ctx)
     if not proj.card.notes:
         raise UsageError('the project has no notes: notes = "doc/notes.txt" in [project] of its configuration')
-    data = _read(proj, proj.card.notes, cards.NOTES_LINES)
+    data = _read(proj.folder, proj.card.notes, cards.NOTES_LINES)
     if data["problem"]:
         raise FamiliarError(f"notes: {data['problem']}")
     return data

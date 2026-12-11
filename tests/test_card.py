@@ -118,13 +118,13 @@ def test_a_file_that_is_not_there_is_a_warning_on_the_card_and_of_the_doctor(cap
     for name in ("notes.txt", "headless.txt", "hardware.md"):
         (lab / "doc" / name).unlink()
     code, out, err = cli(capfd, "project")
-    assert code == EXIT_OK and "warning: doc/notes.txt: no such file" in out
+    assert code == EXIT_OK and f"warning: doc/notes.txt: no such file in {lab}" in out
     assert out.count("warning: doc/hardware.md: no such file") == 1  # named twice on the card, told once
     assert "warning: doc/headless.txt: no such file" in out
     assert "warning: doc/headless.txt: no such file" in cli(capfd, "project", "headless")[1]
     assert cli(capfd, "project", "--notes")[0] == EXIT_FAILED
     rows = json.loads(cli(capfd, "--json", "doctor")[1])
-    assert ("warning", "project card: doc/notes.txt: no such file") in [
+    assert ("warning", f"project card: doc/notes.txt: no such file in {lab}") in [
         (r["status"], r["message"]) for r in rows if r["check"] == "card"]
 
 
@@ -139,7 +139,47 @@ def test_a_link_out_of_the_project_is_not_followed(capfd, lab, home):
     (lab / "doc" / "notes.txt").unlink()
     os.symlink(home / "secret.txt", lab / "doc" / "notes.txt")
     code, out, err = cli(capfd, "project", "--notes")
-    assert code == EXIT_FAILED and "secret" not in out + err and "outside the folder of the project" in err
+    assert code == EXIT_FAILED and "secret" not in out + err and "outside its folder" in err
+
+
+IN_FOLDER = HEAD + """
+[paths]
+wiring = "{project}/doc/wiring"
+
+[[devices]]
+name = "th1"
+wiring = "th1.txt"
+"""
+
+
+def test_the_drawings_have_a_folder_of_their_own_and_the_profile_may_move_it(capfd, home):
+    work, mine = home / "work", home / "mine"
+    (work / "familiar.toml").write_text(IN_FOLDER)
+    (work / "doc" / "wiring").mkdir(parents=True)
+    (work / "doc" / "wiring" / "th1.txt").write_text("of the project\n")
+    mine.mkdir()  # outside the project: the user may
+    (mine / "th1.txt").write_text("mine\n")
+    assert cli(capfd, "project", "th1")[1].endswith("wiring (th1.txt):\n\nof the project\n")
+    assert cli(capfd, "--path", f"wiring={mine}", "project", "th1")[1].endswith("\n\nmine\n")
+    assert cli(capfd, "profile", "path", "wiring", str(mine))[0] == EXIT_OK
+    assert cli(capfd, "project", "th1")[1].endswith("\n\nmine\n")
+
+
+def test_without_the_folder_of_the_drawings_one_warning(capfd, home):
+    second = '[[devices]]\nname = "th2"\nwiring = "th2.txt"\n'
+    (home / "work" / "familiar.toml").write_text(IN_FOLDER + second)
+    out = cli(capfd, "project")[1]
+    assert out.count("warning: ") == 1 and "is not a folder" in out
+    rows = json.loads(cli(capfd, "--json", "doctor")[1])
+    told = [r["message"] for r in rows if "wiring" in r["message"]]
+    assert len(told) == 1 and told[0].endswith("the drawings of the devices are not shown")
+
+
+def test_the_project_may_not_put_the_drawings_outside_its_folder(home):
+    for folder in ("/etc", "{project}/..", "{project}/out"):
+        if folder.endswith("out"):
+            os.symlink(home, home / "work" / "out")  # a link that leads out of it
+        assert "wiring must be in the folder of the project" in error_of(home, f'[paths]\nwiring = "{folder}"\n')
 
 
 @pytest.mark.parametrize("text, message", [
@@ -167,4 +207,4 @@ def test_the_files_may_change_without_a_new_question_about_trust(capfd, lab):
 def test_the_card_of_the_example_is_complete():
     path = Path(__file__).parent.parent / "examples" / "zephyr-samples" / "familiar.toml"
     proj = project.load(path)
-    assert proj.card.name == "Zephyr samples" and card.problems(proj.folder, proj.card) == []
+    assert proj.card.name == "Zephyr samples" and card.problems(proj) == []

@@ -126,6 +126,8 @@ def check_paths(ctx):
         else:
             if name == "scripts":
                 what = "familiar script does not work"
+            elif name == "wiring":
+                what = "the drawings of the devices are not shown"
             elif name.startswith("scripts_"):
                 what = "its scripts are not in familiar script list"
             else:
@@ -205,7 +207,8 @@ def check_card(ctx):
         return []
     hint = f"fix it in {ctx.project_path.name}, or add the file"
     return [Finding("card", "warning", f"project card: {problem}", hint)
-            for problem in card.problems(ctx.project.folder, ctx.project.card)]
+            for problem in card.problems(ctx.project)
+            if not problem.startswith("path wiring:")]  # check_paths has told it
 
 
 def run(ctx):

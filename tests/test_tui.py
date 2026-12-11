@@ -1757,7 +1757,7 @@ def test_the_card_tells_about_a_file_that_is_not_there(open_ctx, card):
 
     async def scenario(app, pilot):
         screen = await open_card(app, pilot)
-        assert "warning: notes.txt: no such file" in screen.lines
+        assert f"warning: notes.txt: no such file in {tilde(card)}" in screen.lines
         assert "Notes" not in [s.title for s in screen.sections]
 
     drive(open_ctx(), scenario)

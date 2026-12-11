@@ -23,6 +23,14 @@ written by the people of the project in its configuration:
 The files are in the folder of the configuration file or below it, and are only shown: familiar opens no link. A file
 that is not there is a warning (familiar project, familiar doctor), not an error. They may change without a new
 question about trust: nothing in them runs.
+
+The drawings may have a folder of their own, so a device gives only the name of its file:
+
+    [paths]
+    wiring = "{project}/doc/wiring"         # in the folder of the project
+
+Only the user may have it elsewhere: in [paths] of the profile, or with --path. So the configuration of someone else's
+project never points at other files of this computer.
 """
 
 import re
@@ -169,8 +177,23 @@ def file_problem(folder, name):
     """Why a text file (notes, wiring) cannot be shown, or None."""
     path = _inside(folder, name)
     if path is None:
-        return f"{name} is outside the folder of the project"
-    return None if path.is_file() else f"{name}: no such file"
+        return f"{name} is outside its folder, {folder}"
+    return None if path.is_file() else f"{name}: no such file in {folder}"
+
+
+def wiring_folder(proj):
+    """Where the drawings are: the path "wiring", or the folder of the project when there is none."""
+    return proj.paths.get("wiring", proj.folder)
+
+
+def check_wiring_folder(path, folder, paths, sources):
+    """[paths] wiring of the project itself must be in its folder (symbolic links followed)."""
+    if sources.get("wiring") != "project":
+        return
+    wiring, folder = paths["wiring"].resolve(), Path(folder).resolve()
+    if wiring != folder and folder not in wiring.parents:
+        _fail(path, "[paths]", 'wiring must be in the folder of the project, e.g. "{project}/doc/wiring"; another '
+              "place: [paths] in the profile, or --path")
 
 
 def _clean(line):
@@ -192,11 +215,15 @@ def read(folder, name, limit):
     return [_clean(line) for line in lines[:limit]], len(lines) > limit or len(data) > MAX_BYTES, None
 
 
-def problems(folder, card):
-    """Every file the card names that cannot be shown: [text]."""
+def problems(proj):
+    """Every file the card of a project names that cannot be shown: [text]. Without the folder of the drawings: that
+    folder once, not each of them."""
+    folder, card, drawings = proj.folder, proj.card, wiring_folder(proj)
     found = [link_problem(folder, link) for _, link in card.docs]
     for device in card.devices.values():
-        found += [link_problem(folder, device.docs) if device.docs else None,
-                  file_problem(folder, device.wiring) if device.wiring else None]
+        found.append(link_problem(folder, device.docs) if device.docs else None)
+        if device.wiring:
+            found.append(file_problem(drawings, device.wiring) if drawings.is_dir()
+                         else f"path wiring: {drawings} is not a folder")
     found.append(file_problem(folder, card.notes) if card.notes else None)
     return list(dict.fromkeys(p for p in found if p))  # the same file named twice: once
