@@ -195,9 +195,15 @@ def role_text(row):
     return row["role"] + "".join(f" +{r}" for r in row.get("extra_roles", []))
 
 
+def last_run(row):
+    """"flash blinky (failed), 12-11 14:02": the last command run on the board, in any project; "" for none."""
+    run = row["last_run"]
+    return f"{actions.history.run_text(run)}, {actions.history.time_text(run['time'])[5:]}" if run else ""
+
+
 def board_rows(rows):
-    """The rows of familiar board list --all: (board, type, role, state, port, note), a key for each, in sections
-    (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
+    """The rows of familiar board list --all: (board, type, role, state, port, note, last run), a key for each, in
+    sections (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
     sections = {name: [] for name in SECTIONS}
     for r in rows:
         if r["board"]:
@@ -212,11 +218,11 @@ def board_rows(rows):
             note = note[:NOTE_SHOWN - 1] + "…"
         sections[board_section(r)].append((r["board"] or r["port"],
                                            (name, board_type, role_text(r), board_state(r), r["port"] or "-",
-                                            note)))
+                                            note, last_run(r))))
     found = []
     for name, entries in sections.items():
         if entries:
-            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "")))
+            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "", "")))
             found.extend(entries)
     return found
 

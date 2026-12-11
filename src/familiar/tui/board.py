@@ -8,6 +8,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
+from .. import actions
 from ..boards import NOTE_MAX
 from .info import InfoScreen, Row, Section
 from .panels import board_state
@@ -40,8 +41,13 @@ def board_sections(data):
                           Row("note", data["note"] or None))),
         Section("CONNECTION", (Row("state", board_state(data)), Row("port", data["port"] or None),
                                Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
-        Section("IDENTIFIER", (*ids, Row("id", identifier))),
     ]
+    if data["board"]:
+        run, used, shown = data["last_run"], data["last_used"], actions.history.time_text
+        sections.append(Section("HISTORY", (
+            Row("last run", f"{actions.history.run_text(run)}, {shown(run['time'])}" if run else None),
+            Row("last used", shown(used) if used else None))))
+    sections.append(Section("IDENTIFIER", (*ids, Row("id", identifier))))
     if not data["board"] and data["has_id"]:
         sections.append(Section("TO ADD IT", (
             "Add board (a) puts it in your collection, with a role; then it can have a note.",)))
@@ -50,6 +56,35 @@ def board_sections(data):
             "It does not present itself: add it in the command line with its identifier:",
             f"familiar board add NAME --port {data['port']} --id ID  (familiar board identify reads it)")))
     return sections
+
+
+HISTORY_SHOWN = 100  # events in a tab of the history; the command line shows as many as it is asked for
+_COLOURS = {"ok": "ok", "failed": "problem", "disconnected": "problem"}
+
+
+def history_rows(events, with_board, with_project):
+    """Events (actions.history.show) as rows: the time, what was done and how it ended, where."""
+    rows = []
+    for event in events[:HISTORY_SHOWN]:
+        what = actions.history.what(event) + (f": {event['result']}" if event["result"] else "")
+        rows.append(Row(actions.history.time_text(event["time"]), f"{event['board']}  {what}" if with_board else what,
+                        actions.history.where(event, with_project), _COLOURS.get(event["result"])))
+    return tuple(rows)
+
+
+def history_screen(events, project, name=None):
+    """The window of the history: what was done in the project of now, then everything, in a tab each; without a
+    project only everything. name: the board, None: all of them."""
+    full = history_rows(events, name is None, True) or ("nothing yet",)
+    if project is None:
+        body = full
+    else:
+        own = [event for event in events if event["project"] == project]
+        body = [Section(project, history_rows(own, name is None, False) or ("nothing in this project yet",)),
+                Section("Full history", full)]
+    more = f"the last {HISTORY_SHOWN} are shown; more: familiar board history{f' {name}' if name else ''} --last N"
+    return InfoScreen(f"history of board {name}" if name else "history of the boards", body,
+                      end=(more, "hint") if len(events) > HISTORY_SHOWN else None, tabs=True)
 
 
 def presents_itself(data):
@@ -76,24 +111,32 @@ def role_options(roles):
 class BoardScreen(InfoScreen):
     """The details of a board: dismissed with the id of the button (buttons: (id, label), e.g. "add", "role",
     "edit"), or None (Close, Esc). reveal: a function that gives the sections with the identifier (Show id, i), or
-    None when there is none to show or it is shown already."""
+    None when there is none to show or it is shown already. history: a function that opens the history of the board
+    over this window (History, h), or None for a board that has none."""
 
-    BINDINGS = [("i", "show_id", "Show id")]
+    BINDINGS = [("i", "show_id", "Show id"), ("h", "history", "History")]
 
-    def __init__(self, title, sections, buttons=(), reveal=None):
+    def __init__(self, title, sections, buttons=(), reveal=None, history=None):
         super().__init__(title, sections)
-        self.buttons, self.reveal = list(buttons), reveal
+        self.buttons, self.reveal, self.history = list(buttons), reveal, history
 
     def button_rows(self):
         """What changes the board in a row of its own."""
-        last = ([("show-id", "Show id")] if self.reveal else []) + [("close", "Close")]
+        last = ([("show-id", "Show id")] if self.reveal else []) + (
+            [("history", "History")] if self.history else []) + [("close", "Close")]
         return ([self.buttons] if self.buttons else []) + [last]
 
     async def pressed(self, button_id):
         if button_id == "show-id":
             await self.action_show_id()
+        elif button_id == "history":
+            self.action_history()
         else:
             self.dismiss(None if button_id == "close" else button_id)
+
+    def action_history(self):
+        if self.history:
+            self.history()
 
     async def action_show_id(self):
         """The identifier in this window only: closed, it is hidden again."""

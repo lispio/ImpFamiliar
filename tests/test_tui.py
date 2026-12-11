@@ -10,7 +10,7 @@ pytest.importorskip("textual")
 
 import serial  # noqa: E402
 
-from familiar import __version__, actions, boards, log, ports, profiles, trust  # noqa: E402
+from familiar import __version__, actions, boards, history, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
@@ -292,9 +292,9 @@ def panel(app, name):
 def test_the_panels_show_the_boards_the_commands_and_the_variants_of_the_first(open_ctx, lab):
     async def scenario(app, pilot):
         assert panel(app, "boards").rows() == [
-            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0", ""],
-            ["unknown", "-", "-", "connected", "/dev/ttyUSB0", ""],
-            ["old", "esp32c6-usb", "-", "not connected", "-", ""]]
+            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0", "", ""],
+            ["unknown", "-", "-", "connected", "/dev/ttyUSB0", "", ""],
+            ["old", "esp32c6-usb", "-", "not connected", "-", "", ""]]
         assert [r[0] for r in panel(app, "commands").rows()] == ["build", "flash", "hello", "two", "say"]
         assert panel(app, "variants").border_title == "Variants of build"
         small, big = panel(app, "variants").rows()
@@ -898,12 +898,79 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         rows = [[button.id for button in row.query("Button")] for row in screen.query(".buttons")]
-        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "close"]]
+        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "history", "close"]]
         box = screen.query_one("Vertical").content_region
         assert all(box.contains_region(button.region) for button in screen.query("Button"))
         for button in screen.query("Button"):  # a frame that is not in the colour of the background
             edge, colour = button.styles.border_top
             assert edge == "round" and colour != screen.query_one("Vertical").styles.background
+
+    drive(open_ctx(), scenario)
+
+
+# --- the history of the boards: h, History, the menu View ------------------------------------------------------------
+
+@pytest.fixture
+def past(lab):
+    """desk was used in this project (work) and in another one."""
+    history.add("run", "desk", command="flash", variant="nexus", profile="lab", project="Imp [x] Lab", result="failed")
+    history.add("run", "desk", command="flash", variant="small", profile="default", project="work", result="ok")
+
+
+def test_the_last_run_is_in_the_panel_and_in_the_details(open_ctx, past):
+    async def scenario(app, pilot):
+        assert panel(app, "boards").rows()[0][6].startswith("flash small, ")
+        screen = await open_board(app, pilot, "desk")
+        assert any(line.startswith("last run: flash small, ") for line in screen.lines)
+        await pilot.press("h")
+        await until(pilot, lambda: app.screen is not screen)
+        assert app.screen.title_text == "history of board desk"
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is screen  # back in the details
+        await pilot.click("#history")
+        await until(pilot, lambda: app.screen is not screen)
+
+    drive(open_ctx(), scenario)
+
+
+def test_h_shows_the_history_in_this_project_and_the_full_one(open_ctx, past):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "boards", "desk")
+        await pilot.press("h")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        own, full = app.screen.sections
+        assert (own.title, full.title) == ("work", "Full history")
+        assert [(r.value, r.hint, r.kind) for r in own.rows] == [("flash small: ok", "profile default", "ok")]
+        assert [(r.value, r.hint, r.kind) for r in full.rows] == [
+            ("flash small: ok", "work, profile default", "ok"),
+            ("flash nexus: failed", "Imp [x] Lab, profile lab", "problem")]
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_history_of_all_the_boards_is_in_the_menu_view(open_ctx, past):
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "view", 3)
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "history of the boards"
+        assert app.screen.sections[0].rows[0].value == "desk  flash small: ok"
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_a_history_the_window_says_so_and_an_unknown_board_has_none(open_ctx, lab):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "boards", "desk")
+        await pilot.press("h")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.lines == ["nothing in this project yet", "nothing yet"]
+        await pilot.press("escape")
+        await pilot.pause()
+        await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        await pilot.press("h")
+        await pilot.pause()
+        assert "only a board of your collection has a history" in app.notified and len(app.screen_stack) == 1
 
     drive(open_ctx(), scenario)
 
@@ -1224,7 +1291,7 @@ def test_a_adds_the_new_board_with_a_role_chosen_with_what_it_means(open_ctx, la
         assert boards.load()["bench"].id == "AA:BB:CC:00:00:02"
         assert profiles.roles("default")["bench"] == "node"
         assert "board 'bench' added (esp32c6-usb), role node" in app.notified
-        assert ["bench", "esp32c6-usb", "node", "connected", "/dev/ttyACM1", ""] in panel(app, "boards").rows()
+        assert ["bench", "esp32c6-usb", "node", "connected", "/dev/ttyACM1", "", ""] in panel(app, "boards").rows()
 
     drive(open_ctx(), scenario)
 

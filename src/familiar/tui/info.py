@@ -8,6 +8,7 @@ from typing import NamedTuple
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
+from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TabbedContent, TabPane, Tabs
 
@@ -114,7 +115,7 @@ class InfoScreen(ModalScreen):
             if self.tabs:
                 with TabbedContent():
                     for section in self.sections:
-                        with TabPane(section.title):
+                        with TabPane(Content(section.title)):  # a name: it may hold [ ]
                             with VerticalScroll(can_focus=False):
                                 yield from self._rows(section)
             else:

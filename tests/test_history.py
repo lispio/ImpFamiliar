@@ -9,7 +9,7 @@ import pytest
 from familiar import actions, boards, history, ports, profiles
 from familiar import monitor as serial_monitor
 from familiar.cli import main
-from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_USAGE
+from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 
 ESP_ID = "AA:BB:CC:00:00:01"
 ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
@@ -150,6 +150,31 @@ def test_last_says_how_many_and_every_board_is_shown_without_a_name(capfd, lab):
     assert cli(capfd, "board", "history", "--last", "0")[0] == EXIT_USAGE
     code, out, err = cli(capfd, "board", "history", "nope")
     assert code == EXIT_USAGE and "no board 'nope' in the collection, nor in the history" in err
+
+
+def test_this_project_shows_only_what_was_done_in_it(capfd, lab, home):
+    other = home / "other.toml"
+    other.write_text(LAB.replace('"Lab"', '"Other"'))
+    cli(capfd, "run", "flash", "small", "--yes")
+    cli(capfd, "--config", str(other), "run", "bad", "--yes")
+    assert cli(capfd, "board", "history", "desk")[1].count("\n") == 2
+    out = cli(capfd, "board", "history", "desk", "--this-project")[1]
+    assert out.count("\n") == 1 and "flash small" in out
+    (home / "work" / "familiar.toml").unlink()
+    code, out, err = cli(capfd, "board", "history", "desk", "--this-project")
+    assert code == EXIT_CONFIG and "no project configuration" in err
+
+
+def test_the_folder_of_the_history_is_in_the_user_configuration(capfd, lab, home):
+    user = home / "config" / "familiar" / "config.toml"
+    user.write_text(f'[familiar]\nformat = "v1"\n\n[history]\nfolder = "{home / "mine"}"\n')
+    cli(capfd, "run", "flash", "small", "--yes")
+    assert (home / "mine" / history.FILE).is_file() and not history.path().exists()
+    assert "flash small" in cli(capfd, "board", "history", "desk")[1]
+    assert "last run: flash small" in cli(capfd, "board", "list")[1]
+    user.write_text('[familiar]\nformat = "v1"\n\n[history]\nfolder = "mine"\n')
+    code, out, err = cli(capfd, "board", "history")
+    assert code == EXIT_CONFIG and "[history] folder must be a full path or start with ~" in err
 
 
 def test_a_board_without_a_history(capfd, lab):

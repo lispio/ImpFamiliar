@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The history of the boards: what was done with each, when, and how it ended. One file for every profile, as the
-collection of boards is one: ~/.local/share/familiar/board-history.jsonl, readable only by the user.
+collection of boards is one: board-history.jsonl in [history] folder of the user configuration, or in the data folder
+(~/.local/share/familiar); readable only by the user.
 
 One event in a line, as JSON. Lines are only added, never changed, so the file can be loaded into a database as it is,
 also twice (id):
@@ -42,23 +43,25 @@ USES = ("run", "monitor", "identify")  # the events that work with the board its
 _read = (None, [], 0)  # the file as it was read last: (its state, events, lines not understood)
 
 
-def path():
-    return paths.data_dir() / FILE
+def path(folder=None):
+    """The file; folder: [history] folder, None: the data folder."""
+    return (folder or paths.data_dir()) / FILE
 
 
 def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def add(event, board, **values):
+def add(event, board, folder=None, **values):
     """Add one event; OSError when the file cannot be written."""
     unknown = set(values) - set(FIELDS)
     if unknown:
         raise TypeError(f"no such field: {', '.join(sorted(unknown))}")
     row = dict.fromkeys(FIELDS) | {"time": now()} | values | {
         "schema": SCHEMA, "id": str(uuid.uuid4()), "event": event, "board": board}
-    paths.private_dir(path().parent)
-    fd = os.open(path(), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    file = path(folder)
+    paths.private_dir(file.parent)
+    fd = os.open(file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
         os.write(fd, (json.dumps(row, ensure_ascii=False) + "\n").encode())  # one write: lines never mix
     finally:
@@ -77,15 +80,16 @@ def _event(line):
     return {key: row.get(key) for key in FIELDS}
 
 
-def read():
+def read(folder=None):
     """(events, the oldest first; how many lines were not understood). Read again only when the file has changed: the
     TUI asks every few seconds."""
     global _read
+    file = path(folder)
     try:
-        stat = path().stat()
-        state = (str(path()), stat.st_ino, stat.st_size, stat.st_mtime_ns)
+        stat = file.stat()
+        state = (str(file), stat.st_ino, stat.st_size, stat.st_mtime_ns)
         if _read[0] != state:
-            lines = [line for line in path().read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+            lines = [line for line in file.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
             events = [event for event in map(_event, lines) if event]
             _read = (state, events, len(lines) - len(events))
     except FileNotFoundError:

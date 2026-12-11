@@ -7,16 +7,20 @@ from datetime import datetime
 
 from .. import boards, history
 from ..errors import FamiliarError, UsageError
+from .config import need_project
 
 LAST = 20  # how many events are shown when nothing else is said
 
 
+def project_name(ctx):
+    """The name the events of this project have: its own, or that of its folder; None without a project."""
+    return (ctx.project.card.name or ctx.project.folder.name) if ctx.project else None
+
+
 def add(ctx, event, board, **values):
     """Write an event down. The history never stops the work: when it cannot be written, a warning."""
-    card = ctx.project.card if ctx.project else None
-    project = (card.name or ctx.project.folder.name) if card else None
     try:
-        history.add(event, board, profile=ctx.profile, project=project, **values)
+        history.add(event, board, folder=ctx.history_folder, profile=ctx.profile, project=project_name(ctx), **values)
     except OSError as e:
         ctx.ui.notice(f"warning: the history of the boards cannot be written ({e.strerror}): {event} of {board} is not "
                       "in it")
@@ -42,31 +46,37 @@ def use(ctx, event, target, **values):
 
 def _read(ctx):
     try:
-        events, wrong = history.read()
+        events, wrong = history.read(ctx.history_folder)
     except OSError as e:
-        raise FamiliarError(f"the history of the boards cannot be read ({e.strerror}): {history.path()}") from None
+        raise FamiliarError(f"the history of the boards cannot be read ({e.strerror}): "
+                            f"{history.path(ctx.history_folder)}") from None
     return events, wrong
 
 
-def show(ctx, name=None, last=None):
+def show(ctx, name=None, last=LAST, this_project=False):
     """The events, the newest first: of the board name (its whole life, in every profile), or of every board; last:
-    this many at most."""
+    this many at most (None: all); this_project: only those of the project of this run."""
+    if this_project:
+        need_project(ctx)
     if last is not None and last < 1:
         raise UsageError("--last must be a positive number, e.g. 50")
     events, wrong = _read(ctx)
     if wrong:
-        ctx.ui.notice(f"warning: {wrong} line(s) of {history.path()} are not understood and not shown")
+        ctx.ui.notice(f"warning: {wrong} line(s) of {history.path(ctx.history_folder)} are not understood and not "
+                      "shown")
     found = history.of_board(events, name) if name else events[::-1]
     if name and not found and name not in boards.load():
         raise UsageError(f"no board '{name}' in the collection, nor in the history; see: familiar board list --all")
-    return found[:last or LAST]
+    if this_project:
+        found = [event for event in found if event["project"] == project_name(ctx)]
+    return found[:last]
 
 
 def latest(ctx, names):
     """{board: (its last run, when it was used last)}: the event or None, the time or None. For the list of boards: a
     history that cannot be read is an empty one there."""
     try:
-        events, _ = history.read()
+        events, _ = history.read(ctx.history_folder)
     except OSError:
         events = []
     found = {}
@@ -82,6 +92,12 @@ def time_text(text):
     return datetime.fromisoformat(text).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
+def run_text(run):
+    """"flash blinky", with the result when it was not ok: the last_run of a board."""
+    return " ".join(part for part in (run["command"], run["variant"]) if part) + (
+        "" if run["result"] == "ok" else f" ({run['result']})")
+
+
 def what(event):
     """What was done, in a few words."""
     if event["event"] == "run":
@@ -94,10 +110,12 @@ def what(event):
     return event["event"]
 
 
-def where(event):
+def where(event, with_project=True):
     """The pipeline, the project and the profile it was done in."""
     parts = [f"pipeline {event['pipeline']}"] if event["pipeline"] else []
-    return ", ".join(parts + ([event["project"]] if event["project"] else []) + [f"profile {event['profile']}"])
+    if event["project"] and with_project:
+        parts.append(event["project"])
+    return ", ".join(parts + [f"profile {event['profile']}"])
 
 
 def lines(events, with_board):

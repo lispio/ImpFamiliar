@@ -18,6 +18,7 @@ GROUPS = {
     "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
     "script": "the scripts of the project: list them, run one",
+    "pipeline": "the pipelines of the project: commands, scripts and the monitor, one after another",
 }
 
 
@@ -181,6 +182,24 @@ def script_run(ctx, args):
     return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration))
 
 
+# --- pipelines --------------------------------------------------------------------------------------------------
+
+def pipeline_list(ctx, args):
+    rows = actions.pipeline.list_all(ctx)
+    ctx.emit(rows, _columns(rows, lambda r: r["help"], lambda r: f"({', '.join(r['steps'])})") or "no pipelines")
+
+
+def pipeline_run(ctx, args):
+    if not args.dry_run:
+        raise UsageError("a pipeline can only be shown for now: give --dry-run")
+    data = actions.pipeline.dry_run(ctx, actions.pipeline.plan(ctx, args.name))
+    ctx.emit(data, "\n".join(actions.pipeline.lines(data)))
+    if data["problems"]:
+        ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
+        return EXIT_FAILED
+    return None
+
+
 # --- outputs ----------------------------------------------------------------------------------------------------
 
 def _json_rows(rows):
@@ -224,11 +243,7 @@ def _role(row):
 def _last_run(row):
     """"; last run: flash blinky, 2026-12-11 14:02", with the result when it was not ok."""
     run = row["last_run"]
-    if not run:
-        return ""
-    result = "" if run["result"] == "ok" else f" ({run['result']})"
-    what = " ".join(part for part in (run["command"], run["variant"]) if part)
-    return f"; last run: {what}{result}, {actions.history.time_text(run['time'])}"
+    return f"; last run: {actions.history.run_text(run)}, {actions.history.time_text(run['time'])}" if run else ""
 
 
 def _port_line(row):
@@ -332,9 +347,10 @@ def board_note(ctx, args):
 
 
 def board_history(ctx, args):
-    events = actions.history.show(ctx, args.name, args.last)
+    events = actions.history.show(ctx, args.name, args.last, args.this_project)
     ctx.emit(events, "\n".join(actions.history.lines(events, with_board=args.name is None))
-             or (f"no history of board '{args.name}' yet" if args.name else "no history yet"))
+             or ((f"no history of board '{args.name}'" if args.name else "no history")
+                 + (" in this project yet" if args.this_project else " yet")))
 
 
 def board_identify(ctx, args):
@@ -438,6 +454,11 @@ COMMANDS = (
               "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
         Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
     ), extra=True),
+    Command("pipeline list", "the pipelines of the project, with the steps of each", pipeline_list),
+    Command("pipeline run", "show what a pipeline would run, and on which boards", pipeline_run, (
+        Param("name", "the pipeline", metavar="NAME"),
+        Param("--dry-run", "show what would run, run nothing", type=bool),
+    )),
     Command("output list", "the outputs of the project's commands that exist: folder, size, time", output_list, (
         Param("command", "only the outputs of this command", optional=True, metavar="COMMAND"),
     )),
@@ -497,7 +518,9 @@ COMMANDS = (
     Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
             board_history, (
                 Param("name", "the board (default: every board)", optional=True, metavar="NAME"),
-                Param("--last", f"how many (default: {actions.history.LAST})", type=int, metavar="N"),
+                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
+                      default=actions.history.LAST, metavar="N"),
+                Param("--this-project", "only what was done in the project of this run", type=bool),
             )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (
         *_board_params(),

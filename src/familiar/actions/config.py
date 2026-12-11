@@ -85,7 +85,7 @@ def init_lines(ctx, data):
 
 
 def command_lines(proj):
-    """The commands of a project configuration, as they are shown before it is trusted."""
+    """The commands and pipelines of a project configuration, as they are shown before it is trusted."""
     lines = [f"{proj.path} defines these commands:"]
     for command in proj.commands.values():
         marks = [m for m, on in (("shell", command.shell), ("low priority", command.low_priority)) if on]
@@ -93,6 +93,12 @@ def command_lines(proj):
         lines.extend(f"    {project.show(step)}" for step in command.steps)
     if not proj.commands:
         lines.append("  (none)")
+    if proj.pipelines:
+        lines.append("and these pipelines:")
+    for pipeline in proj.pipelines.values():
+        lines.append(f"  {pipeline.name}:")
+        lines.extend(f"    {step.label()}{' -- ' + shlex.join(step.args) if step.args else ''}"
+                     for step in pipeline.steps)
     return lines
 
 

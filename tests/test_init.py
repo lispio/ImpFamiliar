@@ -39,6 +39,7 @@ def test_the_examples_are_valid_without_their_comment_sign(home):
     path.write_text(text)
     proj = project.load(path)
     assert list(proj.commands) == ["hello", "build", "flash"] and list(proj.roles) == ["node"]
+    assert list(proj.pipelines) == ["check"] and len(proj.pipelines["check"].steps) == 3
     assert list(proj.types) == ["esp32c6-usb"] and list(proj.card.devices) == ["sensor-node"]
     assert set(proj.paths) == {"builds", "scripts", "wiring"} and proj.card.notes == "doc/notes.txt"
 

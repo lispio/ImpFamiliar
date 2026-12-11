@@ -28,7 +28,7 @@ from textual.widgets.option_list import Option
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
-                    RoleScreen, board_sections, presents_itself)
+                    RoleScreen, board_sections, history_screen, presents_itself)
 from .info import InfoScreen, Row, Section, tilde
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
@@ -48,7 +48,7 @@ MENUS = (
                         ("role_remove", "Remove a role"))),
     ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts_toggle", "Commands or scripts  c"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
-                      ("zoom", "Zoom the output  z"))),
+                      ("zoom", "Zoom the output  z"), ("history", "History of the boards"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
 
@@ -83,6 +83,8 @@ KEYS = (  # a tab for each
           ("a", "add the highlighted unknown board to your collection, with a role"),
           ("Enter", "its details: its roles, its note, its name"),
           ("i", "in the details: show the identifier"),
+          ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
+                "boards: the menu View"),
           ("Delete", "remove the highlighted board from your collection (asks first)")),
     _keys("View",
           ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
@@ -98,7 +100,7 @@ KEYS = (  # a tab for each
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
-                 "remove_board", "scripts_toggle")
+                 "remove_board", "scripts_toggle", "board_history")
 
 TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
 WAIT_S = 0.05
@@ -418,6 +420,7 @@ class FamiliarApp(App):
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 Binding("R", "run_options", "Run with options", show=False),
                 Binding("o", "monitor_options", "Monitor with options", show=False),
+                Binding("h", "board_history", "History of the board", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
@@ -457,7 +460,8 @@ class FamiliarApp(App):
             yield Static(classes="spacer")
             yield Static(f"profile {self.ctx.profile}", id="where", markup=False)
         with Horizontal(id="panels"):
-            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note"), id="boards")
+            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note", "Last run"),
+                        id="boards")
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
@@ -670,7 +674,28 @@ class FamiliarApp(App):
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
         self.push_screen(BoardScreen(title, board_sections(data), buttons,
-                                     reveal if can_show else None), answered)
+                                     reveal if can_show else None, (lambda: self._history(name)) if name else None),
+                         answered)
+
+    def action_board_history(self):
+        key = self.query_one("#boards", Panel).current()
+        if key is None or key.startswith("/"):
+            self.notify("only a board of your collection has a history", severity="warning")
+            return
+        self._history(key)
+
+    def action_history(self):
+        """familiar board history, of every board."""
+        self._history(None)
+
+    def _history(self, name):
+        try:
+            events = actions.history.show(self.ctx, name, last=None)
+        except FamiliarError as e:
+            self._failed("board history", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name))
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""

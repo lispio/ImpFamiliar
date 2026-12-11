@@ -16,6 +16,7 @@
 #   familiar role list                    # the roles, and the boards with each
 #   familiar run flash hello_world --role sample
 #   familiar board monitor --role sample --reset
+#   familiar pipeline run check --dry-run # what the pipeline below would run, and on which boards
 #   familiar run twister -- -s sample.basic.helloworld   # one Twister scenario (--only-failed: the failed again)
 #
 # Guide: doc/getting-started.md of ImpFamiliar.
@@ -113,6 +114,18 @@ board = true
 interrupts = """The whole flash is erased first: all data on the board is lost. Then the board restarts with \
 the new firmware."""
 run = ["west", "flash", "-d", "{builds}/{sample.name}", "--esp-device", "{port}", "--erase"]
+
+# Commands, scripts and the monitor one after another. A step on a board is done on every connected board that has the
+# role as its main one.
+[[pipelines]]
+name = "check"
+help = "test and build hello_world, flash it, watch it start"
+steps = [
+    { run = "twister", args = ["-s", "sample.basic.helloworld"] },
+    { run = "build", variant = "hello_world" },
+    { run = "flash", variant = "hello_world", role = "sample" },
+    { monitor = true, role = "sample", reset = true, duration = "20s", save = true },
+]
 
 # The built-in USB JTAG/serial presents itself: its USB serial number is the identifier. read_id is there for
 # familiar board identify, which reads the MAC with esptool (v5) and resets the board.

@@ -34,6 +34,7 @@ SCHEMAS = {
         "familiar": {"format": str, "default_profile": str, "mode": str},
         "log": {"max_kib": int, "backups": int},
         "save": {"warn_after": str, "folder": str},
+        "history": {"folder": str},
         "tui": {"boards_refresh": str},
     },
     "profile": {
@@ -51,6 +52,7 @@ SCHEMAS = {
         "paths": None,
         "variants": None,
         "commands": None,
+        "pipelines": None,
         "types": None,
         "roles": None,
         "docs": None,

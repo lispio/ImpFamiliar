@@ -85,6 +85,17 @@ run = ["echo", "Hello from familiar"]
 #interrupts = "The board restarts with the new firmware."
 #run = ["esptool", "--port", "{port}", "write-flash", "0x0", "{builds}/{app.name}/firmware.bin"]
 
+# Several of them under one name, one after another, to the first that fails: familiar pipeline run check --dry-run.
+# A step is a command (run), a script of the scripts folders (script), or the monitor of a board.
+#[[pipelines]]
+#name = "check"
+#help = "build, write to the boards with the role node, watch them start"
+#steps = [
+#{ run = "build", variant = "small" },
+#{ run = "flash", variant = "small", role = "node" },
+#{ monitor = true, role = "node", reset = true, duration = "20s", save = true },
+#]
+
 # --- boards -------------------------------------------------------------------------------------------------------
 
 # How a board is recognised: lsusb shows its vid:pid.

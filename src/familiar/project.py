@@ -76,16 +76,17 @@ A project may also bring board types ([[types]], as in familiar.boards) and the 
 
 With [[roles]], familiar board role accepts only these names; without them, any name.
 
-What the project is, its devices, documents and notes (familiar project): see familiar.card.
+Several commands, scripts and the monitor, one after another ([[pipelines]]): see familiar.pipeline. What the project
+is, its devices, documents and notes (familiar project): see familiar.card.
 """
 
 import os
 import re
 import shlex
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import boards, card, config
+from . import boards, card, config, pipeline
 from .template import expand, placeholders
 from .errors import ConfigError, UsageError
 
@@ -139,6 +140,7 @@ class Project:
     paths: dict = None  # name -> Path
     paths_from: dict = None  # name -> one of PATH_SOURCES
     card: object = None  # familiar.card.Card: what the project says of itself
+    pipelines: dict = None  # name -> familiar.pipeline.Pipeline
 
 
 def _fail(path, where, message):
@@ -351,7 +353,8 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
     project = Project(path, folder, workdir, sets, commands, types, roles, paths["builds"], sources["builds"], paths,
                       sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])))
     _check_outputs(project)
-    return project
+    return replace(project, pipelines=pipeline.parse(path, data.get("pipelines", []), project,
+                                                     BUILTINS + tuple(paths)))
 
 
 def load(path, profile_paths=None, flag_paths=None, cwd=None):
