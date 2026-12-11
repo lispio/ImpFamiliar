@@ -7,7 +7,7 @@ Every action runs in its own worker thread, several at once (not the same one tw
 (TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
 monitor gives its port to another action after a yes.
 A run works on what is highlighted: the command, its variant, and the board (for a command with board = true).
-The outputs are tabs, or tiles in two columns (v); s and x work on the tab or tile chosen.
+The outputs are tabs, or tiles in two columns (v); s and x work on the tab or tile chosen; z gives it the window.
 """
 
 import dataclasses
@@ -41,7 +41,8 @@ MENUS = (
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
     ("commands", "Commands", (("outputs", "Outputs (list, remove)"),)),
-    ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"))),
+    ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
+                      ("zoom", "Zoom the output  z"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
 
@@ -64,6 +65,8 @@ KEYS = (
     "Delete       remove the highlighted board from your collection (asks first)",
     "x            close the tab or tile chosen (not while it runs)",
     "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
+    "z            zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on,",
+    "             the keys of the panels (r, d, m, a, ...) do nothing meanwhile",
     "Tab          the next item (Shift+Tab: the one before)",
     "Enter        open a menu, choose an item; on a board: its details, its roles, its note;",
     "             on a command: what it runs, where its scripts and builds are",
@@ -71,6 +74,10 @@ KEYS = (
     "Esc          close a menu or a dialog",
     "Mouse        click the menu bar, the items and the keys at the bottom",
 )
+
+# the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
+PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
+                 "remove_board")
 
 TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
 WAIT_S = 0.05
@@ -348,6 +355,8 @@ class FamiliarApp(App):
     #outputs { height: 1fr; display: none; }
     #tabs { height: 1fr; }
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
+    #outputs.zoomed Tile { display: none; }
+    #outputs.zoomed Tile.chosen { display: block; column-span: 2; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 Binding("R", "run_options", "Run with options", show=False),
@@ -355,6 +364,7 @@ class FamiliarApp(App):
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
+                ("z", "zoom", "Zoom"),
                 ("p", "switch_profile", "Profile")]
 
     def __init__(self, ctx):
@@ -371,6 +381,8 @@ class FamiliarApp(App):
         self.outputs_made = 0
         self.selected = None  # the Output of the tab or tile chosen
         self.view = "tabs"  # or "tiles"
+        self.zoomed = False  # the output chosen has the whole window (z)
+        self.before_zoom = None  # the widget that had the focus before
         self.last_options = {}  # ("run", command) or ("monitor", board) -> the fields of its options the last
                                 # time (R, o), in this TUI only, never saved
 
@@ -405,11 +417,10 @@ class FamiliarApp(App):
 
     def refresh_boards(self):
         """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
-        also while the app closes: its widgets are gone then, nothing to refresh."""
-        found = self.query("#boards")
-        if not found:
+        also while the app closes: its widgets go one by one then (a table before its panel), nothing to refresh."""
+        if not self.is_running:
             return
-        panel = found.first(Panel)
+        panel = self.query_one("#boards", Panel)
         try:
             rows = actions.board.list_all(self.ctx, all_=True)
         except FamiliarError as e:
@@ -429,11 +440,10 @@ class FamiliarApp(App):
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
-        self.refresh_boards()
-        found = self.query("#commands")
-        if not found:  # the app closes
+        if not self.is_running:  # the app closes
             return
-        panel = found.first(Panel)
+        self.refresh_boards()
+        panel = self.query_one("#commands", Panel)
         try:
             rows = actions.run.commands(self.ctx)
         except FamiliarError as e:
@@ -445,6 +455,8 @@ class FamiliarApp(App):
 
     def show_variants(self, name):
         """The variants of the command name (None: no command), with what is built or ready."""
+        if not self.is_running:  # the app closes
+            return
         panel = self.query_one("#variants", Panel)
         panel.border_title = f"Variants of {name}" if name else "Variants"
         if name is None:
@@ -1010,7 +1022,9 @@ class FamiliarApp(App):
                 tile.border_title = output.mark
 
     def select_output(self, output):
-        """The tab or tile of output is the one chosen: s and x work on it."""
+        """The tab or tile of output is the one chosen: s, x and z work on it."""
+        if output not in self.outputs:  # a focus that comes late, of one closed meanwhile
+            return
         self.selected = output
         for tile in self.query(Tile):
             tile.set_class(tile.output is output, "chosen")
@@ -1042,6 +1056,31 @@ class FamiliarApp(App):
         self.view = "tiles" if self.view == "tabs" else "tabs"
         await self._show_outputs()
         self.notify(f"the outputs as {self.view}")
+
+    def check_action(self, action, parameters):
+        """A key that works on a highlighted row does nothing, and is not in the footer, while the panels are hidden:
+        nobody sees which board or command it would take."""
+        return not (self.zoomed and action in PANEL_ACTIONS)
+
+    def action_zoom(self):
+        if self.selected is None:
+            self.notify("no output to zoom", severity="warning")
+            return
+        self._zoom(not self.zoomed)
+
+    def _zoom(self, on):
+        """The output chosen in the whole window (a tile alone, or the tabs), or everything as before. Nothing is
+        closed or built again: every action goes on, its lines too."""
+        if on:
+            self.before_zoom = self.focused
+        self.zoomed = on
+        self.query_one("#panels").display = not on
+        self.query_one("#outputs").set_class(on, "zoomed")
+        if not on and self.before_zoom is not None and self.before_zoom.is_attached:
+            self.before_zoom.focus()
+        elif on and self.selected.log is not None:
+            self.selected.log.focus()  # the arrows and Page Up scroll it
+        self.refresh_bindings()
 
     # --- runs ------------------------------------------------------------------------------------------------------
 
@@ -1192,6 +1231,8 @@ class FamiliarApp(App):
         if output.state == "running":
             self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
             return
+        if self.zoomed:  # the output that had the window goes: back to all of them
+            self._zoom(False)
         self.outputs.remove(output)
         self.selected = None
         if self.view == "tabs":

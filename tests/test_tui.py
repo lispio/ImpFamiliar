@@ -83,6 +83,18 @@ def test_the_menu_bar_has_its_menus_and_the_profile(open_ctx):
     drive(open_ctx(), scenario)
 
 
+def test_nothing_is_refreshed_while_the_app_closes_and_its_widgets_go(open_ctx, lab):
+    async def scenario(app, pilot):
+        app._running = False  # as Textual does first when it closes; then the tables go, before their panels
+        for name in ("boards", "commands", "variants"):
+            await panel(app, name).query_one(DataTable).remove()
+        app.refresh_boards()
+        app.refresh_panels()
+        app.show_variants("build")
+
+    drive(open_ctx(), scenario)
+
+
 def test_q_closes_it(open_ctx):
     async def scenario(app, pilot):
         assert app.return_code is None
@@ -1045,6 +1057,64 @@ def test_v_shows_the_outputs_as_tiles_and_back_and_a_click_chooses_a_tile(open_c
         tabs = app.query_one("#tabs", TabbedContent)
         assert tabs.tab_count == 1 and tabs.active == second.id and app.selected is second
         assert second.lines() == ["familiar: bad: failed with exit code 1"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_z_gives_the_window_to_the_tile_chosen_while_the_others_go_on(open_ctx, runs, board_writes):
+    port = board_writes(b"one\n")
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: shown_tab(app) is not None and "one" in shown_tab(app).lines())
+        monitor = app.selected
+        await highlight(app, pilot, "commands", "long")
+        await pilot.press("r")
+        await until(pilot, lambda: len(app.outputs) == 2 and runs_now(app))
+        await pilot.press("v", "z")
+        await pilot.pause()
+        [tile] = [t for t in app.query(Tile) if t.display]
+        assert tile.output is app.selected is not monitor and not app.query_one("#panels").display
+        assert tile.region.width == app.size.width and tile.region.height > app.size.height - 4
+        port.pieces.append(b"two\n")  # the hidden monitor goes on
+        await until(pilot, lambda: "two" in monitor.lines())
+        await pilot.press("z")
+        await pilot.pause()
+        assert len([t for t in app.query(Tile) if t.display]) == 2 and app.query_one("#panels").display
+        app.select_output(monitor)
+        await pilot.press("z", "s")  # s: the one zoomed
+        await until(pilot, lambda: monitor.state == "interrupted")
+        assert app.busy == "run long"
+        await pilot.press("x")  # closed: back to all the others
+        await pilot.pause()
+        assert not app.zoomed and app.query_one("#panels").display and len(app.outputs) == 1
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_z_hides_the_panels_of_the_tabs_too_and_their_keys_do_nothing_meanwhile(open_ctx, runs):
+    async def scenario(app, pilot):
+        await pilot.press("z")
+        assert "no output to zoom" in app.notified and not app.zoomed
+        await highlight(app, pilot, "commands", "talk")
+        panel(app, "commands").query_one(DataTable).focus()
+        await pilot.press("r")
+        await ended(pilot, app)
+        before = app.focused
+        await pilot.press("z")
+        await pilot.pause()
+        assert app.zoomed and not app.query_one("#panels").display and app.query_one("#tabs").display
+        await pilot.press("r", "R", "d", "m", "M", "o", "a", "delete")
+        await pilot.pause()
+        assert len(app.outputs) == 1 and not app.busy and len(app.screen_stack) == 1
+        await pilot.press("z")
+        await pilot.pause()
+        assert app.focused is before
+        await pilot.press("d")
+        await until(pilot, lambda: len(app.outputs) == 2)
+        await ended(pilot, app)
 
     drive(open_ctx(), scenario)
 
