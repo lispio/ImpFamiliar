@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: Apache-2.0
+"""familiar pipeline history: how the pipelines ended (familiar.pipeline_history), written down by their runs."""
+
+from pathlib import Path
+
+from .. import pipeline_history
+from ..errors import FamiliarError, UsageError
+from .config import need_project
+from .history import LAST, project_name, time_text
+
+
+def add(ctx, result, began):
+    """Write the result of a pipeline down (actions.pipeline.run). As the history of the boards, it never stops the
+    work: when it cannot be written, a warning."""
+    steps = [dict(row, result=row["status"], saved=Path(row["saved"]).name if row["saved"] else None)
+             for row in result["steps"]]
+    run = {"time": began, "profile": ctx.profile, "project": project_name(ctx), "pipeline": result["pipeline"],
+           "result": result["status"], "seconds": result["seconds"]}
+    try:
+        pipeline_history.add(run, steps, ctx.history_folder)
+    except OSError as e:
+        ctx.ui.notice(f"warning: the history of the pipelines cannot be written ({e.strerror}): this run is not in it")
+        ctx.log.warning("pipeline history not written: %s", e.strerror)
+
+
+def show(ctx, name=None, last=LAST, every_project=False):
+    """The runs, the newest first (familiar.pipeline_history.runs): of the project of this run, or of every project;
+    name: only of this pipeline; last: this many at most (None: all)."""
+    proj = None if every_project else need_project(ctx)
+    if last is not None and last < 1:
+        raise UsageError("--last must be a positive number, e.g. 50")
+    file = pipeline_history.path(ctx.history_folder)
+    try:
+        events, wrong = pipeline_history.read(ctx.history_folder)
+    except OSError as e:
+        raise FamiliarError(f"the history of the pipelines cannot be read ({e.strerror}): {file}") from None
+    if wrong:
+        ctx.ui.notice(f"warning: {wrong} line(s) of {file} are not understood and not shown")
+    found = pipeline_history.runs(events)
+    if proj is not None:
+        found = [run for run in found if run["project"] == project_name(ctx)]
+    if name is not None:
+        found = [run for run in found if run["pipeline"] == name]
+        if not found and not (proj and proj.pipelines and name in proj.pipelines.by_name):
+            raise UsageError(f"no pipeline '{name}' in the history" + (
+                ", nor in the project; see: familiar pipeline list" if proj else ""))
+    return found[:last]
+
+
+def latest(ctx):
+    """{pipeline of this project: its last run}. For the list of pipelines: a history that cannot be read is an empty
+    one there."""
+    try:
+        events, _ = pipeline_history.read(ctx.history_folder)
+    except OSError:
+        events = []
+    found = {}
+    for run in pipeline_history.runs(events):
+        if run["project"] == project_name(ctx):
+            found.setdefault(run["pipeline"], run)
+    return found
+
+
+def seconds_text(seconds):
+    """"41s", "2m 05s", "1h 02m"."""
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m {seconds % 60:02}s"
+    return f"{seconds // 3600}h {seconds % 3600 // 60:02}m"
+
+
+def ended_at(run):
+    """"at step 3, flash blinky on xiao-1": the step that ended a run; "" for one that ended well."""
+    step = next((s for s in run["steps"] if s["result"] not in ("ok", "not run")), None)
+    if step is None:
+        return ""
+    what = " ".join(p for p in (None if step["kind"] == "run" else step["kind"], step["name"], step["variant"]) if p)
+    return f"at step {step['number']}, {what}" + (f" on {step['board']}" if step["board"] else "")
+
+
+def lines(found, with_project):
+    """The result of show as lines to read; with_project: say which project and profile each was in."""
+    table = [(time_text(run["time"]), run["pipeline"], run["result"], seconds_text(run["seconds"]), ended_at(run),
+              f"{run['project']}, profile {run['profile']}" if with_project else "") for run in found]
+    widths = [max((len(row[column]) for row in table), default=0) for column in range(6)]
+    return ["  ".join(f"{cell:>{width}}" if column == 3 else f"{cell:<{width}}"
+                      for column, (cell, width) in enumerate(zip(row, widths)) if width).rstrip() for row in table]

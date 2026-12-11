@@ -1,13 +1,24 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The pipelines of the project configuration (familiar.pipeline): their list, and what one would run, on which
-boards."""
+"""The pipelines of the project configuration (familiar.pipeline): their list, what one would run on which boards, and
+running it.
 
-from dataclasses import dataclass
+A run asks once, before its first step: with the whole list, the boards that are missing, and what happens to the ones
+that are not. Then the steps go one after another; the first that does not end well ends the pipeline."""
 
-from .. import boards, pick, pipeline, profiles, project
-from ..errors import FamiliarError, UsageError
+import time
+from dataclasses import dataclass, replace
+from pathlib import Path
+
+from .. import boards, pick, pipeline, profiles, project, runner
+from ..errors import ConfigError, FamiliarError, UsageError
+from ..journal import now
 from ..template import expand
-from . import board, config, script
+from . import board, config, monitor, pipeline_history, running, script
+from . import run as command_run
+from .pipeline_history import seconds_text
+
+PORT_WAIT_S = 10  # how long a board may be away between two steps: after a flash it connects again
+POLL_S = 0.2
 
 
 @dataclass(frozen=True)
@@ -41,9 +52,14 @@ def _of(ctx, proj):
 
 
 def list_all(ctx):
-    """The pipelines of the project: name, help, the steps in a few words each."""
-    found = _of(ctx, config.need_project(ctx))
-    return [{"name": p.name, "help": p.help, "steps": [s.label() for s in p.steps]} for p in found.values()]
+    """The pipelines of the project: name, help, the steps in a few words each, the last run (None: none yet)."""
+    found, latest = _of(ctx, config.need_project(ctx)), pipeline_history.latest(ctx)
+    rows = []
+    for p in found.values():
+        last = latest.get(p.name)
+        rows.append({"name": p.name, "help": p.help, "steps": [s.label() for s in p.steps],
+                     "last_run": last and {key: last[key] for key in ("time", "result", "seconds")}})
+    return rows
 
 
 def _find(ctx, proj, name):
@@ -83,18 +99,34 @@ def _connected(ctx, collection, wanted):
     return found
 
 
-def _commands(ctx, proj, step, target=None):
+def _command(proj, step):
+    """(the command of a step with run, its variant or None); (None, None) for the other steps."""
+    command = proj.commands[step.name] if step.kind == "run" else None
+    return command, project.choose_variant(proj, command, step.variant) if command else None
+
+
+def _arguments(proj, step, saved=None):
+    """The arguments of a step, every value filled in (None: not given). saved: the files {saved} stands for; None:
+    not known yet, so it stays as it is."""
+    if step.args is None:
+        return None
+    values, found = project.values_for(proj, *_command(proj, step)), []
+    for argument in step.args:
+        if argument == pipeline.SAVED:
+            found += [argument] if saved is None else saved
+        else:
+            found.append(expand(argument, values))
+    return found
+
+
+def _commands(ctx, proj, step, target=None, saved=None):
     """What a step runs, every value filled in; [] for the monitor."""
     if step.kind == "monitor":
         return []
-    command = proj.commands[step.name] if step.kind == "run" else None
-    variant = project.choose_variant(proj, command, step.variant) if command else None
-    args = step.args
-    if args is not None:
-        values = project.values_for(proj, command, variant)
-        args = [expand(argument, values) for argument in args]
-    if command is None:
+    args = _arguments(proj, step, saved)
+    if step.kind == "script":
         return [script.plan(ctx, step.name, args).step]
+    command, variant = _command(proj, step)
     return project.resolve(proj, command, variant, target.values() if target else None, args)
 
 
@@ -149,6 +181,10 @@ def plan(ctx, name):
 def dry_run(ctx, planned):
     """What would run, as data; nothing runs."""
     ctx.log.info("dry run: pipeline %s", planned.pipeline.name)
+    return _data(ctx, planned)
+
+
+def _data(ctx, planned):
     steps = []
     for number, p in enumerate(planned.steps, 1):
         s = p.step
@@ -184,4 +220,143 @@ def lines(data):
         found += [f"     {name}  not connected: skipped" for name in step["not_connected"]]
         if step["problem"]:
             found.append(f"     problem: {step['problem']}")
+    return found
+
+
+# --- running ----------------------------------------------------------------------------------------------------
+
+def _warnings(ctx, proj, planned):
+    """(lines about what happens to each board, the names of the boards whose port is used now by something that will
+    be stopped); an error when a port is used by what familiar does not stop."""
+    lines, in_use = [], set()
+    for p in planned.steps:
+        for target in p.targets:
+            if p.step.kind == "monitor":
+                found = monitor.reset_warnings(board.reset_of(ctx, target) if p.step.reset else None)
+            else:
+                found = command_run.warnings_of(*_command(proj, p.step), target)
+            _, _, port_warnings = board.port_state(ctx, target)
+            if port_warnings:
+                in_use.add(target.board.name)
+            lines += [line for line in board.warning_lines(target, found + port_warnings) if line not in lines]
+    return lines, in_use
+
+
+def _port_now(ctx, target):
+    """The port of the board now: after a flash it may connect again, on another one. A board that does not present
+    itself: the same port. None when it does not come back in time, or the user stops the pipeline."""
+    deadline = time.monotonic() + PORT_WAIT_S
+    while not ctx.ui.stop.is_set():
+        for port in boards.scan():
+            if port.serial == target.port.serial if target.port.serial else port.device == target.port.device:
+                return port
+        if time.monotonic() >= deadline:
+            return None
+        time.sleep(POLL_S)
+    return None
+
+
+def _run_step(ctx, proj, name, step, target, saved, save, yes):
+    """Run a step (on one board, when it has boards); how it ended: "ok", "failed", "stopped" (it took longer than its
+    duration), "interrupted" or "disconnected". name: of the pipeline; saved: the files for {saved}; save: its own
+    file or None."""
+    if target is not None:
+        port = _port_now(ctx, target)
+        if port is None:
+            if ctx.ui.stop.is_set():
+                return "interrupted"
+            raise FamiliarError(f"board {target.board.name} is not connected any more")
+        target = replace(target, port=port)
+    duration = runner.parse_duration(step.duration) if step.duration else None
+    if step.kind == "monitor":
+        status = monitor.watch(ctx, reset=step.reset, save=save, duration=duration, duration_text=step.duration,
+                               yes=yes, chosen=target, pipeline=name)
+    elif step.kind == "script":
+        status = script.run(ctx, script.plan(ctx, step.name, _arguments(proj, step, saved)), save, duration,
+                            step.duration).status
+    else:
+        planned = command_run.Planned(*_command(proj, step), target, _commands(ctx, proj, step, target, saved),
+                                      step.label())
+        status = command_run.run(ctx, planned, save, duration, step.duration, yes, pipeline=name).status
+    endless = step.kind == "monitor" or (step.kind == "run" and proj.commands[step.name].endless)
+    if endless and status == ("stopped" if step.duration else "interrupted"):
+        return "ok"  # its only way to end: the time, or the user at the last step
+    return status
+
+
+def _save_path(ctx, step, target):
+    """A new file for the output of a step, named as --save does it."""
+    kind = None if step.kind == "run" else step.kind
+    name = Path(step.name).stem if step.kind == "script" else step.name
+    return str(running.save_path(ctx, (kind, name, step.variant, target.board.name if target else None), ""))
+
+
+def run(ctx, planned, yes=False):
+    """Run a planned pipeline, after the questions about trust and one about its boards (none without a board).
+    {"pipeline", "status", "seconds", "steps"}; status: "ok", or how the step that ended it did ("failed", "stopped",
+    "interrupted"); a step has a row for each of its boards, the ones after the end with the status "not run"."""
+    proj, name = config.need_project(ctx), planned.pipeline.name
+    if planned.problems:
+        raise FamiliarError(f"pipeline {name} did not start: {'; '.join(planned.problems)} "
+                            f"(the whole list: familiar pipeline run {name} --dry-run)")
+    if not proj.workdir.is_dir():
+        raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
+    config.ensure_trusted(ctx, proj, yes)
+    config.ensure_pipelines_trusted(ctx, proj, yes)
+    warnings, in_use = _warnings(ctx, proj, planned)
+    if any(p.targets for p in planned.steps):
+        if not ctx.ui.confirm(f"Run pipeline {name}?", lines(_data(ctx, planned)) + warnings, yes):
+            ctx.log.info("not done: pipeline %s (the user said no)", name)
+            raise FamiliarError("nothing was done")
+    total = len(planned.steps)
+    ctx.log.info("pipeline %s: started, %d step(s)", name, total)
+    rows, status, saved, began, at = [], "ok", None, time.monotonic(), now()
+    for number, p in enumerate(planned.steps, 1):
+        files = []
+        for target in p.targets or (None,):
+            board_name = target.board.name if target else None
+            row = {"number": number, "kind": p.step.kind, "name": p.step.name, "variant": p.step.variant,
+                   "board": board_name, "status": "not run", "seconds": None, "saved": None}
+            rows.append(row)
+            if status != "ok":
+                continue
+            what = p.step.label() + (f" on {board_name}" if board_name else "")
+            ctx.ui.notice(f"[{number}/{total}] {what}")
+            save, clock = None, time.monotonic()
+            try:
+                save = _save_path(ctx, p.step, target) if p.step.save else None
+                ended = _run_step(ctx, proj, name, p.step, target, saved, save, yes or board_name in in_use)
+            except KeyboardInterrupt:  # between the programs: they have their own
+                ended = "interrupted"
+            except FamiliarError as e:
+                ctx.ui.notice(f"{what}: {e}")
+                ctx.log.debug("pipeline %s: step %d: %s", name, number, e)
+                ended = "failed"
+            if save and Path(save).is_file():  # also of a step that failed: the reason may be in it
+                row["saved"] = save
+                files.append(save)
+            in_use.discard(board_name)  # asked about and stopped: a new one is a new question
+            row.update(status=ended, seconds=round(time.monotonic() - clock))
+            ctx.log.info("pipeline %s: step %d of %d, %s: %s", name, number, total, what, ended)
+            if ended != "ok":
+                status = "failed" if ended == "disconnected" else ended
+        saved = files or saved
+    ctx.log.info("pipeline %s: %s", name, status)
+    result = {"pipeline": name, "status": status, "seconds": round(time.monotonic() - began), "steps": rows}
+    pipeline_history.add(ctx, result, at)
+    return result
+
+
+def summary(result):
+    """The result of run as lines to read: how it ended, then a line for each step and board."""
+    table = []
+    for row in result["steps"]:
+        what = " ".join(p for p in (None if row["kind"] == "run" else row["kind"], row["name"], row["variant"]) if p)
+        table.append((f"{row['number']}. {what}", row["board"] or "", row["status"],
+                      "" if row["seconds"] is None else seconds_text(row["seconds"])))
+    widths = [max(len(line[column]) for line in table) for column in range(4)]
+    found = [f"pipeline {result['pipeline']}: {result['status']}, {seconds_text(result['seconds'])}"]
+    for what, board_name, status, took in table:
+        cells = [f"{what:<{widths[0]}}"] + ([f"{board_name:<{widths[1]}}"] if widths[1] else [])
+        found.append("  " + "  ".join(cells + [f"{status:<{widths[2]}}", f"{took:>{widths[3]}}"]).rstrip())
     return found

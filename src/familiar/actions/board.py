@@ -430,39 +430,52 @@ def target(ctx, command=None, board=None, role=None, port=None, also_extra=False
     return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra)
 
 
-def before_board(ctx, chosen, what, warnings, yes=False):
-    """Before something touches a board: its port must be free (a familiar monitor on it is stopped, after a yes);
-    every warning is shown and asked about, and a no does nothing. A view that runs several actions at once (the
-    TUI) says which of its own actions use the port: one that cannot be stopped refuses, a monitor is stopped after
-    the yes, as a familiar monitor of another process; then the port is this action's (ctx.ui.take_port)."""
+def port_state(ctx, chosen):
+    """Who uses the port of a target: (the familiar monitors of other processes, the names of the actions of this view
+    that can be stopped, a warning for each kind of them); an error when something else uses it."""
     device = chosen.port.device
     here = ctx.ui.port_users(device)  # [(name, stoppable)]: the other actions of this view on the port
     blocking = [name for name, stoppable in here if not stoppable]
     if blocking:
         raise FamiliarError(f"port {device} is in use here by {', '.join(blocking)}: wait until it ends")
+    warnings = []
     stoppable_here = [name for name, stoppable in here if stoppable]
     if stoppable_here:
-        warnings = warnings + [f"The port is used here by {', '.join(stoppable_here)}: it will be stopped "
-                               "(its saved output stays)."]
+        warnings.append(f"The port is used here by {', '.join(stoppable_here)}: it will be stopped "
+                        "(its saved output stays).")
     holders = ports.holders(device)
     others = [h for h in holders if not h.familiar_monitor]
     if others:
         users = ", ".join(f"{h.name} (PID {h.pid})" for h in others)
-        raise FamiliarError(f"port {chosen.port.device} is in use by {users}: close it first")
+        raise FamiliarError(f"port {device} is in use by {users}: close it first")
     if holders:
         pids = ", ".join(str(h.pid) for h in holders)
-        warnings = warnings + [f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
-                               "(its saved output stays)."]
+        warnings.append(f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
+                        "(its saved output stays).")
+    return holders, stoppable_here, warnings
+
+
+def warning_lines(chosen, warnings):
+    """The warnings about a board, as they are shown before the question."""
+    return [f"familiar: {chosen.describe()}: {warning}" for warning in warnings]
+
+
+def before_board(ctx, chosen, what, warnings, yes=False):
+    """Before something touches a board: its port must be free (a familiar monitor on it is stopped, after a yes);
+    every warning is shown and asked about, and a no does nothing. A view that runs several actions at once (the
+    TUI) says which of its own actions use the port: one that cannot be stopped refuses, a monitor is stopped after
+    the yes, as a familiar monitor of another process; then the port is this action's (ctx.ui.take_port)."""
+    holders, stoppable_here, in_use_warnings = port_state(ctx, chosen)
+    warnings = warnings + in_use_warnings
     if warnings:
-        details = [f"familiar: {chosen.describe()}: {warning}" for warning in warnings]
-        if not ctx.ui.confirm(f"{what} on {chosen.describe()}?", details, yes):
+        if not ctx.ui.confirm(f"{what} on {chosen.describe()}?", warning_lines(chosen, warnings), yes):
             ctx.log.info("not done: %s on %s (the user said no)", what, chosen.describe())
             raise FamiliarError("nothing was done")
     for holder in holders:
         if not ports.stop(holder):
             raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
         ctx.log.info("user action: familiar monitor of %s stopped", chosen.describe())
-    for name in ctx.ui.take_port(device, stoppable_here):
+    for name in ctx.ui.take_port(chosen.port.device, stoppable_here):
         ctx.log.info("user action: %s of %s stopped", name, chosen.describe())
 
 

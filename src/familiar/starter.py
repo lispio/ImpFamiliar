@@ -105,7 +105,7 @@ run = ["echo", "Hello from familiar"]
 #         { monitor = true, role = "node", reset = true, duration = "20s", save = true },
 #     ]
 #
-# Then: familiar pipeline run check --dry-run
+# Then: familiar pipeline run check --dry-run, and without --dry-run to run it.
 
 # --- boards -------------------------------------------------------------------------------------------------------
 

@@ -143,9 +143,20 @@ def _maker_hint(proj, path):
     return ""
 
 
-def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
+def warnings_of(command, variant, on_board):
+    """What the user must know before the command touches the board."""
+    warnings = [command.interrupts] if command.interrupts else []
+    build_role = variant.values.get("role") if variant else None
+    if build_role and on_board.main and build_role not in (on_board.main, *on_board.extra_roles):
+        extra = "".join(f" +{r}" for r in on_board.extra_roles)
+        warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.main}{extra}.")
+    return warnings
+
+
+def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, pipeline=None):
     """Run a planned command: the file it needs must be there, the project trusted, and what it does to a board
-    said and agreed to first; save: the file of --save ("" for a new one, None without). The runner.Result."""
+    said and agreed to first; save: the file of --save ("" for a new one, None without); pipeline: the name of the
+    one it is a step of, which has asked about the trust and the board before its first step. The runner.Result."""
     proj = config.need_project(ctx)
     command, variant, on_board = planned.command, planned.variant, planned.target
     if not proj.workdir.is_dir():
@@ -153,13 +164,10 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
     needed = project.needs_path(proj, command, variant)
     if needed is not None and not needed.is_file():
         raise UsageError(f"{output.shown(proj, needed)} does not exist{_maker_hint(proj, needed)}")
-    config.ensure_trusted(ctx, proj, yes)
+    if pipeline is None:
+        config.ensure_trusted(ctx, proj, yes)
     if on_board is not None:
-        warnings = [command.interrupts] if command.interrupts else []
-        build_role = variant.values.get("role") if variant else None
-        if build_role and on_board.main and build_role not in (on_board.main, *on_board.extra_roles):
-            extra = "".join(f" +{r}" for r in on_board.extra_roles)
-            warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.main}{extra}.")
+        warnings = warnings_of(command, variant, on_board) if pipeline is None else []
         board.before_board(ctx, on_board, planned.label, warnings, yes)
         ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", planned.label,
                      on_board.describe())
@@ -174,7 +182,7 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False):
     ctx.log.info("run: %s (%d step%s)", planned.label, len(steps), "" if len(steps) == 1 else "s")
     try:
         with history.use(ctx, "run", on_board, command=command.name,
-                         variant=variant.name if variant else None) as outcome:
+                         variant=variant.name if variant else None, pipeline=pipeline) as outcome:
             result = runner.run(steps, proj.workdir, command.shell, command.low_priority, save_file, duration,
                                 ctx.ui.output, ctx.ui.stop, ctx.ui.direct)
             outcome.update(result=result.status, exit_code=result.code)

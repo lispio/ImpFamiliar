@@ -45,10 +45,15 @@ class TerminalUi:
         self.stop = threading.Event()
         self.direct = True  # colours and questions of the programs work as in the terminal
         self.stop_key = "Ctrl+C"
+        self._out = None  # None: stdout
+
+    def keep_stdout(self):
+        """The output of programs goes to stderr: stdout is for the result alone (--json)."""
+        self.direct, self._out = False, sys.stderr
 
     @property
     def output(self):
-        return sys.stdout.buffer
+        return (self._out or sys.stdout).buffer
 
     def confirm(self, question, details=(), yes=False):
         for line in details:

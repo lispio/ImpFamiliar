@@ -132,6 +132,11 @@ def ensure_trusted(ctx, proj, yes=False):
     return _ensure(ctx, proj.path, "commands", command_lines(proj), yes)
 
 
+def ensure_pipelines_trusted(ctx, proj, yes=False):
+    """The same for the file of the pipelines, before one of them runs."""
+    return _ensure(ctx, proj.pipelines.path, "pipelines", pipeline_lines(proj.pipelines), yes)
+
+
 def trust(ctx, yes=False):
     """Trust the project configuration, and the file of its pipelines (a question for each): (their data, whether
     both were trusted already)."""
@@ -139,7 +144,7 @@ def trust(ctx, yes=False):
     already = ensure_trusted(ctx, proj, yes)
     pipelines = proj.pipelines
     if pipelines:
-        already = _ensure(ctx, pipelines.path, "pipelines", pipeline_lines(pipelines), yes) and already
+        already = ensure_pipelines_trusted(ctx, proj, yes) and already
     return {"file": str(proj.path), "pipelines_file": str(pipelines.path) if pipelines else None,
             "trusted": True}, already
 

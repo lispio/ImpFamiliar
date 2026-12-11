@@ -5,9 +5,10 @@ import json
 
 import pytest
 
-from familiar import actions, boards, ports, profiles, project
+from familiar import actions, boards, history, ports, profiles, project
+from familiar import monitor as serial_monitor
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
+from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError
 
 ESP = {"vid": "303a", "pid": "1001", "manufacturer": "Espressif"}
 DESK = boards.Port("/dev/ttyACM0", serial="AA:00:00:00:00:01", **ESP)
@@ -71,6 +72,14 @@ run = ["echo", "flash", "{app.name}", "{port}"]
 name = "follow"
 endless = true
 run = ["echo", "follow"]
+
+[[commands]]
+name = "fail"
+run = ["sh", "-c", "exit 3"]
+
+[[commands]]
+name = "slow"
+run = ["sleep", "30"]
 """
 
 
@@ -95,7 +104,8 @@ def lab(home, monkeypatch):
     (work / "familiar.toml").write_text(LAB)
     (work / "pipelines.toml").write_text(FULL)
     (work / "scripts").mkdir()
-    (work / "scripts" / "report.py").write_text("# makes a report\n")
+    (work / "scripts" / "report.py").write_text("# makes a report\nimport pathlib, sys\n"
+                                                "pathlib.Path('report.txt').write_text('\\n'.join(sys.argv[1:]))\n")
     connected = [DESK]
     monkeypatch.setattr(boards, "scan", lambda: list(connected))
     monkeypatch.setattr(ports, "holders", lambda device: [])
@@ -129,7 +139,7 @@ def test_the_list_shows_the_steps(capfd, lab):
     assert out == "check  the whole check  (test, build small, flash small, monitor, script report)\n"
     assert json.loads(cli(capfd, "--json", "pipeline", "list")[1]) == [
         {"name": "check", "help": "the whole check",
-         "steps": ["test", "build small", "flash small", "monitor", "script report"]}]
+         "steps": ["test", "build small", "flash small", "monitor", "script report"], "last_run": None}]
 
 
 def test_a_project_without_pipelines(capfd, lab, home):
@@ -176,11 +186,6 @@ def test_a_dry_run_as_json(capfd, lab):
     assert data["steps"][2]["boards"] == [
         {"board": "desk", "port": "/dev/ttyACM0", "steps": [["echo", "flash", "small", "/dev/ttyACM0"]]}]
     assert data["steps"][2]["role"] == "node" and data["steps"][2]["not_connected"] == ["shelf"]
-
-
-def test_without_dry_run_nothing_runs_yet(capfd, lab):
-    code, out, err = cli(capfd, "pipeline", "run", "check")
-    assert code == EXIT_USAGE and "give --dry-run" in err
 
 
 def test_every_connected_board_with_the_role_in_the_order_of_the_collection(open_ctx, lab):
@@ -279,6 +284,7 @@ def test_the_configuration_check_and_the_doctor_tell_about_the_file(capfd, lab, 
     ('run = "build", variant = "small", args = ["x"]', "args is for a command with args = true"),
     ('run = "test", args = "x"', "args is a list of arguments"),
     ('run = "test", args = ["{port}"]', "args: unknown value {port}"),
+    ('run = "test", args = ["{saved}"]', "{saved} needs a step before this one with save = true"),
     ('run = "test", role = "node"', "role and extra are for a command with board = true"),
     ('run = "flash", variant = "plain"', "role is required"),
     ('run = "flash", variant = "small", role = "attic"', "no role 'attic' (roles: node, hub)"),
@@ -351,3 +357,192 @@ def test_pipelines_in_the_project_configuration_say_where_they_belong(capfd, hom
     (home / "work" / "familiar.toml").write_text(LAB + '\n[[pipelines]]\nname = "x"\n')
     code, out, err = cli(capfd, "config", "check")
     assert code == EXIT_CONFIG and 'a file of their own, named in [project]: pipelines = "pipelines.toml"' in err
+
+
+def test_saved_is_an_argument_of_its_own(home):
+    write(home, 'run = "test", save = true', 'script = "report", args = ["--log={saved}"]')
+    with pytest.raises(ConfigError, match="step 2: args: {saved} must be an argument of its own"):
+        project.load(home / "work" / "familiar.toml")
+
+
+# --- running ----------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def serial(lab, monkeypatch):
+    """The monitor without a real port: it writes one line and ends as status says; opened: the ports, in order."""
+    class Opened:
+        def close(self):
+            pass
+
+    class Serial:
+        status = "stopped"
+        opened = []
+
+    def run(port, out, save, duration, stop):
+        if save:
+            save.write(b"a line\n")
+        return Serial.status
+
+    Serial.opened = []
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: Serial.opened.append(device) or Opened())
+    monkeypatch.setattr(serial_monitor, "reset_rts", lambda port: Serial.opened.append("reset"))
+    monkeypatch.setattr(serial_monitor, "run", run)
+    return Serial
+
+
+def run_it(ctx):
+    return actions.pipeline.run(ctx, actions.pipeline.plan(ctx, "check"))
+
+
+def trusted(open_ctx, *answers):
+    """A context in which both files are trusted: the answers are for what comes after."""
+    actions.config.trust(open_ctx(), yes=True)
+    return open_ctx(*answers)
+
+
+def ends(result):
+    return [(row["number"], row["board"], row["status"]) for row in result["steps"]]
+
+
+def test_the_steps_run_in_their_order_after_one_question(open_ctx, lab, home, serial):
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    assert result["status"] == "ok"
+    assert ends(result) == [(1, None, "ok"), (2, None, "ok"), (3, "desk", "ok"), (4, "desk", "ok"), (5, None, "ok")]
+    assert ctx.ui.output.getvalue().decode().splitlines() == [
+        f"test -s {home}/work/build/one", "build small", "flash small /dev/ttyACM0"]
+    assert serial.opened == ["/dev/ttyACM0", "reset"]
+    (question, details), = ctx.ui.asked
+    assert question == "Run pipeline check?" and "     shelf  not connected: skipped" in details
+    assert any("--reset: familiar restarts the board" in line for line in details)
+    assert [n for n in ctx.ui.notices if n.startswith("[")] == [
+        "[1/5] test", "[2/5] build small", "[3/5] flash small on desk", "[4/5] monitor on desk",
+        "[5/5] script report"]
+
+
+def test_the_history_of_the_board_names_the_pipeline(open_ctx, lab, serial):
+    run_it(trusted(open_ctx, True))
+    assert [(e["event"], e["board"], e["pipeline"]) for e in history.read()[0]] == [
+        ("run", "desk", "check"), ("monitor", "desk", "check")]
+
+
+def test_a_no_runs_nothing(open_ctx, lab, serial):
+    ctx = trusted(open_ctx, False)
+    with pytest.raises(FamiliarError, match="nothing was done"):
+        run_it(ctx)
+    assert ctx.ui.output.getvalue() == b"" and serial.opened == []
+
+
+def test_both_files_must_be_trusted(open_ctx, lab, serial):
+    ctx = open_ctx(True, False)
+    with pytest.raises(FamiliarError, match="pipelines.toml is not trusted: nothing was run"):
+        run_it(ctx)
+    assert ctx.ui.output.getvalue() == b""
+
+
+def test_a_problem_found_before_the_start_runs_nothing(open_ctx, lab, serial):
+    ctx = trusted(open_ctx)
+    lab.clear()
+    with pytest.raises(FamiliarError, match="did not start: step 3, flash small: no connected board"):
+        run_it(ctx)
+    assert ctx.ui.output.getvalue() == b""
+
+
+def test_without_a_board_there_is_no_question(open_ctx, lab, home):
+    write(home, 'run = "test"', 'run = "build", variant = "small"')
+    ctx = trusted(open_ctx)
+    assert run_it(ctx)["status"] == "ok" and ctx.ui.asked == []
+
+
+def test_the_first_step_that_fails_ends_it(capfd, lab, home):
+    write(home, 'run = "test"', 'run = "fail"', 'run = "build", variant = "small"')
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--yes")
+    assert code == EXIT_FAILED and "build small" not in out.split("pipeline check: failed")[0]
+    lines = [line.split() for line in out[out.index("pipeline check: failed"):].splitlines()]
+    assert lines[1][:3] == ["1.", "test", "ok"] and lines[2][:3] == ["2.", "fail", "failed"]
+    assert lines[3] == ["3.", "build", "small", "not", "run"]
+
+
+def test_an_error_of_a_step_is_told_and_the_summary_is_shown(open_ctx, lab, home, serial, monkeypatch):
+    def gone(device, baud):
+        raise FamiliarError("cannot be opened")
+
+    monkeypatch.setattr(serial_monitor, "open_port", gone)
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    assert result["status"] == "failed" and ends(result)[3:] == [(4, "desk", "failed"), (5, None, "not run")]
+    assert "monitor on desk: cannot be opened" in ctx.ui.notices
+
+
+def test_a_step_longer_than_its_duration_is_stopped_and_ends_it(capfd, lab, home):
+    write(home, 'run = "slow", duration = "1s"', 'run = "test"')
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--yes")
+    assert code == EXIT_STOPPED and "pipeline check: stopped" in out and "not run" in out
+
+
+def test_the_user_ends_the_last_monitor_and_that_is_well(open_ctx, lab, home, serial):
+    serial.status = "interrupted"
+    write(home, 'monitor = true, role = "node"')
+    assert run_it(trusted(open_ctx, True))["status"] == "ok"
+    write(home, 'monitor = true, role = "node", duration = "20s"')  # this one has an end of its own
+    assert run_it(trusted(open_ctx, True))["status"] == "interrupted"
+
+
+def test_a_board_that_goes_away_in_the_monitor_is_a_failure(open_ctx, lab, home, serial):
+    serial.status = "disconnected"
+    write(home, 'monitor = true, role = "node"')
+    result = run_it(trusted(open_ctx, True))
+    assert result["status"] == "failed" and ends(result) == [(1, "desk", "disconnected")]
+
+
+def test_a_script_gets_the_files_saved_by_the_last_step_that_saves(open_ctx, lab, home, serial):
+    lab.append(SHELF)
+    write(home, 'run = "test", save = true',
+          'monitor = true, role = "node", duration = "20s", save = true', 'run = "test"',
+          'script = "report", args = ["first", "{saved}"]')
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    saved = [row["saved"] for row in result["steps"] if row["kind"] == "monitor"]
+    assert len(saved) == 2 and "monitor-desk-" in saved[0] and "monitor-shelf-" in saved[1]
+    assert (home / "work" / "report.txt").read_text().splitlines() == ["first", *saved]
+
+
+def test_a_dry_run_leaves_saved_as_it_is(open_ctx, lab, home):
+    write(home, 'run = "test", save = true', 'script = "report", args = ["{saved}"]')
+    assert plan(open_ctx())["steps"][1]["steps"][0][-1] == "{saved}"
+
+
+def test_a_board_is_found_again_on_another_port(open_ctx, lab, home, serial):
+    write(home, 'run = "flash", variant = "small"', 'monitor = true, role = "node", duration = "1s"')
+    ctx = trusted(open_ctx, True)
+    planned = actions.pipeline.plan(ctx, "check")
+    lab[:] = [boards.Port("/dev/ttyACM7", serial=DESK.serial, **ESP)]
+    assert actions.pipeline.run(ctx, planned)["status"] == "ok"
+    assert b"flash small /dev/ttyACM7" in ctx.ui.output.getvalue() and serial.opened == ["/dev/ttyACM7"]
+
+
+def test_a_board_that_does_not_come_back_fails_its_step(open_ctx, lab, home, serial, monkeypatch):
+    monkeypatch.setattr(actions.pipeline, "PORT_WAIT_S", 0)
+    ctx = trusted(open_ctx, True)
+    planned = actions.pipeline.plan(ctx, "check")
+    lab.clear()
+    result = actions.pipeline.run(ctx, planned)
+    assert ends(result)[2] == (3, "desk", "failed")
+    assert "flash small on desk: board desk is not connected any more" in ctx.ui.notices
+
+
+def test_a_familiar_monitor_on_the_port_is_told_about_and_stopped_at_its_step(open_ctx, lab, home, serial, monkeypatch):
+    holders, stopped = [ports.Holder(123, "familiar", True)], []
+    monkeypatch.setattr(ports, "holders", lambda device: list(holders))
+    monkeypatch.setattr(ports, "stop", lambda holder: stopped.append(holders.pop().pid) or True)
+    ctx = trusted(open_ctx, True)
+    assert run_it(ctx)["status"] == "ok" and stopped == [123]
+    assert any("familiar monitor (PID 123)" in line for line in ctx.ui.asked[0][1])
+
+
+def test_json_has_stdout_for_itself(capfd, lab, home):
+    write(home, 'run = "test"', 'run = "build", variant = "small"')
+    code, out, err = cli(capfd, "--json", "pipeline", "run", "check", "--yes")
+    data = json.loads(out)
+    assert code == EXIT_OK and data["status"] == "ok" and [s["name"] for s in data["steps"]] == ["test", "build"]
+    assert "build small" in err

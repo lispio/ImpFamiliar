@@ -21,7 +21,7 @@ The file:
         { run = "build", variant = "nexus-web" },
         { run = "flash", variant = "nexus-web", role = "nexus" },
         { monitor = true, role = "nexus", reset = true, duration = "20s", save = true },
-        { script = "report.py", args = ["{builds}"] },
+        { script = "check-log.py", args = ["{saved}"] },
     ]
 
 A step is one of:
@@ -31,14 +31,16 @@ A step is one of:
     monitor = true     what a board writes; reset = true restarts the board first
 
 args: the arguments after --, for a script and for a command with args = true. {project}, {builds} and the other
-values may be used in them, as in default_args.
+values may be used in them, as in default_args. "{saved}", an argument of its own, is the file saved by the last step
+before with save = true: a file for each board, when there were several, as so many arguments.
 
 role: a step on a board (a command with board = true, the monitor) is done on every connected board that has this
 role as its main one, a board after another; extra = true: also on those that have it as an extra role. Without
 role: the role of the variant, when it has one.
 
 duration and save: as --duration and --save. What never ends by itself (the monitor, a command with endless = true)
-needs a duration, unless it is the last step.
+needs a duration, unless it is the last step: then the user ends it. For any other step duration is a limit: one that
+takes longer is stopped, and the pipeline with it.
 
 Everything named here is checked when the file is read. Two things are not, as they depend on the computer or on the
 steps before: whether a script is there, and the needs of a command.
@@ -52,6 +54,7 @@ from .card import NAME
 from .errors import ConfigError, UsageError
 from .template import placeholders
 
+SAVED = "{saved}"  # in args: the files saved by the last step before that saves
 _KINDS = {  # what a step may say, by what it is
     "run": ("run", "variant", "args", "role", "extra", "duration", "save"),
     "script": ("script", "args", "duration", "save"),
@@ -95,18 +98,23 @@ def _fail(path, where, message):
     raise ConfigError(f"{path}: {where}: {message}")
 
 
-def _args(path, where, args, values, variant_set, variant):
-    """values: the names that may be used; variant_set, variant: those of the command, or None."""
+def _args(path, where, args, values, saved, variant_set=None, variant=None):
+    """values: the names that may be used; saved: whether a step before saves its output; variant_set, variant: those
+    of the command, or None."""
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         _fail(path, where, 'args is a list of arguments, e.g. ["-s", "sample.basic.helloworld"]')
-    for key in (key for argument in args for key in placeholders(argument)):
+    if SAVED in args and not saved:
+        _fail(path, where, f"args: {SAVED} needs a step before this one with save = true")
+    for key in (key for argument in args if argument != SAVED for key in placeholders(argument)):
+        if key == "saved":
+            _fail(path, where, f'args: {SAVED} must be an argument of its own ("{SAVED}"): it may be several files')
         set_name, _, field = key.partition(".")
         if key not in values and not (variant and field and set_name == variant_set and field in variant.values):
             _fail(path, where, f"args: unknown value {{{key}}} (known: {', '.join(f'{{{v}}}' for v in values)})")
     return tuple(args)
 
 
-def _run(path, where, entry, project, values):
+def _run(path, where, entry, project, values, saved):
     """(the variant, the arguments, whether it works on a board, whether it ends by itself) of a step with run."""
     command = project.commands.get(entry["run"])
     if command is None:
@@ -122,7 +130,7 @@ def _run(path, where, entry, project, values):
         variant = variants[name]
     if "args" in entry and not command.args:
         _fail(path, where, f"args is for a command with args = true, '{command.name}' is not one")
-    args = _args(path, where, entry["args"], values, command.variant, variant) if "args" in entry else None
+    args = _args(path, where, entry["args"], values, saved, command.variant, variant) if "args" in entry else None
     return variant, args, command.board, not command.endless
 
 
@@ -135,7 +143,8 @@ def _role(path, where, entry, variant, roles):
     return role
 
 
-def _step(path, where, entry, last, project, values):
+def _step(path, where, entry, last, saved, project, values):
+    """last: no step after it; saved: a step before it saves its output."""
     kinds = [kind for kind in _KINDS if kind in entry]
     if len(kinds) != 1:
         _fail(path, where, 'give one of: run = "COMMAND", script = "SCRIPT", monitor = true')
@@ -149,9 +158,9 @@ def _step(path, where, entry, last, project, values):
             _fail(path, where, f"{key} must be a name")
     variant, args, on_board, ends = None, None, False, True
     if kind == "run":
-        variant, args, on_board, ends = _run(path, where, entry, project, values)
+        variant, args, on_board, ends = _run(path, where, entry, project, values, saved)
     elif kind == "script":
-        args = _args(path, where, entry.get("args", []), values, None, None)
+        args = _args(path, where, entry.get("args", []), values, saved)
     else:
         if entry["monitor"] is not True:
             _fail(path, where, "monitor must be true")
@@ -191,7 +200,8 @@ def _parse(path, data, project, values):
         if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) for s in steps):
             _fail(path, where, 'steps is a list of steps, e.g. [{ run = "build" }, { run = "test" }]')
         found[name] = Pipeline(name, entry.get("help", ""), tuple(
-            _step(path, f"{where} step {n}", step, n == len(steps), project, values)
+            _step(path, f"{where} step {n}", step, n == len(steps), any(s.get("save") for s in steps[:n - 1]),
+                  project, values)
             for n, step in enumerate(steps, 1)))
     return found
 

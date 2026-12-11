@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The history of the pipelines: when each ran and how it ended, with its steps. One file for every project and
+profile, next to the history of the boards: pipeline-history.jsonl (familiar.journal).
+
+A run is a line with event "pipeline" and a line with event "step" for each step (for each of its boards), written
+together when the run ends:
+
+    schema       1, the version of this format
+    id           of the line, unique
+    run          of the run, the same in all its lines
+    time         when the run began, UTC, ISO 8601
+    event        pipeline or step
+    profile      the profile it was done in
+    project      the name of the project
+    pipeline     the name of the pipeline
+    result       pipeline: ok, failed, stopped (a step took longer than its duration), interrupted; step: these,
+                 disconnected, or not run
+    seconds      how long it took, null: not run
+    number       step: which one, from 1
+    kind         step: run, script or monitor
+    name         step: the command or the script
+    variant      step: the variant of the command
+    board        step: the board it was done on
+    saved        step: the name of the file its output was saved to, without the folder
+
+Never here: arguments, folders, identifiers, the output of the programs. A run that did not start is not here.
+"""
+
+import uuid
+
+from .journal import Journal, now  # noqa: F401  (now: for the time a run began)
+
+FIELDS = ("schema", "id", "run", "time", "event", "profile", "project", "pipeline", "result", "seconds", "number",
+          "kind", "name", "variant", "board", "saved")
+STEP_FIELDS = ("number", "kind", "name", "variant", "board", "result", "seconds", "saved")
+_journal = Journal("pipeline-history.jsonl", 1, FIELDS, ("run", "time", "event", "pipeline", "result"))
+
+path, read = _journal.path, _journal.read
+
+
+def add(run, steps, folder=None):
+    """Add a run (time, profile, project, pipeline, result, seconds) and its steps (STEP_FIELDS); OSError when the
+    file cannot be written."""
+    common = {key: run[key] for key in ("time", "profile", "project", "pipeline")} | {"run": str(uuid.uuid4())}
+    _journal.add([dict(common, event="pipeline", result=run["result"], seconds=run["seconds"])]
+                 + [dict(common, event="step", **{key: step[key] for key in STEP_FIELDS}) for step in steps], folder)
+
+
+def runs(events):
+    """The runs, the newest first: time, profile, project, pipeline, result, seconds, steps (STEP_FIELDS each)."""
+    found = {}
+    for event in events:
+        if event["event"] == "pipeline":
+            found[event["run"]] = {key: event[key] for key in (
+                "time", "profile", "project", "pipeline", "result", "seconds")} | {"steps": []}
+        elif event["event"] == "step" and event["run"] in found:
+            found[event["run"]]["steps"].append({key: event[key] for key in STEP_FIELDS})
+    return list(found.values())[::-1]

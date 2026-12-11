@@ -186,13 +186,30 @@ def script_run(ctx, args):
 
 def pipeline_list(ctx, args):
     rows = actions.pipeline.list_all(ctx)
-    ctx.emit(rows, _columns(rows, lambda r: r["help"], lambda r: f"({', '.join(r['steps'])})") or "no pipelines")
+
+    def steps(row):
+        last = row["last_run"]
+        return f"({', '.join(row['steps'])})" + (
+            f"; last run: {last['result']}, {actions.history.time_text(last['time'])}" if last else "")
+
+    ctx.emit(rows, _columns(rows, lambda r: r["help"], steps) or "no pipelines")
+
+
+def pipeline_history(ctx, args):
+    runs = actions.pipeline_history.show(ctx, args.name, args.last, args.all)
+    nothing = f"no history of pipeline '{args.name}' yet" if args.name else "no history yet"
+    ctx.emit(runs, "\n".join(actions.pipeline_history.lines(runs, with_project=args.all)) or nothing)
 
 
 def pipeline_run(ctx, args):
+    planned = actions.pipeline.plan(ctx, args.name)
     if not args.dry_run:
-        raise UsageError("a pipeline can only be shown for now: give --dry-run")
-    data = actions.pipeline.dry_run(ctx, actions.pipeline.plan(ctx, args.name))
+        if ctx.json:
+            ctx.ui.keep_stdout()
+        result = actions.pipeline.run(ctx, planned, args.yes)
+        ctx.emit(result, "\n".join(actions.pipeline.summary(result)))
+        return _EXIT_CODES.get(result["status"])
+    data = actions.pipeline.dry_run(ctx, planned)
     ctx.emit(data, "\n".join(actions.pipeline.lines(data)))
     if data["problems"]:
         ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
@@ -454,11 +471,20 @@ COMMANDS = (
               "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
         Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
     ), extra=True),
-    Command("pipeline list", "the pipelines of the project, with the steps of each", pipeline_list),
-    Command("pipeline run", "show what a pipeline would run, and on which boards", pipeline_run, (
+    Command("pipeline list", "the pipelines of the project: the steps of each, and how it ended last", pipeline_list),
+    Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
         Param("name", "the pipeline", metavar="NAME"),
-        Param("--dry-run", "show what would run, run nothing", type=bool),
+        Param("--dry-run", "show what would run and on which boards, run nothing", type=bool),
+        Param("--yes", "answer yes: trust new or changed files, and what the steps do to the boards (for scripts)",
+              type=bool),
     )),
+    Command("pipeline history", "when the pipelines of this project ran and how they ended; the newest first",
+            pipeline_history, (
+                Param("name", "the pipeline (default: every one)", optional=True, metavar="NAME"),
+                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
+                      default=actions.history.LAST, metavar="N"),
+                Param("--all", "of every project, not only of this one", type=bool),
+            )),
     Command("output list", "the outputs of the project's commands that exist: folder, size, time", output_list, (
         Param("command", "only the outputs of this command", optional=True, metavar="COMMAND"),
     )),

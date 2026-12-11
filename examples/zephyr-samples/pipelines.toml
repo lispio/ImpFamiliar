@@ -3,6 +3,7 @@
 #
 #   familiar pipeline list
 #   familiar pipeline run check --dry-run   # what it would run, and on which boards
+#   familiar pipeline run check             # run it: it asks once, before the first step
 
 [familiar]
 format = "v1"
