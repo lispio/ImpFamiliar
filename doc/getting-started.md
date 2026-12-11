@@ -22,6 +22,7 @@ profile. It grows with every new command.
 12. [Exit codes and JSON output](#12-exit-codes-and-json-output)
 13. [Common problems](#13-common-problems)
 14. [Tests](#14-tests)
+15. [The documentation site](#15-the-documentation-site)
 
 ## 1. Quick start
 
@@ -1185,3 +1186,16 @@ The tests of the TUI need the extra `[tui]` (`pip install -e "ImpFamiliar[dev,tu
 skipped. Every run measures coverage too (`pytest-cov`, from `[dev]`) and prints the lines without a test. There is no
 threshold: a covered line is not a checked result. HTML report: `python -m pytest --cov-report=html` (folder
 `htmlcov/`). The tests run in a temporary home folder each, so they never touch your own configuration and logs.
+
+## 15. The documentation site
+
+The English documentation can also be read as a site, with a search and a description of the code. It is made from
+the same `.md` files and from the source, with [Sphinx](https://www.sphinx-doc.org/) (BSD):
+
+```sh
+cd ImpFamiliar
+pip install -e ".[tui,docs]"          # [docs]: Sphinx, MyST-Parser and Furo
+sphinx-build -W doc build/site        # -W: a warning, e.g. a wrong link, is an error
+```
+
+Then open `build/site/index.html`. A new module goes on one of the pages `doc/code-*.md`; a test checks it.

@@ -22,6 +22,7 @@ każdym nowym poleceniem.
 12. [Kody wyjścia i wynik w JSON](#12-kody-wyjścia-i-wynik-w-json)
 13. [Typowe problemy](#13-typowe-problemy)
 14. [Testy](#14-testy)
+15. [Strona z dokumentacją](#15-strona-z-dokumentacją)
 
 ## 1. Szybki start
 
@@ -1188,3 +1189,16 @@ Każde uruchomienie mierzy też pokrycie (`pytest-cov`, z `[dev]`) i wypisuje li
 procentowego: pokryta linia to jeszcze nie sprawdzony wynik. Raport HTML: `python -m pytest --cov-report=html`
 (katalog `htmlcov/`). Każdy test działa we własnym tymczasowym katalogu domowym, więc nie dotyka twojej konfiguracji
 ani logów.
+
+## 15. Strona z dokumentacją
+
+Angielską dokumentację można też czytać jako stronę, z wyszukiwarką i opisem kodu. Powstaje z tych samych plików
+`.md` i z kodu źródłowego, w programie [Sphinx](https://www.sphinx-doc.org/) (BSD):
+
+```sh
+cd ImpFamiliar
+pip install -e ".[tui,docs]"          # [docs]: Sphinx, MyST-Parser i Furo
+sphinx-build -W doc build/site        # -W: ostrzeżenie, np. błędny link, jest błędem
+```
+
+Potem otwórz `build/site/index.html`. Nowy moduł trzeba dopisać na jednej ze stron `doc/code-*.md`; pilnuje tego test.
