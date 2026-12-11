@@ -13,6 +13,7 @@ from textual.message import Message
 from textual.widgets import DataTable, Static
 
 from .. import actions, project
+from .info import Row, Section
 
 
 NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
@@ -154,29 +155,23 @@ PATH_FROM = {"default": "the default", "project": "[paths] of the project", "pro
              "--path": "--path of this run"}
 
 
-def command_lines(data):
-    """The details of a command (actions.run.command): what it is, what it runs as written in the file, and where
-    the paths it uses are (the scripts, the builds), with the place that gives them."""
-    if data["variant"]:
-        variant = f"one of the set '{data['variant']}' (the highlighted one)"
-    else:
-        variant = "none"
-    lines = [
-        f"help:      {data['help'] or '-'}",
-        f"group:     {data['group'] or '-'}",
-        f"variant:   {variant}",
-        f"board:     {'the highlighted one (it asks first)' if data['board'] else 'none'}",
-        f"arguments: {'after -- (R: run with options)' if data['args'] else 'none'}",
-        "",
-        "runs (as written in the file):",
+def command_sections(data):
+    """The details of a command (actions.run.command), for an InfoScreen: what it is, what it runs as written in the
+    file, and where the paths it uses are (the scripts, the builds), with the place that gives them."""
+    sections = [
+        Section("COMMAND", (
+            Row("help", data["help"] or None),
+            Row("group", data["group"] or None),
+            Row("variant", f"one of the set '{data['variant']}' (the highlighted one)" if data["variant"] else "none"),
+            Row("board", "the highlighted one (it asks first)" if data["board"] else "none"),
+            Row("arguments", "after -- (R: run with options)" if data["args"] else "none"))),
+        Section("RUNS (as written in the file)", tuple(data["steps"])),
     ]
-    lines += [f"  {step}" for step in data["steps"]]
     if data["paths"]:
-        width = max(len(p["name"]) for p in data["paths"])
-        lines += ["", "the paths it uses:"]
-        lines += [f"  {p['name']:<{width}}  {p['path']}  (from {PATH_FROM[p['from']]}"
-                  f"{'' if p['exists'] else '; no such folder yet'})" for p in data["paths"]]
-    return lines
+        sections.append(Section("THE PATHS IT USES", tuple(
+            Row(p["name"], p["path"], f"from {PATH_FROM[p['from']]}" + ("" if p["exists"] else "; no such folder yet"))
+            for p in data["paths"])))
+    return sections
 
 
 def board_state(row):
@@ -255,10 +250,10 @@ def script_rows(folders, recent):
     return found
 
 
-def script_lines(row, planned):
+def script_details(row, planned):
     """The details of a script: what it does, its file, what runs and where (actions.script.plan, no arguments)."""
-    return [f"help:  {row['help'] or '-'}", f"file:  {row['path']}", f"runs:  {project.show(planned.step)}",
-            f"in:    {planned.cwd}"]
+    return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", project.show(planned.step)),
+            Row("in", planned.cwd)]
 
 
 def variant_rows(command, kind, rows):

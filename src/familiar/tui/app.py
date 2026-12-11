@@ -27,11 +27,11 @@ from textual.widgets.option_list import Option
 from .. import __version__, actions, boards, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
-                    RoleScreen, board_lines, presents_itself)
+                    RoleScreen, board_sections, presents_itself)
 from .info import InfoScreen, Row, Section
 from .output import Output, OutputPane, TabOutput, Tile
-from .panels import (Panel, board_rows, command_lines, command_rows, script_lines, script_path, script_rows,
-                     variant_rows)
+from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
+                     script_rows, variant_rows)
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
@@ -49,35 +49,47 @@ MENUS = (
     ("help", "Help", (("keys", "Keys"),)),
 )
 
-KEYS = (
-    "q            quit",
-    "F1           this list",
-    "F5           refresh the boards, the commands and the variants",
-    "             (the boards also by themselves: [tui] boards_refresh, 2s if not set)",
-    "p            switch the profile, in this TUI only (not while an action runs)",
-    "Up, Down     the row before, the next row in a panel",
-    "c            the panel of the commands, or of the scripts (a click on its title too); r, R, d and Enter work",
-    "             on what it shows; under the scripts: what the highlighted one says of itself at its start",
-    "r            run the highlighted command: its highlighted variant, on the highlighted board; or the script",
-    "R            run it with options (Shift+r): the arguments after -- (args = true), save the output, stop",
-    "             after a time; then Run or Dry run",
-    "d            dry run: what would run, in a new tab; nothing runs",
-    "s            stop the action of the tab or tile chosen",
-    "m            the monitor of the highlighted board, in a new tab (it never restarts the board)",
-    "M            the monitor with a restart of the board first (asks; Shift+m)",
-    "o            the monitor with options: save the output, stop after a time, a restart first",
-    "a            add the highlighted unknown board to your collection, with a role",
-    "Delete       remove the highlighted board from your collection (asks first)",
-    "x            close the tab or tile chosen (not while it runs)",
-    "v            the outputs as tabs, or as tiles in two columns (a click chooses a tile)",
-    "z            zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on,",
-    "             the keys of the panels (r, d, m, a, ...) do nothing meanwhile",
-    "Tab          the next item (Shift+Tab: the one before)",
-    "Enter        open a menu, choose an item; on a board: its details, its roles, its note;",
-    "             on a command: what it runs, where its scripts and builds are",
-    "             (a double click on a board or a command too)",
-    "Esc          close a menu or a dialog",
-    "Mouse        click the menu bar, the items and the keys at the bottom",
+def _keys(title, *rows):
+    return Section(title, tuple(Row(key, what, kind="name") for key, what in rows))
+
+
+KEYS = (  # a tab for each
+    _keys("General",
+          ("q", "quit"),
+          ("F1", "this window"),
+          ("F5", "refresh the boards, the commands and the variants (the boards also by themselves: "
+                 "[tui] boards_refresh, 2s if not set)"),
+          ("p", "switch the profile, in this TUI only (not while an action runs)"),
+          ("Up, Down", "the row before, the next row in a panel"),
+          ("Tab", "the next item (Shift+Tab: the one before)"),
+          ("Enter", "open a menu, choose an item; on a board, a command or a script: its details (a double click too)"),
+          ("Esc", "close a menu or a dialog"),
+          ("Mouse", "click the menu bar, the items and the keys at the bottom")),
+    _keys("Run",
+          ("c", "the panel of the commands, or of the scripts (a click on its title too); r, R, d and Enter work on "
+                "what it shows; under the scripts: what the highlighted one says of itself at its start"),
+          ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script"),
+          ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
+                "time; then Run or Dry run"),
+          ("d", "dry run: what would run, in a new tab; nothing runs"),
+          ("s", "stop the action of the tab or tile chosen")),
+    _keys("Boards",
+          ("m", "the monitor of the highlighted board, in a new tab (it never restarts the board)"),
+          ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
+          ("o", "the monitor with options: save the output, stop after a time, a restart first"),
+          ("a", "add the highlighted unknown board to your collection, with a role"),
+          ("Enter", "its details: its roles, its note, its name"),
+          ("i", "in the details: show the identifier"),
+          ("Delete", "remove the highlighted board from your collection (asks first)")),
+    _keys("View",
+          ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
+          ("z", "zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on, the keys "
+                "of the panels (r, d, m, a, ...) do nothing meanwhile"),
+          ("x", "close the tab or tile chosen (not while it runs)")),
+    _keys("Windows",
+          ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
+          ("Left, Right", "the tab before, the next tab"),
+          ("Esc, Enter", "close it")),
 )
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
@@ -596,7 +608,7 @@ class FamiliarApp(App):
             self._failed("script details", e)
             self.notify(str(e), severity="error", timeout=10)
             return
-        self.push_screen(InfoScreen(f"script {self._script_name(row)}", script_lines(row, planned)))
+        self.push_screen(InfoScreen(f"script {self._script_name(row)}", script_details(row, planned)))
 
     def show_command(self, name):
         """What the command runs and where the paths it uses are (its scripts, its builds)."""
@@ -606,7 +618,7 @@ class FamiliarApp(App):
             self._failed("command details", e)
             self.notify(str(e), severity="error", timeout=10)
             return
-        self.push_screen(InfoScreen(f"command {name}", command_lines(data)))
+        self.push_screen(InfoScreen(f"command {name}", command_sections(data)))
 
     def show_board(self, key):
         """The details of the board key (a name, or the port of an unknown board): Set role, Edit note, Rename
@@ -644,7 +656,7 @@ class FamiliarApp(App):
                 self._failed("board id", e)
                 self.notify(str(e), severity="error", timeout=10)
                 return None
-            return board_lines(shown)
+            return board_sections(shown)
 
         title = f"board {name}" if name else f"board on {data['port']}"
         can_show = data["has_id"] and data["id"] is None
@@ -653,7 +665,7 @@ class FamiliarApp(App):
                 ("edit", "Edit note"), ("rename", "Rename"), ("remove", "Remove")]
         else:
             buttons = [("add", "Add board")] if presents_itself(data) else []
-        self.push_screen(BoardScreen(title, board_lines(data), buttons,
+        self.push_screen(BoardScreen(title, board_sections(data), buttons,
                                      reveal if can_show else None), answered)
 
     def _roles(self):
@@ -800,8 +812,12 @@ class FamiliarApp(App):
             self.notify(str(e), severity="error", timeout=10)
             return
         file = self.ctx.project.path.name if self.ctx.project else None
+        shown = []
+        for row in rows:
+            meaning, parts = actions.board.role_about(row, file, self.ctx.profile)
+            shown.append(Row(row["name"], meaning or None, "\n".join(parts), "name" if row["allowed"] else "warning"))
         self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
-                                    actions.board.roles_lines(rows, file, self.ctx.profile)))
+                                    shown or [actions.board.no_roles(self.ctx.profile)]))
 
     def action_role_add(self):
         def add(name, meaning):
@@ -942,9 +958,10 @@ class FamiliarApp(App):
 
     def action_about(self):
         self.push_screen(InfoScreen("familiar", (
-            f"version {__version__}",
-            "A local, configurable interface over the tools of your lab.",
-            "Apache-2.0 · https://github.com/lispio/ImpFamiliar",
+            "A local, configurable interface over the tools of your lab.", "",
+            Row("version", __version__),
+            Row("license", "Apache-2.0"),
+            Row("source", "https://github.com/lispio/ImpFamiliar"),
         )))
 
     def action_profile(self):
@@ -1190,7 +1207,7 @@ class FamiliarApp(App):
         self.work("trust", actions.config.trust, done)
 
     def action_keys(self):
-        self.push_screen(InfoScreen("keys", KEYS))
+        self.push_screen(InfoScreen("keys", KEYS, tabs=True))
 
     # --- the outputs: tabs or tiles -------------------------------------------------------------------------------
 

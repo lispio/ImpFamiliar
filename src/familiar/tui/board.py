@@ -2,21 +2,22 @@
 """The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
 write its note, rename it, add a role or change what it means."""
 
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content  # a text as it is: it may hold [ ]
 from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from ..boards import NOTE_MAX
+from .info import InfoScreen, Row, Section
 from .panels import board_state
 
 ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
             "ask": "none over USB: familiar asks which board it is (familiar board identify reads it)"}
 
 
-def board_lines(data):
-    """The lines of the details of a board, as actions.board.details gives them."""
+def board_sections(data):
+    """The details of a board, as actions.board.details gives them, for an InfoScreen."""
     if data["board"]:
         name = data["board"]
     elif data["candidates"]:
@@ -28,30 +29,27 @@ def board_lines(data):
     elif data["has_id"]:
         identifier = "hidden: Show id (i) shows it here"
     else:
-        identifier = "-"
-    type_text = data["type"] or "-"
-    if data["type_help"]:
-        type_text += f": {data['type_help']}"
-    lines = [
-        f"board:       {name}",
-        f"type:        {type_text}",
-        f"role:        {data['role'] or '-'}",
-        f"extra roles: {', '.join(data['extra_roles']) or '-'}",
-        f"state:       {board_state(data)}",
-        f"port:        {data['port'] or '-'}",
-        f"maker:       {data['manufacturer'] or '-'}",
-        f"USB:         {data['usb'] or '-'}",
-        f"identified:  {ID_KINDS.get(data['id_kind'], '-')}",
-    ]
+        identifier = None
+    ids = [Row("identified", ID_KINDS.get(data["id_kind"]))]
     if data["id_hint"]:
-        lines.append(f"read the id: {data['id_hint']}")
-    lines += [f"id:          {identifier}", f"note:        {data['note'] or '-'}"]
+        ids.append(Row("read the id", data["id_hint"]))
+    sections = [
+        Section("BOARD", (Row("board", name), Row("type", data["type"] or None, data["type_help"] or None),
+                          Row("role", data["role"] or None),
+                          Row("extra roles", ", ".join(data["extra_roles"]) or None),
+                          Row("note", data["note"] or None))),
+        Section("CONNECTION", (Row("state", board_state(data)), Row("port", data["port"] or None),
+                               Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
+        Section("IDENTIFIER", (*ids, Row("id", identifier))),
+    ]
     if not data["board"] and data["has_id"]:
-        lines += ["", "Add board (a) puts it in your collection, with a role; then it can have a note."]
+        sections.append(Section("TO ADD IT", (
+            "Add board (a) puts it in your collection, with a role; then it can have a note.",)))
     elif not data["board"] and data["port"]:
-        lines += ["", "It does not present itself: add it in the command line with its identifier:",
-                  f"familiar board add NAME --port {data['port']} --id ID  (familiar board identify reads it)"]
-    return lines
+        sections.append(Section("TO ADD IT", (
+            "It does not present itself: add it in the command line with its identifier:",
+            f"familiar board add NAME --port {data['port']} --id ID  (familiar board identify reads it)")))
+    return sections
 
 
 def presents_itself(data):
@@ -75,57 +73,39 @@ def role_options(roles):
             + [Option("+ new role", id=NEW_ROLE)])
 
 
-class BoardScreen(ModalScreen):
+class BoardScreen(InfoScreen):
     """The details of a board: dismissed with the id of the button (buttons: (id, label), e.g. "add", "role",
-    "edit"), or None (Close, Esc). reveal: a function that gives the lines with the identifier (Show id, i), or None
-    when there is none to show or it is shown already."""
+    "edit"), or None (Close, Esc). reveal: a function that gives the sections with the identifier (Show id, i), or
+    None when there is none to show or it is shown already."""
 
-    BINDINGS = [("escape", "dismiss", "Close"), ("i", "show_id", "Show id")]
-    DEFAULT_CSS = """
-    BoardScreen { align: center middle; }
-    BoardScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                             background: $surface; }
-    BoardScreen .title { text-style: bold; margin-bottom: 1; }
-    BoardScreen Horizontal { height: auto; margin-top: 1; }
-    BoardScreen Button { margin-right: 1; min-width: 0; }  /* as wide as its label */
-    """
+    BINDINGS = [("i", "show_id", "Show id")]
 
-    def __init__(self, title, lines, buttons=(), reveal=None):
-        super().__init__()
-        self.title_text, self.lines, self.buttons, self.reveal = title, list(lines), list(buttons), reveal
+    def __init__(self, title, sections, buttons=(), reveal=None):
+        super().__init__(title, sections)
+        self.buttons, self.reveal = list(buttons), reveal
 
-    def compose(self):
-        with Vertical():
-            yield Static(self.title_text, classes="title", markup=False)
-            yield Static("\n".join(self.lines), id="lines", markup=False)
-            if self.buttons:  # what changes the board, in a row of its own
-                with Horizontal():
-                    for button_id, label in self.buttons:
-                        yield Button(label, id=button_id)
-            with Horizontal():
-                if self.reveal:
-                    yield Button("Show id", id="show-id")
-                yield Button("Close", id="close")
+    def button_rows(self):
+        """What changes the board in a row of its own."""
+        last = ([("show-id", "Show id")] if self.reveal else []) + [("close", "Close")]
+        return ([self.buttons] if self.buttons else []) + [last]
 
-    def on_mount(self):
-        self.query_one("#close").focus()
+    async def pressed(self, button_id):
+        if button_id == "show-id":
+            await self.action_show_id()
+        else:
+            self.dismiss(None if button_id == "close" else button_id)
 
-    def on_button_pressed(self, event):
-        if event.button.id == "show-id":
-            self.action_show_id()
-            return
-        self.dismiss(None if event.button.id == "close" else event.button.id)
-
-    def action_show_id(self):
+    async def action_show_id(self):
         """The identifier in this window only: closed, it is hidden again."""
         if not self.reveal:
             return
-        lines = self.reveal()
-        if lines is None:  # it could not be read (e.g. the board went away): the app has said why
+        sections = self.reveal()
+        if sections is None:  # it could not be read (e.g. the board went away): the app has said why
             return
-        self.lines, self.reveal = lines, None
-        self.query_one("#lines", Static).update("\n".join(lines))
-        self.query_one("#show-id").remove()
+        self.reveal = None
+        await self.show(sections)
+        self.query_one(VerticalScroll).scroll_end(animate=False)  # the identifier is at the end
+        await self.query_one("#show-id").remove()
         self.query_one("#close").focus()
 
 

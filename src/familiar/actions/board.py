@@ -328,25 +328,34 @@ def roles(ctx):
             for role in names]
 
 
+def no_roles(profile):
+    return f"no roles: none defined (familiar role add NAME) and no board has a role in profile {profile}"
+
+
+def role_about(row, file, profile):
+    """(what it means, [where it is from, the boards with it]) of a row of roles(); file: the project's file name."""
+    meaning = row["help"] or ""
+    if not row["allowed"]:
+        meaning = f"warning: not defined; add it: familiar role add {row['name']}"
+    parts = [{"project": f"from {file}", "profile": f"from profile {profile}"}.get(row["source"])]
+    if row["boards"]:
+        parts.append(f"role of: {', '.join(row['boards'])}")
+    if row["extra_boards"]:
+        parts.append(f"extra role of: {', '.join(row['extra_boards'])}")
+    if not row["boards"] and not row["extra_boards"]:
+        parts.append("no board has it")
+    return meaning, [p for p in parts if p]
+
+
 def roles_lines(rows, file, profile):
-    """The lines of familiar role list (CLI and TUI), from the rows of roles(); file: the project's file name."""
+    """The lines of familiar role list, from the rows of roles()."""
     if not rows:
-        return [f"no roles: none defined (familiar role add NAME) and no board has a role in profile {profile}"]
+        return [no_roles(profile)]
     width = max(len(r["name"]) for r in rows)
     lines = []
     for r in rows:
-        meaning = r["help"] or ""
-        if not r["allowed"]:
-            meaning = f"warning: not defined; add it: familiar role add {r['name']}"
-        lines.append(f"{r['name']:<{width}}  {meaning}".rstrip())
-        parts = [{"project": f"from {file}", "profile": f"from profile {profile}"}.get(r["source"])]
-        if r["boards"]:
-            parts.append(f"role of: {', '.join(r['boards'])}")
-        if r["extra_boards"]:
-            parts.append(f"extra role of: {', '.join(r['extra_boards'])}")
-        if not r["boards"] and not r["extra_boards"]:
-            parts.append("no board has it")
-        lines.append("    " + "; ".join(p for p in parts if p))
+        meaning, parts = role_about(r, file, profile)
+        lines += [f"{r['name']:<{width}}  {meaning}".rstrip(), "    " + "; ".join(parts)]
     return lines
 
 

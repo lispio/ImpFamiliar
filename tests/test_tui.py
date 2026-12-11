@@ -149,7 +149,7 @@ def test_the_keyboard_alone_reaches_every_item(open_ctx):
         await pilot.press("enter")  # Familiar opens; its first item is highlighted
         await pilot.press("enter")
         await pilot.pause()
-        assert isinstance(app.screen, InfoScreen) and f"version {__version__}" in app.screen.lines
+        assert isinstance(app.screen, InfoScreen) and f"version: {__version__}" in app.screen.lines
 
     drive(open_ctx(), scenario)
 
@@ -726,14 +726,34 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
         assert screen.title_text == "board desk" and screen.buttons == [
             ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("rename", "Rename"),
             ("remove", "Remove")]
-        assert "role:        nexus" in screen.lines
+        assert "role: nexus" in screen.lines
         assert "extra roles: -" in screen.lines
-        assert "state:       connected" in screen.lines and "USB:         303a:1001" in screen.lines
-        assert "id:          hidden: Show id (i) shows it here" in screen.lines
+        assert "state: connected" in screen.lines and "USB: 303a:1001" in screen.lines
+        assert "id: hidden: Show id (i) shows it here" in screen.lines
         assert not any(ESP_ID in line for line in screen.lines)
         await pilot.press("escape")
         await pilot.pause()
         assert len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_buttons_of_a_board_are_in_sight_in_a_small_terminal(open_ctx, lab):
+    async def scenario(app, pilot):  # 80x24: what does not fit scrolls, the buttons stay
+        screen = await open_board(app, pilot, "desk")
+        await pilot.pause()
+        assert all(button.region.bottom < app.size.height for button in screen.query(Button))
+        assert screen.focused.id == "close"
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_keys_are_in_tabs(open_ctx):
+    async def scenario(app, pilot):
+        await pilot.press("f1")
+        await pilot.pause()
+        assert [s.title for s in app.screen.sections] == ["General", "Run", "Boards", "View", "Windows"]
+        assert len(app.screen.query("TabPane")) == 5
 
     drive(open_ctx(), scenario)
 
@@ -743,14 +763,14 @@ def test_show_id_shows_it_in_this_window_only(open_ctx, lab):
         screen = await open_board(app, pilot, "desk")
         await pilot.click("#show-id")
         await pilot.pause()
-        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
+        assert f"id: {ESP_ID}" in screen.lines and not screen.query("#show-id")
         await pilot.press("escape")
         await pilot.pause()
         screen = await open_board(app, pilot, "desk")  # opened again: hidden again
         assert not any(ESP_ID in line for line in screen.lines)
         await pilot.press("i")
         await pilot.pause()
-        assert f"id:          {ESP_ID}" in screen.lines
+        assert f"id: {ESP_ID}" in screen.lines
 
     drive(open_ctx(), scenario)
 
@@ -761,7 +781,7 @@ def test_with_debug_the_details_show_the_id_and_no_button(open_ctx, lab):
 
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
-        assert f"id:          {ESP_ID}" in screen.lines and not screen.query("#show-id")
+        assert f"id: {ESP_ID}" in screen.lines and not screen.query("#show-id")
 
     drive(ctx, scenario)
 
@@ -771,7 +791,7 @@ def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
         screen = await open_board(app, pilot, "/dev/ttyUSB0")
         assert screen.title_text == "board on /dev/ttyUSB0" and screen.buttons == []  # it does not present itself
         assert not screen.query("#edit") and not screen.query("#show-id")  # no note, and no id to show
-        assert "id:          -" in screen.lines
+        assert "id: -" in screen.lines
 
     drive(open_ctx(), scenario)
 
@@ -793,7 +813,7 @@ def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab)
     async def scenario(app, pilot):
         await edit_note(app, pilot, "loose")
         assert boards.load()["desk"].note == "loose"
-        assert "note:        loose" in app.screen.lines
+        assert "note: loose" in app.screen.lines
         assert panel(app, "boards").rows()[0][5] == "loose"
         assert "board 'desk' has a new note" in app.notified
 
@@ -876,7 +896,7 @@ def test_rename_with_esc_or_the_same_name_changes_nothing(open_ctx, lab):
 def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
-        rows = [[button.id for button in row.query("Button")] for row in screen.query("Horizontal")]
+        rows = [[button.id for button in row.query("Button")] for row in screen.query(".buttons")]
         assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "close"]]
         box = screen.query_one("Vertical").content_region
         assert all(box.contains_region(button.region) for button in screen.query("Button"))
@@ -1279,7 +1299,7 @@ def test_set_role_in_the_details_shows_the_roles_and_changes_it(open_ctx, lab):
         await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
         assert "desk" not in profiles.roles("default")
         assert "board 'desk' has no role in profile default" in app.notified
-        assert "role:        -" in app.screen.lines
+        assert "role: -" in app.screen.lines
 
     drive(open_ctx(), scenario)
 
@@ -1341,8 +1361,8 @@ def test_the_roles_of_the_boards_from_the_roles_menu(open_ctx, lab):
         await pilot.press("enter")  # Show the roles
         await pilot.pause()
         assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "roles of the boards in profile default"
-        assert app.screen.lines == ["nexus  the hub", "    from familiar.toml; role of: desk; extra role of: old",
-                                    "node", "    from familiar.toml; role of: old"]
+        assert app.screen.lines == ["nexus: the hub", "from familiar.toml", "role of: desk", "extra role of: old",
+                                    "node: -", "from familiar.toml", "role of: old"]
 
     drive(open_ctx(), scenario)
 
@@ -1357,7 +1377,7 @@ def test_a_new_role_from_set_role_is_defined_and_given(open_ctx, lab):
         await pilot.press(*"probe", "tab", *"a probe", "enter")
         await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
         assert profiles.defined_roles("default") == {"probe": "a probe"}
-        assert profiles.roles("default")["desk"] == "probe" and "role:        probe" in app.screen.lines
+        assert profiles.roles("default")["desk"] == "probe" and "role: probe" in app.screen.lines
 
     drive(open_ctx(), scenario)
 
@@ -2021,7 +2041,7 @@ def test_each_folder_has_its_section_and_enter_shows_the_details(open_ctx, scrip
         await pilot.press("enter")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "script sd/hello.sh"
-        assert app.screen.lines[0] == "help:  Hello [from] the card."
+        assert app.screen.lines[0] == "help: Hello [from] the card."
         await pilot.press("escape")
         await pilot.press("r")  # the one highlighted, not the one of the same name
         tab = await ended(pilot, app)
@@ -2110,9 +2130,9 @@ def test_the_commands_are_in_their_groups_and_enter_shows_where_their_scripts_ar
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "command check"
         assert "arguments: none" in app.screen.lines
-        assert "  '{scripts}/check.sh'" in app.screen.lines
-        assert (f"  scripts  {home / 'work' / 'tools'}  (from [paths] of the project; no such folder yet)"
-                in app.screen.lines)
+        assert "'{scripts}/check.sh'" in app.screen.lines
+        assert f"scripts: {tilde(home / 'work' / 'tools')}" in app.screen.lines
+        assert "from [paths] of the project; no such folder yet" in app.screen.lines
 
     drive(open_ctx(), scenario)
 
