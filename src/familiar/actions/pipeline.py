@@ -127,7 +127,10 @@ def _commands(ctx, proj, step, target=None, saved=None):
     if step.kind == "script":
         return [script.plan(ctx, step.name, args).step]
     command, variant = _command(proj, step)
-    return project.resolve(proj, command, variant, target.values() if target else None, args)
+    values = target.values() if target else None
+    if target is None and step.role:  # not known which board: its values stay as they are written
+        values = {"port": "{port}", "board": "{board}", "role": step.role}
+    return project.resolve(proj, command, variant, values, args)
 
 
 def _ends(proj, step):
@@ -155,6 +158,26 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
             problem = str(e)
     return PlannedStep(step, [], targets, missing, {t.board.name: _commands(ctx, proj, step, t) for t in targets},
                        problem)
+
+
+def details(ctx, name):
+    """A pipeline as it is written, with what each step runs; no board is looked for (that is plan)."""
+    proj = config.need_project(ctx)
+    found = _find(ctx, proj, name)
+    steps = []
+    for number, step in enumerate(found.steps, 1):
+        try:
+            commands, problem = _commands(ctx, proj, step), None
+        except FamiliarError as e:  # a script that is not there
+            commands, problem = [], str(e)
+        steps.append({"number": number, **_step_data(step), "steps": commands, "problem": problem})
+    return {"name": found.name, "help": found.help, "file": str(proj.pipelines.path), "steps": steps}
+
+
+def _step_data(step):
+    """What a step says, as data."""
+    return {"kind": step.kind, "name": step.name, "variant": step.variant, "role": step.role, "extra": step.extra,
+            "reset": step.reset, "duration": step.duration, "save": step.save}
 
 
 def plan(ctx, name):
@@ -187,10 +210,8 @@ def dry_run(ctx, planned):
 def _data(ctx, planned):
     steps = []
     for number, p in enumerate(planned.steps, 1):
-        s = p.step
         steps.append({
-            "number": number, "kind": s.kind, "name": s.name, "variant": s.variant, "role": s.role, "extra": s.extra,
-            "reset": s.reset, "duration": s.duration, "save": s.save, "steps": p.commands,
+            "number": number, **_step_data(p.step), "steps": p.commands,
             "boards": [{"board": t.board.name, "port": t.port.device, "steps": p.by_board[t.board.name]}
                        for t in p.targets],
             "not_connected": list(p.missing), "problem": p.problem})
@@ -198,13 +219,13 @@ def _data(ctx, planned):
             "problems": planned.problems}
 
 
-def _heading(step):
-    """"3. monitor, reset, 20s, saved  on role sample"."""
+def heading(step):
+    """"monitor, reset, 20s, saved  on role sample": a step of dry_run or details in one line."""
     marks = [mark for mark, on in (("reset", step["reset"]), (step["duration"], step["duration"]),
                                    ("saved", step["save"])) if on]
     what = " ".join(p for p in (None if step["kind"] == "run" else step["kind"], step["name"], step["variant"]) if p)
     where = f"  on role {step['role']}{' (also extra)' if step['extra'] else ''}" if step["role"] else ""
-    return f"{step['number']}. {', '.join([what] + marks)}{where}"
+    return f"{', '.join([what] + marks)}{where}"
 
 
 def lines(data):
@@ -212,7 +233,7 @@ def lines(data):
     count = len(data["steps"])
     found = [f"pipeline {data['pipeline']}, {count} step{'' if count == 1 else 's'}, in {data['workdir']}:"]
     for step in data["steps"]:
-        found.append(_heading(step))
+        found.append(f"{step['number']}. {heading(step)}")
         found += [f"     {project.show(command)}" for command in step["steps"]]
         for row in step["boards"]:
             found.append(f"     {row['board']}  {row['port']}")

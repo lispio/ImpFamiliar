@@ -21,17 +21,21 @@ WAIT_S = 0.1  # how often a waiting worker checks that the app is still there
 class ConfirmScreen(ModalScreen):
     """The details (warnings, what would happen) and a question: dismissed with True (Yes) or False (No, Esc)."""
 
-    BINDINGS = [("escape", "answer(False)", "No"), ("n", "answer(False)", "No"), ("y", "answer(True)", "Yes")]
+    BINDINGS = [("escape", "answer(False)", "No"), ("n", "answer(False)", "No"), ("y", "answer(True)", "Yes"),
+                ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"), ("pageup", "scroll(-10)", "Page up"),
+                ("pagedown", "scroll(10)", "Page down")]
     DEFAULT_CSS = """
     ConfirmScreen { align: center middle; }
     ConfirmScreen > Vertical { width: 90; max-width: 95%; height: auto; max-height: 90%; border: round $warning;
                                padding: 1 2; background: $surface; }
-    ConfirmScreen VerticalScroll { height: auto; max-height: 20; }
+    ConfirmScreen VerticalScroll { height: auto; }
     ConfirmScreen .question { text-style: bold; margin-top: 1; }
     ConfirmScreen .source, ChooseScreen .source { color: $text-muted; margin-bottom: 1; }
     ConfirmScreen Horizontal { height: auto; margin-top: 1; }
     ConfirmScreen Button { margin-right: 2; }
     """
+
+    FRAME = 12  # lines of the window that are not the details: the border, who asks, the question, the buttons
 
     def __init__(self, question, details=(), source=None):
         super().__init__()
@@ -42,7 +46,7 @@ class ConfirmScreen(ModalScreen):
             if self.source:
                 yield Static(f"asked by: {self.source}", classes="source", markup=False)
             if self.details:
-                with VerticalScroll():
+                with VerticalScroll(can_focus=False):  # the arrows scroll it from the buttons
                     yield Static("\n".join(self.details), markup=False)
             yield Static(self.question, classes="question", markup=False)
             with Horizontal():
@@ -51,6 +55,16 @@ class ConfirmScreen(ModalScreen):
 
     def on_mount(self):
         self.query_one("#no").focus()
+
+    def on_resize(self, event):
+        """The question and the buttons are always in sight; details that do not fit scroll."""
+        wraps = len(self.question) // max(1, min(84, event.size.width * 95 // 100 - 6))
+        for text in self.query(VerticalScroll):
+            text.styles.max_height = max(3, event.size.height * 9 // 10 - self.FRAME - wraps)
+
+    def action_scroll(self, lines):
+        for text in self.query(VerticalScroll):
+            text.scroll_relative(y=lines, animate=False)
 
     def on_button_pressed(self, event):
         self.dismiss(event.button.id == "yes")

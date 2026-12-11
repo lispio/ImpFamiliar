@@ -33,6 +33,7 @@ from .info import InfoScreen, Row, Section, tilde
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
                      script_rows, variant_rows)
+from .pipeline import pipeline_rows, pipeline_sections, step_rows
 from .project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
@@ -46,9 +47,9 @@ MENUS = (
     ("project", "Project", (("project", "Show the project"), ("project_create", "Create a configuration"))),
     ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                         ("role_remove", "Remove a role"))),
-    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("scripts_toggle", "Commands or scripts  c"))),
+    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("next_panel", "Scripts, pipelines  c"))),
     ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
-                      ("zoom", "Zoom the output  z"), ("history", "History of the boards"))),
+                      ("zoom", "Zoom the output  z"), ("history", "History"))),
     ("help", "Help", (("keys", "Keys"),)),
 )
 
@@ -65,15 +66,18 @@ KEYS = (  # a tab for each
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
           ("Up, Down", "the row before, the next row in a panel"),
           ("Tab", "the next item (Shift+Tab: the one before)"),
-          ("Enter", "open a menu, choose an item; on a board, a command or a script: its details (a double click too)"),
+          ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
+                    "click too)"),
           ("Esc", "close a menu or a dialog"),
           ("Mouse", "click the menu bar, the items and the keys at the bottom")),
     _keys("Run",
-          ("c", "the panel of the commands, or of the scripts (a click on its title too); r, R, d and Enter work on "
-                "what it shows; under the scripts: what the highlighted one says of itself at its start"),
-          ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script"),
+          ("c", "the panel of the commands, then of the scripts, then of the pipelines (a click on its title too); r, "
+                "R, d and Enter work on what it shows; under the scripts: what the highlighted one says of itself at "
+                "its start; under the pipelines: the steps"),
+          ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script; or the "
+                "pipeline, on the boards with the roles of its steps (asks once, before the first step)"),
           ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
-                "time; then Run or Dry run"),
+                "time; then Run or Dry run (not a pipeline: its options are in its file)"),
           ("d", "dry run: what would run, in a new tab; nothing runs"),
           ("s", "stop the action of the tab or tile chosen")),
     _keys("Boards",
@@ -84,7 +88,7 @@ KEYS = (  # a tab for each
           ("Enter", "its details: its roles, its note, its name"),
           ("i", "in the details: show the identifier"),
           ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
-                "boards: the menu View"),
+                "boards, and of the pipelines: the menu View"),
           ("Delete", "remove the highlighted board from your collection (asks first)")),
     _keys("View",
           ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
@@ -100,7 +104,8 @@ KEYS = (  # a tab for each
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
-                 "remove_board", "scripts_toggle", "board_history")
+                 "remove_board", "next_panel", "board_history")
+SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
 
 TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
 WAIT_S = 0.05
@@ -411,6 +416,8 @@ class FamiliarApp(App):
     #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
     #about:focus { border: round $accent; }
     #right.scripts #about.described { display: block; }
+    #right.pipelines #commands, #right.pipelines #variants, #pipelines, #steps { display: none; }
+    #right.pipelines #pipelines, #right.pipelines #steps { display: block; }
     #outputs { height: 1fr; display: none; }
     #tabs { height: 1fr; }
     #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
@@ -424,7 +431,7 @@ class FamiliarApp(App):
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
-                ("z", "zoom", "Zoom"), ("c", "scripts_toggle", "Commands/scripts"),
+                ("z", "zoom", "Zoom"), ("c", "next_panel", "Scripts/pipelines"),
                 ("p", "switch_profile", "Profile")]
 
     def __init__(self, ctx):
@@ -443,7 +450,8 @@ class FamiliarApp(App):
         self.view = "tabs"  # or "tiles"
         self.zoomed = False  # the output chosen has the whole window (z)
         self.before_zoom = None  # the widget that had the focus before
-        self.shows_scripts = False  # the panel Scripts in place of Commands and Variants (c)
+        self.side = SIDES[0]  # what the right side shows (c)
+        self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.pipeline.list_all)
         self.scripts = {}  # file -> the row of each script in the panel (actions.script.rows_of)
         self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
                                 # its options the last time, in this TUI only, never saved
@@ -468,6 +476,8 @@ class FamiliarApp(App):
                 yield Panel("Scripts", ("Script", "Help"), id="scripts")
                 with VerticalScroll(id="about"):
                     yield Static(markup=False)
+                yield Panel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
+                yield Panel("Steps", ("", "Step"), id="steps")
         with Vertical(id="outputs"):
             yield TabbedContent(id="tabs")
         yield Footer()
@@ -524,12 +534,13 @@ class FamiliarApp(App):
             panel.show(command_rows(rows), "" if rows else "no commands")
         self.show_variants(panel.current())
         self.show_scripts()
+        self.show_pipelines()
 
     def _title_panels(self):
-        """Commands | Scripts as the title of both panels, the one shown marked; a click on a word shows it."""
-        for name in ("commands", "scripts"):
+        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it."""
+        for name in SIDES:
             words = [f"[{'bold reverse ' if which == name else ''}@click=app.show_panel('{which}')]{which.title()}[/]"
-                     for which in ("commands", "scripts")]
+                     for which in SIDES]
             self.query_one(f"#{name}", Panel).border_title = " | ".join(words)
 
     def show_scripts(self):
@@ -563,13 +574,37 @@ class FamiliarApp(App):
             box.query_one(Static).update(text)
             box.scroll_home(animate=False)
 
-    def action_scripts_toggle(self):
-        self.action_show_panel("commands" if self.shows_scripts else "scripts")
+    def show_pipelines(self):
+        """The pipelines of the project, how each ended last, and the steps of the highlighted one."""
+        panel = self.query_one("#pipelines", Panel)
+        try:
+            rows = actions.pipeline.list_all(self.ctx)
+        except FamiliarError as e:  # no project: the panel of the commands has told it to the log
+            rows, note = [], str(e)
+        else:
+            none = self.ctx.project.pipelines is None
+            note = 'no pipelines: pipelines = "pipelines.toml" in [project] of familiar.toml' if none else (
+                "" if rows else "no pipelines")
+        self.pipelines = {row["name"]: row for row in rows}
+        panel.show(pipeline_rows(rows), note)
+        self.show_steps()
+
+    def show_steps(self):
+        """Under the pipelines: the steps of the highlighted one."""
+        row = self.pipelines.get(self.query_one("#pipelines", Panel).current())
+        panel = self.query_one("#steps", Panel)
+        panel.border_title = Content(f"Steps of {row['name']}" if row else "Steps")
+        panel.show(step_rows(row) if row else [])
+
+    def action_next_panel(self):
+        self.action_show_panel(SIDES[(SIDES.index(self.side) + 1) % len(SIDES)])
 
     def action_show_panel(self, name):
-        """The panel of the commands (with their variants) or of the scripts; r, R, d and Enter work on it."""
-        self.shows_scripts = name == "scripts"
-        self.query_one("#right").set_class(self.shows_scripts, "scripts")
+        """The right side: the commands with their variants, the scripts, or the pipelines with their steps; r, R, d
+        and Enter work on it."""
+        self.side = name
+        for side in SIDES:
+            self.query_one("#right").set_class(side == name, side)
         self.query_one(f"#{name}", Panel).query_one("DataTable").focus()
 
     def show_variants(self, name):
@@ -594,6 +629,8 @@ class FamiliarApp(App):
             self.show_variants(event.data_table.parent.current())
         elif event.data_table.parent.id == "scripts" and self.is_running:
             self.show_about()
+        elif event.data_table.parent.id == "pipelines" and self.is_running:
+            self.show_steps()
 
     def action_refresh(self):
         self.refresh_panels()
@@ -607,6 +644,19 @@ class FamiliarApp(App):
             self.show_command(event.key)
         elif event.panel.id == "scripts":
             self.show_script(script_path(event.key))
+        elif event.panel.id in ("pipelines", "steps"):  # a step: the pipeline it is of
+            self.show_pipeline(self.query_one("#pipelines", Panel).current())
+
+    def show_pipeline(self, name):
+        """What the steps of the pipeline run, and its history in this project."""
+        try:
+            data = actions.pipeline.details(self.ctx, name)
+            runs = actions.pipeline_history.show(self.ctx, name, last=None)
+        except FamiliarError as e:
+            self._failed("pipeline details", e)
+            self.notify(str(e), severity="error", timeout=10)
+            return
+        self.push_screen(InfoScreen(f"pipeline {name}", pipeline_sections(data, runs), tabs=True))
 
     def show_script(self, path):
         row = self.scripts[path]
@@ -685,17 +735,19 @@ class FamiliarApp(App):
         self._history(key)
 
     def action_history(self):
-        """familiar board history, of every board."""
+        """familiar board history, of every board, and familiar pipeline history, of this project."""
         self._history(None)
 
     def _history(self, name):
         try:
             events = actions.history.show(self.ctx, name, last=None)
+            runs = (actions.pipeline_history.show(self.ctx, last=None) if name is None and self.ctx.project is not None
+                    else None)
         except FamiliarError as e:
             self._failed("board history", e)
             self.notify(str(e), severity="error", timeout=10)
             return
-        self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name))
+        self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name, runs))
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
@@ -1286,6 +1338,33 @@ class FamiliarApp(App):
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
+    def _run_pipeline(self, dry):
+        """Run (or dry run) the highlighted pipeline: every step in one tab."""
+        name = self.query_one("#pipelines", Panel).current()
+        if name is None:
+            self.notify("no pipeline to run", severity="warning")
+            return
+        title = f"pipeline {name}"
+
+        def action(ctx):
+            planned = actions.pipeline.plan(ctx, name)
+            if dry:
+                data = actions.pipeline.dry_run(ctx, planned)
+                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
+                for line in actions.pipeline.lines(data):
+                    out.line(line)
+                return out, "error" if data["problems"] else "ok"
+
+            def run():
+                result = actions.pipeline.run(ctx, planned)
+                for line in actions.pipeline.summary(result):
+                    ctx.ui.output.line(line)
+                return runner.Result(result["status"])
+
+            return self._run_tab(ctx, title, title, run)
+
+        self.work(f"{'dry run ' if dry else ''}{title}", action, self._run_ended, here="pipeline")
+
     def action_trust(self):
         def done(result):
             data, already = result
@@ -1453,13 +1532,15 @@ class FamiliarApp(App):
         self._run_shown(dry=True)
 
     def _run_shown(self, dry):
-        """r, d: the highlighted row of the panel shown, a command or a script."""
-        if not self.shows_scripts:
+        """r, d: the highlighted row of the panel shown, a command, a script or a pipeline."""
+        if self.side == "commands":
             self._start(dry)
-            return
-        row = self._script()
-        if row is not None:
-            self._run_script(row, dry)
+        elif self.side == "pipelines":
+            self._run_pipeline(dry)
+        else:
+            row = self._script()
+            if row is not None:
+                self._run_script(row, dry)
 
     def _save_folder(self):
         """Where a save without a file goes, with ~ for the home folder."""
@@ -1468,7 +1549,10 @@ class FamiliarApp(App):
 
     def action_run_options(self):
         """R: the options of a run in a dialog (with those of the last time of the command), then Run or Dry run."""
-        if self.shows_scripts:
+        if self.side == "pipelines":
+            self.notify("a pipeline has no options here: they are in its file", severity="warning")
+            return
+        if self.side == "scripts":
             row = self._script()
             if row is not None:
                 self._script_options(row)

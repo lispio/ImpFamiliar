@@ -12,6 +12,7 @@ from .. import actions
 from ..boards import NOTE_MAX
 from .info import InfoScreen, Row, Section
 from .panels import board_state
+from .pipeline import RUNS_SHOWN, run_rows
 
 ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
             "ask": "none over USB: familiar asks which board it is (familiar board identify reads it)"}
@@ -72,9 +73,10 @@ def history_rows(events, with_board, with_project):
     return tuple(rows)
 
 
-def history_screen(events, project, name=None):
-    """The window of the history: what was done in the project of now, then everything, in a tab each; without a
-    project only everything. name: the board, None: all of them."""
+def history_screen(events, project, name=None, runs=None):
+    """The window of the history: what was done with the boards in the project of now, then everything, in a tab each;
+    without a project only everything. name: the board, None: all of them. runs: those of the pipelines of the project
+    (actions.pipeline_history.show), a tab more; None: no such tab."""
     full = history_rows(events, name is None, True) or ("nothing yet",)
     if project is None:
         body = full
@@ -82,9 +84,14 @@ def history_screen(events, project, name=None):
         own = [event for event in events if event["project"] == project]
         body = [Section(project, history_rows(own, name is None, False) or ("nothing in this project yet",)),
                 Section("Full history", full)]
-    more = f"the last {HISTORY_SHOWN} are shown; more: familiar board history{f' {name}' if name else ''} --last N"
-    return InfoScreen(f"history of board {name}" if name else "history of the boards", body,
-                      end=(more, "hint") if len(events) > HISTORY_SHOWN else None, tabs=True)
+        if runs is not None:
+            body.append(Section("Pipelines", run_rows(runs, with_name=True)))
+    more = [f"familiar board history{f' {name}' if name else ''} --last N"] if len(events) > HISTORY_SHOWN else []
+    if len(runs or ()) > RUNS_SHOWN:
+        more.append("familiar pipeline history --last N")
+    return InfoScreen(f"history of board {name}" if name else "history", body,
+                      end=(f"the last {HISTORY_SHOWN} are shown; more: {', '.join(more)}", "hint") if more else None,
+                      tabs=True)
 
 
 def presents_itself(data):

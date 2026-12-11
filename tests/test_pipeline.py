@@ -188,6 +188,13 @@ def test_a_dry_run_as_json(capfd, lab):
     assert data["steps"][2]["role"] == "node" and data["steps"][2]["not_connected"] == ["shelf"]
 
 
+def test_the_details_need_no_board(open_ctx, lab):
+    lab.clear()
+    data = actions.pipeline.details(open_ctx(), "check")
+    assert data["steps"][2]["steps"] == [["echo", "flash", "small", "{port}"]] and data["steps"][2]["role"] == "node"
+    assert data["help"] == "the whole check" and all(step["problem"] is None for step in data["steps"])
+
+
 def test_every_connected_board_with_the_role_in_the_order_of_the_collection(open_ctx, lab):
     lab.insert(0, SHELF)
     assert [b["board"] for b in plan(open_ctx())["steps"][2]["boards"]] == ["desk", "shelf"]

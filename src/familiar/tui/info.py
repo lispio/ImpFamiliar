@@ -149,8 +149,9 @@ class InfoScreen(ModalScreen):
         await text.mount(*self._all_rows())
 
     def _rows(self, section):
-        """The rows of a section; the values of the whole window start in one column."""
-        width = 2 + max((len(row.label) for s in self.sections for row in s.rows if isinstance(row, Row)), default=0)
+        """The rows of a section; the values of the whole window start in one column (with tabs: of the tab)."""
+        together = [section] if self.tabs else self.sections
+        width = 2 + max((len(row.label) for s in together for row in s.rows if isinstance(row, Row)), default=0)
         under = " under" if section.title and not self.tabs else ""
         for row in section.rows:
             if isinstance(row, str):

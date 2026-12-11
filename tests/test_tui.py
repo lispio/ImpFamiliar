@@ -953,7 +953,8 @@ def test_the_history_of_all_the_boards_is_in_the_menu_view(open_ctx, past):
     async def scenario(app, pilot):
         await from_menu(app, pilot, "view", 3)
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
-        assert app.screen.title_text == "history of the boards"
+        assert app.screen.title_text == "history"
+        assert [section.title for section in app.screen.sections] == ["work", "Full history", "Pipelines"]
         assert app.screen.sections[0].rows[0].value == "desk  flash small: ok"
 
     drive(open_ctx(), scenario)
@@ -2133,8 +2134,8 @@ def script_keys(app):
 
 async def to_scripts(app, pilot, path):
     """The panel Scripts shown (c), the row of the file path highlighted."""
-    if not app.shows_scripts:
-        await pilot.press("c")
+    if app.side != "scripts":
+        app.action_show_panel("scripts")
     await pilot.pause()
     await highlight(app, pilot, "scripts", str(path))
 
@@ -2290,7 +2291,7 @@ def test_the_description_of_the_highlighted_script_is_under_the_list_only_when_i
         assert about.display and str(about.query_one(Static).render()) == "Fail."
         await pilot.press("c")
         await pilot.pause()
-        assert not about.display and panel(app, "variants").display
+        assert not about.display and panel(app, "pipelines").display
 
     drive(open_ctx(), scenario)
 
@@ -2377,5 +2378,187 @@ def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, h
         assert profiles.load("default")["paths"] == {"scripts": str(mine)}
         assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
         assert any(f"scripts = {mine}" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+# --- the pipelines ----------------------------------------------------------------------------------------------------
+
+PIPELINES = '''[familiar]
+format = "v1"
+
+[project]
+name = "work"
+
+[[pipelines]]
+name = "good"
+help = "two steps [that] work"
+steps = [{ run = "talk" }, { run = "talk", save = true }]
+
+[[pipelines]]
+name = "broken"
+steps = [{ run = "bad" }, { run = "talk" }]
+
+[[pipelines]]
+name = "slow"
+steps = [{ run = "long" }, { run = "talk" }]
+
+[[pipelines]]
+name = "watch"
+steps = [{ monitor = true, role = "nexus" }]
+'''
+
+
+@pytest.fixture
+def pipelines(runs):
+    path = runs / "familiar.toml"
+    text = RUNS.replace('format = "v1"\n', 'format = "v1"\n\n[project]\npipelines = "pipelines.toml"\n', 1)
+    assert text != RUNS
+    path.write_text(text)
+    (runs / "pipelines.toml").write_text(PIPELINES)
+    trust.trust("default", path)
+    trust.trust("default", runs / "pipelines.toml")
+    return runs
+
+
+async def to_pipelines(app, pilot, name):
+    app.action_show_panel("pipelines")
+    await pilot.pause()
+    await highlight(app, pilot, "pipelines", name)
+
+
+def test_the_pipelines_come_after_the_scripts_with_their_steps_under_them(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await pilot.press("c", "c")
+        await pilot.pause()
+        names = ("commands", "variants", "scripts", "pipelines", "steps")
+        assert [name for name in names if panel(app, name).display] == ["pipelines", "steps"]
+        assert app.focused.parent is panel(app, "pipelines")
+        assert panel(app, "pipelines").rows()[0] == ["good", "", "two steps [that] work"]
+        assert panel(app, "steps").rows() == [["1", "talk"], ["2", "talk"]]
+        await highlight(app, pilot, "pipelines", "broken")
+        assert panel(app, "steps").rows() == [["1", "bad"], ["2", "talk"]]
+        await pilot.press("c")
+        assert app.side == "commands"
+
+    drive(open_ctx(), scenario)
+
+
+def test_r_runs_a_pipeline_in_one_tab_and_the_panel_shows_how_it_ended(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("r")
+        tab = await ended(pilot, app)
+        lines = tab.lines()
+        assert tab.title_text == "pipeline good" and tab.state == "ok" and len(app.outputs) == 1
+        assert "familiar: [1/2] talk" in lines and "familiar: [2/2] talk" in lines
+        assert any(line.startswith("pipeline good: ok") for line in lines)
+        assert panel(app, "pipelines").rows()[0][1].startswith("ok, ")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_pipeline_that_fails_and_one_that_is_stopped(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "broken")
+        await pilot.press("r")
+        tab = await ended(pilot, app)
+        assert tab.state == "failed" and tab.lines()[-1].split()[:4] == ["2.", "talk", "not", "run"]
+        await highlight(app, pilot, "pipelines", "slow")
+        await pilot.press("r")
+        await until(pilot, lambda: runs_now(app))
+        await pilot.press("s")
+        tab = await ended(pilot, app)
+        assert tab.state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def test_d_shows_what_a_pipeline_would_run_and_its_problems(open_ctx, pipelines, monkeypatch):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "watch")
+        await pilot.press("d")
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: pipeline watch" and tab.state == "ok"
+        assert any("desk  /dev/ttyACM0" in line for line in tab.lines())
+        monkeypatch.setattr(boards, "scan", lambda: [])
+        await pilot.press("d")
+        await until(pilot, lambda: shown_tab(app) is not tab)
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and any("no connected board with the role nexus" in line for line in tab.lines())
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_pipeline_on_a_board_asks_once_and_a_no_runs_nothing(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "watch")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Run pipeline watch?"
+        await pilot.press("n")
+        tab = await ended(pilot, app)
+        assert tab.state == "error" and "familiar: nothing was done" in tab.lines()
+        assert panel(app, "pipelines").rows()[3][1] == ""  # not in the history
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_says_that_the_options_are_in_the_file(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("R")
+        await pilot.pause()
+        assert any("they are in its file" in m for m in app.notified) and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_enter_shows_the_steps_and_the_history_of_a_pipeline_and_the_menu_view_all_of_them(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "broken")
+        await pilot.press("r")
+        await ended(pilot, app)
+        await highlight(app, pilot, "pipelines", "broken")
+        panel(app, "pipelines").query_one(DataTable).focus()
+        await pilot.press("enter")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        steps, past_runs = app.screen.sections
+        assert (steps.title, past_runs.title) == ("Steps", "History")
+        assert [row.value for row in steps.rows[2:]] == ["bad", "talk"]
+        run, = past_runs.rows
+        assert run.value.startswith("failed, ") and run.hint == "at step 1, bad" and run.kind == "problem"
+        await pilot.press("escape")
+        await pilot.pause()
+        await from_menu(app, pilot, "view", 3)
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.sections[2].title == "Pipelines"
+        assert app.screen.sections[2].rows[0].value.startswith("broken: failed, ")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_project_without_pipelines_says_how_to_have_them(open_ctx, runs):
+    async def scenario(app, pilot):
+        assert 'pipelines = "pipelines.toml"' in panel(app, "pipelines").note and panel(app, "steps").rows() == []
+        app.action_show_panel("pipelines")
+        await pilot.press("r")
+        await pilot.pause()
+        assert "no pipeline to run" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_buttons_of_a_long_question_are_in_sight_and_the_arrows_scroll_the_details(open_ctx):
+    async def scenario(app, pilot):
+        ask_in_worker(app, lambda ui: ui.confirm("Run it?", [f"line {n}" for n in range(60)]))
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.pause()
+        box = app.screen.query_one("Vertical").content_region
+        assert all(box.contains_region(button.region) for button in app.screen.query("Button"))
+        await pilot.press("pagedown", "down")
+        await pilot.pause()
+        assert app.screen.query_one("VerticalScroll").scroll_y == 11
+        await pilot.press("escape")
 
     drive(open_ctx(), scenario)
