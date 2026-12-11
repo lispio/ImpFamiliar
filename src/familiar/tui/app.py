@@ -485,6 +485,7 @@ class FamiliarApp(App):
     def on_mount(self):
         self._title_panels()
         self.refresh_panels()
+        self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the menu bar: the arrows work at once
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
 
     def notify(self, message, *, markup=False, **options):

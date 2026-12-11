@@ -304,6 +304,17 @@ def test_the_panels_show_the_boards_the_commands_and_the_variants_of_the_first(o
     drive(open_ctx(), scenario)
 
 
+def test_the_commands_have_the_focus_at_the_start(open_ctx, lab):
+    async def scenario(app, pilot):
+        assert app.focused.parent is panel(app, "commands")
+        assert panel(app, "commands").current() == "build"
+        await pilot.press("down")
+        await pilot.pause()
+        assert panel(app, "commands").current() == "flash"
+
+    drive(open_ctx(), scenario)
+
+
 def test_a_command_highlighted_shows_its_variants(open_ctx, lab):
     async def scenario(app, pilot):
         commands = panel(app, "commands")
