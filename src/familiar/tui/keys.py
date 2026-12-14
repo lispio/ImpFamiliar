@@ -12,6 +12,7 @@ KEYS = (  # a tab for each
     _keys("General",
           ("q", "quit"),
           ("F1", "this window"),
+          ("F2", "the menu (Right or Enter: go in, Left: back)"),
           ("F5", "refresh the boards, the commands and the variants (the boards also by themselves: "
                  "[tui] boards_refresh, 2s if not set)"),
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
@@ -20,7 +21,7 @@ KEYS = (  # a tab for each
           ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
                     "click too)"),
           ("Esc", "close a menu or a dialog"),
-          ("Mouse", "click the menu bar, the items and the keys at the bottom")),
+          ("Mouse", "click the menu, the profile and the project at the top, the items and the keys at the bottom")),
     _keys("Run",
           ("c", "the panel of the commands, then of the scripts, then of the pipelines (a click on its title too); r, "
                 "R, d and Enter work on what it shows; under the scripts: what the highlighted one says of itself at "
@@ -39,7 +40,7 @@ KEYS = (  # a tab for each
           ("Enter", "its details: its roles, its note, its name"),
           ("i", "in the details: show the identifier"),
           ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
-                "boards, and of the pipelines: the menu View"),
+                "boards, and of the pipelines: the menu Boards"),
           ("Delete", "remove the highlighted board from your collection (asks first)")),
     _keys("View",
           ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),

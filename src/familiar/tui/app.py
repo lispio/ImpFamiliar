@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The TUI application: the menu bar, the panels (boards, commands, variants), the tabs with the output of the runs,
+"""The TUI application: the top bar, the panels (boards, commands, variants), the tabs with the output of the runs,
 and the actions it runs. The menus, the keys and the dialogs are in modules of their own.
 
 Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
@@ -21,7 +21,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
-from textual.widgets import Button, Footer, Static, TabbedContent
+from textual.widgets import Footer, Static, TabbedContent
 
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
@@ -30,7 +30,7 @@ from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, Not
 from .dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
-from .menu import MENUS, MenuScreen
+from .menu import MenuScreen, TopBar
 from .output import Output, OutputPane, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, is_port, script_details, script_path,
                      script_rows, variant_rows)
@@ -52,14 +52,13 @@ class FamiliarApp(App):
 
     TITLE = "familiar"
     CSS = """
-    #menubar { dock: top; height: 1; background: $panel; }
-    #menubar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
-    #menubar Button:hover, #menubar Button:focus { background: $accent; }
-    #menubar .spacer { width: 1fr; }
+    /* here, not in TopBar: the styles of Textual for a button go before the ones of a widget */
+    TopBar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
+    TopBar Button.state { color: $text-muted; text-style: none; padding: 0; }
+    TopBar Button:hover, TopBar Button:focus { background: $accent; }
     /* a button has the background of its dialog: the frame tells them apart, in the colours of the panels */
     ModalScreen Button { border: round $primary; }
     ModalScreen Button:hover, ModalScreen Button:focus { border: round $accent; }
-    #where { width: auto; padding: 0 1; color: $text-muted; }
     #panels { height: 1fr; }
     #boards, #right { width: 1fr; }
     #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
@@ -76,6 +75,7 @@ class FamiliarApp(App):
     #outputs.zoomed Tile.chosen { display: block; column-span: 2; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
+                Binding("f2", "menu", "Menu", show=False),
                 Binding("R", "run_options", "Run with options", show=False),
                 Binding("o", "monitor_options", "Monitor with options", show=False),
                 Binding("h", "board_history", "History of the board", show=False),
@@ -91,6 +91,7 @@ class FamiliarApp(App):
         ctx.ui = TuiUi(self, "familiar")  # what the app reads itself; every action has its own TuiUi
         self.started_log = ctx.log  # p switches self.ctx; this log stays the command line's to close
         self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
+        self.connected = None  # how many boards are connected; None: not known
         self.running = []  # the TuiUi of every action that runs now
         self.dialog_lock = threading.Lock()  # one dialog of an action at a time
         self.port_lock = threading.Lock()
@@ -113,11 +114,7 @@ class FamiliarApp(App):
         return ", ".join(ui.name for ui in self.running) or None
 
     def compose(self) -> ComposeResult:
-        with Horizontal(id="menubar"):
-            for key, title, _ in MENUS:
-                yield Button(title, id=f"menu-{key}")
-            yield Static(classes="spacer")
-            yield Static(f"profile {self.ctx.profile}", id="where", markup=False)
+        yield TopBar()
         with Horizontal(id="panels"):
             yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note", "Last run"),
                         id="boards")
@@ -136,7 +133,7 @@ class FamiliarApp(App):
     def on_mount(self):
         self._title_panels()
         self.refresh_panels()
-        self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the menu bar: the arrows work at once
+        self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the top bar: the arrows work at once
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
 
     def notify(self, message, *, markup=False, **options):
@@ -153,6 +150,10 @@ class FamiliarApp(App):
         self._failed(name, error)
         self.notify(str(error), severity="error", timeout=10)
 
+    def _show_state(self):
+        self.query_one(TopBar).show(self.ctx.profile, actions.history.project_name(self.ctx), self.connected,
+                                    len(self.running))
+
     def refresh_boards(self):
         """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
         also while the app closes: its widgets go one by one then (a table before its panel), nothing to refresh."""
@@ -164,17 +165,19 @@ class FamiliarApp(App):
         except FamiliarError as e:
             if str(e) != self.boards_error:
                 self._failed("boards", e)
-            self.boards_error = str(e)
+            self.boards_error, self.connected = str(e), None
+            self._show_state()
             panel.show([], str(e))
             return
-        self.boards_error = None
+        self.boards_error, self.connected = None, sum(1 for r in rows if r["port"])
+        self._show_state()
         with self.port_lock:
             taken = dict(self.taken)
         for row in rows:
             ui = taken.get(row["port"])
             if ui is not None:
                 row["in_use"] = row["in_use"] + [f"{ui.here} here"]
-        panel.show(board_rows(rows), "" if any(r["port"] for r in rows) else "no USB serial port connected")
+        panel.show(board_rows(rows), "" if self.connected else "no USB serial port connected")
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
@@ -209,7 +212,7 @@ class FamiliarApp(App):
         except FamiliarError as e:  # no folder is set: not a failure
             self.scripts = {}
             self.show_about()
-            panel.show([], f"{e}; here: the menu Profile, Set a folder (paths), the name scripts")
+            panel.show([], f"{e}; here: the menu Settings, Set a folder (paths), the name scripts")
             return
         except OSError as e:
             self.scripts = {}
@@ -658,14 +661,20 @@ class FamiliarApp(App):
         self.work("board note", lambda ctx: actions.board.set_note(ctx, name, text or None, clear=not text), done)
 
     def on_button_pressed(self, event):
-        key = (event.button.id or "").removeprefix("menu-")
-        for name, _, items in MENUS:
-            if name == key:
-                self.push_screen(MenuScreen(items, event.button.region.x), self._chosen)
+        """The buttons of the top bar (those of a dialog come here too, and do nothing)."""
+        if event.button.id == "bar-menu":
+            self.action_menu()
+        elif event.button.id == "bar-profile":
+            self.action_switch_profile()
+        elif event.button.id == "bar-project":
+            self.action_project()
 
-    def _chosen(self, action):
-        if action:
-            self.call_later(self.run_action, action)
+    def action_menu(self):
+        def chosen(action):
+            if action:
+                self.call_later(self.run_action, action)
+
+        self.push_screen(MenuScreen(), chosen)
 
     def work(self, name, action, done, here=None, stoppable=False):
         """Run action(ctx) in a worker thread, with its own TuiUi (name; here and stoppable: see TuiUi); done(result)
@@ -676,6 +685,7 @@ class FamiliarApp(App):
         ui = TuiUi(self, name, here, stoppable)
         ctx = dataclasses.replace(self.ctx, ui=ui)
         self.running.append(ui)
+        self._show_state()
         self.ctx.log.info("tui: %s", name)
 
         def job():
@@ -847,13 +857,12 @@ class FamiliarApp(App):
         return new
 
     def _use(self, new):
-        """The TUI works with the Context new from now on: the panels, the profile in the menu bar."""
+        """The TUI works with the Context new from now on: the panels, the top bar."""
         old = self.ctx
         # the log of the start is closed by the command line; a profile opened again has the same log already
         if old.log is not self.started_log and old.log is not new.log:
             log.close(old.log)
         self.ctx, self.boards_error = new, None
-        self.query_one("#where", Static).update(f"profile {new.profile}")
         self.refresh_panels()
 
     def _read_again(self, what):
@@ -891,7 +900,7 @@ class FamiliarApp(App):
             if data["project_config"]:
                 trusted = data["project_trusted"]
                 files.append(Row("trusted", "yes" if trusted else "no", None if trusted else
-                                 "asked before the first run; Profile, Trust the configuration"))
+                                 "asked before the first run; Settings, Trust the configuration"))
                 if data["pipelines_config"]:
                     files.append(Row("pipelines", data["pipelines_config"]))
                     files.append(Row("trusted", "yes" if data["pipelines_trusted"] else "no"))

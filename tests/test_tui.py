@@ -2,6 +2,7 @@
 """The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
 
 import asyncio
+import threading
 import time
 
 import pytest
@@ -16,7 +17,7 @@ from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp  # noqa: E402
 from familiar.tui.dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
-from familiar.tui.menu import MenuScreen  # noqa: E402
+from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
@@ -78,10 +79,62 @@ def ask_in_worker(app, question, name="test"):
     return answers
 
 
-def test_the_menu_bar_has_its_menus_and_the_profile(open_ctx):
+async def from_menu(app, pilot, action):
+    """Choose the item of the menu that does action, with the keys."""
+    title, item = next((i, j) for i, (_, items) in enumerate(MENUS) if not isinstance(items, str)
+                       for j, (name, _) in enumerate(items) if name == action)
+    await pilot.press("f2")
+    await until(pilot, lambda: isinstance(app.screen, MenuScreen))
+    await pilot.press(*["down"] * title, "right", *["down"] * item, "enter")
+
+
+def state(app):
+    """The parts of the state shown in the top bar."""
+    parts = [app.query_one(f"#bar-{name}") for name in ("profile", "project", "boards", "running")]
+    return [str(p.label if isinstance(p, Button) else p.content).removeprefix("│ ") for p in parts if p.display]
+
+
+def test_every_item_of_the_menu_is_an_action_of_the_app(open_ctx):
     async def scenario(app, pilot):
-        menus = [str(b.label) for b in app.query("#menubar Button")]
-        assert menus == ["Familiar", "Profile", "Project", "Roles", "Commands", "View", "Help"]
+        for title, items in MENUS:
+            for action in [items] if isinstance(items, str) else [name for name, _ in items]:
+                assert hasattr(app, f"action_{action}"), f"{title}: {action}"
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_top_bar_says_the_profile_the_project_the_boards_and_what_runs(open_ctx, lab):
+    async def scenario(app, pilot):
+        assert state(app) == ["default", "work", "2 boards"]
+        lab.remove(CH)  # unplugged
+        release = threading.Event()
+        app.work("test", lambda ctx: release.wait(5), lambda result: None)
+        app.refresh_boards()
+        assert state(app) == ["default", "work", "1 board", "1 running"]
+        release.set()
+        await until(pilot, lambda: state(app) == ["default", "work", "1 board"])
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_narrow_top_bar_leaves_out_the_boards_then_the_project(open_ctx, lab):
+    async def scenario(app, pilot):
+        await pilot.resize_terminal(40, 24)
+        assert state(app) == ["default", "work"]
+        await pilot.resize_terminal(28, 24)
+        assert state(app) == ["default"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_click_on_the_profile_and_on_the_project_in_the_top_bar(open_ctx, lab):
+    async def scenario(app, pilot):
+        await pilot.click("#bar-profile")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("escape")
+        await pilot.pause()
+        await pilot.click("#bar-project")
+        await until(pilot, lambda: isinstance(app.screen, ProjectScreen))
 
     drive(open_ctx(), scenario)
 
@@ -108,12 +161,14 @@ def test_q_closes_it(open_ctx):
     drive(open_ctx(), scenario)
 
 
-def test_a_click_on_profile_and_its_item_shows_the_profile(open_ctx):
+def test_clicks_in_the_menu_show_the_profile(open_ctx):
     async def scenario(app, pilot):
-        await pilot.click("#menu-profile")
+        await pilot.click("#bar-menu")
         await pilot.pause()
         assert isinstance(app.screen, MenuScreen)
-        await pilot.press("enter")
+        await pilot.click("#titles", offset=(3, 2))  # Profile: the second one, under the border
+        await pilot.pause()
+        await pilot.click("#items", offset=(3, 1))  # its first item
         await pilot.pause()
         assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "profile default"
         assert any(line.startswith("chosen by:") and "default" in line for line in app.screen.lines)
@@ -124,14 +179,18 @@ def test_a_click_on_profile_and_its_item_shows_the_profile(open_ctx):
     drive(open_ctx(), scenario)
 
 
-def test_esc_and_a_click_outside_close_a_menu_without_choosing(open_ctx):
+def test_esc_goes_back_in_the_menu_then_closes_it_and_a_click_outside_closes_it(open_ctx):
     async def scenario(app, pilot):
-        await pilot.click("#menu-help")
+        await pilot.press("f2", "down", "right")
         await pilot.pause()
+        assert app.screen.query_one("#items").has_focus
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen.query_one("#titles").has_focus and app.screen.query_one("#titles").highlighted == 1
         await pilot.press("escape")
         await pilot.pause()
         assert len(app.screen_stack) == 1
-        await pilot.click("#menu-help")
+        await pilot.click("#bar-menu")
         await pilot.pause()
         await pilot.click(offset=(60, 15))
         await pilot.pause()
@@ -147,9 +206,9 @@ def test_the_keyboard_alone_reaches_every_item(open_ctx):
         assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "keys"
         await pilot.press("enter")  # Close has the focus
         await pilot.pause()
-        app.query_one("#menu-familiar").focus()
-        await pilot.press("enter")  # Familiar opens; its first item is highlighted
-        await pilot.press("enter")
+        app.query_one("#bar-menu").focus()
+        await pilot.press("enter")  # the menu opens
+        await pilot.press("end", "up", "enter", "down", "enter")  # Help, About familiar
         await pilot.pause()
         assert isinstance(app.screen, InfoScreen) and f"version: {__version__}" in app.screen.lines
 
@@ -211,21 +270,12 @@ def test_choose_gives_the_index_and_esc_is_no_answer(open_ctx):
     drive(open_ctx(), scenario)
 
 
-def trust_from_the_menu(app, pilot):
-    """Profile, then its fifth item: Trust the configuration."""
-    async def go():
-        await pilot.click("#menu-profile")
-        await pilot.pause()
-        await pilot.press("down", "down", "down", "down", "enter")
-    return go()
-
-
 def test_trust_from_the_menu_shows_the_commands_and_trusts_after_a_yes(open_ctx, home):
     project_file = home / "work" / "familiar.toml"
     project_file.write_text(PROJECT)
 
     async def scenario(app, pilot):
-        await trust_from_the_menu(app, pilot)
+        await from_menu(app, pilot, "trust")
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         assert any("echo hello" in line for line in app.screen.details)
         await pilot.press("y")
@@ -240,7 +290,7 @@ def test_a_no_trusts_nothing_and_its_error_is_shown(open_ctx, home):
     project_file.write_text(PROJECT)
 
     async def scenario(app, pilot):
-        await trust_from_the_menu(app, pilot)
+        await from_menu(app, pilot, "trust")
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         await pilot.press("escape")
         await until(pilot, lambda: app.busy is None)
@@ -254,7 +304,7 @@ def test_one_action_at_a_time(open_ctx, home):
     (home / "work" / "familiar.toml").write_text(PROJECT)
 
     async def scenario(app, pilot):
-        await trust_from_the_menu(app, pilot)
+        await from_menu(app, pilot, "trust")
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         app.action_trust()  # a second one while the first one asks
         assert any("trust is running" in m for m in app.notified)
@@ -360,9 +410,7 @@ def test_f5_reads_again_and_the_highlighted_command_stays(open_ctx, lab):
 def test_view_refresh_in_the_menu_does_the_same(open_ctx, lab):
     async def scenario(app, pilot):
         lab.clear()
-        await pilot.click("#menu-view")
-        await pilot.pause()
-        await pilot.press("enter")
+        await from_menu(app, pilot, "refresh")
         await pilot.pause()
         assert panel(app, "boards").note == "no USB serial port connected"
 
@@ -920,7 +968,7 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
     drive(open_ctx(), scenario)
 
 
-# --- the history of the boards: h, History, the menu View ------------------------------------------------------------
+# --- the history of the boards: h, History, the menu Boards ----------------------------------------------------------
 
 @pytest.fixture
 def past(lab):
@@ -963,7 +1011,7 @@ def test_h_shows_the_history_in_this_project_and_the_full_one(open_ctx, past):
 
 def test_the_history_of_all_the_boards_is_in_the_menu_view(open_ctx, past):
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "view", 3)
+        await from_menu(app, pilot, "history")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "history"
         assert [section.title for section in app.screen.sections] == ["work", "Full history", "Pipelines"]
@@ -1437,9 +1485,7 @@ def test_the_roles_of_the_boards_from_the_roles_menu(open_ctx, lab):
     profiles.set_extra_roles("default", "old", ["nexus"])
 
     async def scenario(app, pilot):
-        await pilot.click("#menu-roles")
-        await pilot.pause()
-        await pilot.press("enter")  # Show the roles
+        await from_menu(app, pilot, "roles")
         await pilot.pause()
         assert isinstance(app.screen, InfoScreen) and app.screen.title_text == "roles of the boards in profile default"
         assert app.screen.lines == ["nexus: the hub", "from familiar.toml", "role of: desk", "extra role of: old",
@@ -1477,16 +1523,12 @@ def test_a_new_role_when_a_board_is_added(open_ctx, lab):
 
 def test_the_roles_menu_adds_a_role_changes_what_it_means_and_removes_it(open_ctx, lab):
     async def scenario(app, pilot):
-        await pilot.click("#menu-roles")
-        await pilot.pause()
-        await pilot.press("down", "enter")  # Add a role
+        await from_menu(app, pilot, "role_add")
         await until(pilot, lambda: isinstance(app.screen, RoleDefScreen))
         await pilot.press(*"spare", "tab", *"now and then", "enter")
         await until(pilot, lambda: not app.busy and "role 'spare' added in profile default" in app.notified)
         assert profiles.defined_roles("default") == {"spare": "now and then"}
-        await pilot.click("#menu-roles")
-        await pilot.pause()
-        await pilot.press("down", "down", "enter")  # What a role means
+        await from_menu(app, pilot, "role_help")
         await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
         await pilot.press("enter")  # spare, the only role of the profile
         await until(pilot, lambda: isinstance(app.screen, RoleDefScreen))
@@ -1494,9 +1536,7 @@ def test_the_roles_menu_adds_a_role_changes_what_it_means_and_removes_it(open_ct
         app.screen.query_one("#role-help").value = "the second board"
         await pilot.click("#save")
         await until(pilot, lambda: not app.busy and "role 'spare': the second board" in app.notified)
-        await pilot.click("#menu-roles")
-        await pilot.pause()
-        await pilot.press("down", "down", "down", "enter")  # Remove a role
+        await from_menu(app, pilot, "role_remove")
         await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
         await pilot.press("enter")
         await until(pilot, lambda: not app.busy and "role 'spare' removed from profile default" in app.notified)
@@ -1507,9 +1547,7 @@ def test_the_roles_menu_adds_a_role_changes_what_it_means_and_removes_it(open_ct
 
 def test_only_the_roles_of_the_profile_change_in_the_roles_menu(open_ctx, lab):
     async def scenario(app, pilot):
-        await pilot.click("#menu-roles")
-        await pilot.pause()
-        await pilot.press("down", "down", "down", "enter")  # Remove a role: none of the profile
+        await from_menu(app, pilot, "role_remove")  # none of the profile
         await pilot.pause()
         assert len(app.screen_stack) == 1 and any("no roles of your own" in m for m in app.notified)
 
@@ -1631,7 +1669,7 @@ def test_p_switches_the_profile_of_this_tui_with_its_roles_and_its_log(open_ctx,
         assert app.screen.options == ["default  (in use)", "other"]
         await pilot.press("down", "enter")
         await until(pilot, lambda: app.ctx.profile == "other")
-        assert app.query_one("#where").content == "profile other"
+        assert state(app)[0] == "other"
         assert app.ctx.chosen_by == "switched in the TUI"
         desk = [row for row in panel(app, "boards").rows() if row[0] == "desk"][0]
         assert desk[2] == "node"
@@ -1704,7 +1742,7 @@ def test_no_switch_while_an_action_runs(open_ctx, runs):
 
 async def new_profile(app, pilot, name, project="", config=""):
     """Profile, Create a profile, its fields filled in and sent with Enter."""
-    await from_menu(app, pilot, "profile", 2)
+    await from_menu(app, pilot, "profile_create")
     await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
     await pilot.pause()
     for key, value in (("name", name), ("project", project), ("config", config)):
@@ -1765,7 +1803,7 @@ def test_a_profile_that_cannot_be_created_keeps_what_was_typed(open_ctx, home):
 
 def test_esc_creates_no_profile(open_ctx):
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "profile", 2)
+        await from_menu(app, pilot, "profile_create")
         await until(pilot, lambda: isinstance(app.screen, ProfileScreen))
         await pilot.press("l", "a", "b", "escape")
         await pilot.pause()
@@ -1819,7 +1857,7 @@ def card(home):
 
 
 async def open_card(app, pilot):
-    await from_menu(app, pilot, "project", 0)
+    await from_menu(app, pilot, "project")
     await until(pilot, lambda: isinstance(app.screen, ProjectScreen))
     await pilot.pause()
     return app.screen
@@ -1873,7 +1911,7 @@ def test_the_card_tells_about_a_file_that_is_not_there(open_ctx, card):
 
 def test_without_a_project_the_card_says_so(open_ctx):
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "project", 0)
+        await from_menu(app, pilot, "project")
         await until(pilot, lambda: any("no project configuration" in m for m in app.notified))
         assert len(app.screen_stack) == 1
 
@@ -1884,7 +1922,7 @@ def test_without_a_project_the_card_says_so(open_ctx):
 
 async def new_project(app, pilot, folder=None):
     """Project, Create a configuration; folder typed in place of the one given, then Enter."""
-    await from_menu(app, pilot, "project", 1)
+    await from_menu(app, pilot, "project_create")
     await until(pilot, lambda: isinstance(app.screen, NewProjectScreen))
     await pilot.pause()
     if folder is not None:
@@ -1945,13 +1983,6 @@ def test_a_file_that_is_there_stays_and_the_dialog_comes_back(open_ctx, home):
 
 # --- doctor, config check: the files read again ---------------------------------------------------------------------
 
-async def from_menu(app, pilot, menu, downs):
-    """The item of a menu, downs below its first one."""
-    await pilot.click(f"#menu-{menu}")
-    await pilot.pause()
-    await pilot.press(*["down"] * downs, "enter")
-
-
 def test_check_the_configuration_reads_the_files_again_and_the_tui_uses_them(open_ctx, home):
     project_file = home / "work" / "familiar.toml"
     project_file.write_text(PROJECT)
@@ -1959,7 +1990,7 @@ def test_check_the_configuration_reads_the_files_again_and_the_tui_uses_them(ope
     async def scenario(app, pilot):
         assert [r[0] for r in panel(app, "commands").rows()] == ["hello"]
         project_file.write_text(PROJECT + '\n[[commands]]\nname = "bye"\nrun = ["echo", "bye"]\n')
-        await from_menu(app, pilot, "profile", 3)  # Check the configuration
+        await from_menu(app, pilot, "config_check")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "configuration"
         assert app.screen.lines[:2] == ["profile: default", "chosen by default"]
@@ -1975,7 +2006,7 @@ def test_the_configuration_shows_its_files_and_its_paths_in_tabs(open_ctx, home)
     (home / "work" / "familiar.toml").write_text(GROUPED)
 
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "profile", 3)
+        await from_menu(app, pilot, "config_check")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         tabs = app.screen.query_one(TabbedContent)
         await until(pilot, lambda: tabs.active_pane is not None)
@@ -2019,7 +2050,7 @@ def test_a_wrong_file_is_told_and_the_tui_goes_on_with_what_it_had(open_ctx, hom
     async def scenario(app, pilot):
         ctx = app.ctx
         project_file.write_text(PROJECT + "\n[[commands]\n")
-        await from_menu(app, pilot, "profile", 3)
+        await from_menu(app, pilot, "config_check")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "check the configuration"
         assert app.screen.lines[0].startswith("problem: ") and "familiar.toml" in app.screen.lines[0]
@@ -2033,7 +2064,7 @@ def test_the_doctor_from_the_menu_shows_its_findings_and_the_counts(open_ctx, ho
     (home / "work" / "familiar.toml").write_text(PROJECT)
 
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "familiar", 1)  # Check the setup (doctor)
+        await from_menu(app, pilot, "doctor")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.title_text == "doctor"
         last = app.screen.lines[-1]
@@ -2065,7 +2096,7 @@ def test_no_check_while_an_action_runs(open_ctx, runs):
 
 async def outputs_dialog(app, pilot):
     """Commands, then Outputs: the dialog with the outputs."""
-    await from_menu(app, pilot, "commands", 0)
+    await from_menu(app, pilot, "outputs")
     await until(pilot, lambda: isinstance(app.screen, OutputsScreen) and not app.busy)
     return app.screen
 
@@ -2124,7 +2155,7 @@ def test_without_outputs_there_is_no_dialog(open_ctx, runs):
     (runs / "build" / "small").rmdir()
 
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "commands", 0)
+        await from_menu(app, pilot, "outputs")
         await until(pilot, lambda: "no outputs" in app.notified)
         assert len(app.screen_stack) == 1
 
@@ -2407,9 +2438,7 @@ def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, h
     mine.mkdir()
 
     async def scenario(app, pilot):
-        await pilot.click("#menu-profile")
-        await pilot.pause()
-        await pilot.press("down", "down", "down", "down", "down", "enter")  # Set a folder (paths)
+        await from_menu(app, pilot, "profile_path")
         await until(pilot, lambda: isinstance(app.screen, PathScreen))
         await pilot.press("enter")  # the name: scripts
         app.screen.query_one("#folder").value = str(mine)
@@ -2570,7 +2599,7 @@ def test_enter_shows_the_steps_and_the_history_of_a_pipeline_and_the_menu_view_a
         assert run.value.startswith("failed, ") and run.hint == "at step 1, bad" and run.kind == "problem"
         await pilot.press("escape")
         await pilot.pause()
-        await from_menu(app, pilot, "view", 3)
+        await from_menu(app, pilot, "history")
         await until(pilot, lambda: isinstance(app.screen, InfoScreen))
         assert app.screen.sections[2].title == "Pipelines"
         assert app.screen.sections[2].rows[0].value.startswith("broken: failed, ")
