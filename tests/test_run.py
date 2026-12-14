@@ -6,10 +6,12 @@ import re
 import stat
 import threading
 import time
+from datetime import datetime
 
 import pytest
 
 from familiar import log, paths, runner, trust
+from familiar.actions import running
 from familiar.cli import main
 from familiar.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
                              UsageError)
@@ -267,6 +269,21 @@ def test_save_folder_takes_a_save_without_a_file_to_its_profile_folder(capfd, la
     target = home / "out.log"
     assert cli(capfd, "run", "hello", "--yes", "--save", str(target))[0] == EXIT_OK  # a file given: there
     assert target.is_file() and len(list((home / "logs" / "default").iterdir())) == 1
+
+
+def test_saves_of_the_same_second_have_names_of_their_own(open_ctx, monkeypatch):
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 14, 15, 30, 0)
+
+    monkeypatch.setattr(running, "datetime", Frozen)
+    ctx, names = open_ctx(), []
+    for _ in range(3):
+        path = running.save_path(ctx, ("talk", None), "")
+        path.touch()
+        names.append(path.name)
+    assert names == [f"talk-2026-12-14T15-30-00{end}.log" for end in ("", "-2", "-3")]
 
 
 def test_save_folder_is_a_full_path(capfd, lab):

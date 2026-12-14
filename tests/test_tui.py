@@ -20,6 +20,7 @@ from familiar.tui.paths import PathsScreen, PathScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
+from familiar.tui.tabs import TILE_LINES  # noqa: E402
 from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
 from textual.widgets import Button, DataTable, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
@@ -120,10 +121,12 @@ def test_the_top_bar_says_the_profile_the_project_the_boards_and_what_runs(open_
 
 def test_a_narrow_top_bar_leaves_out_the_boards_then_the_project(open_ctx, lab):
     async def scenario(app, pilot):
-        await pilot.resize_terminal(40, 24)
+        await pilot.resize_terminal(50, 24)
         assert state(app) == ["default", "work"]
-        await pilot.resize_terminal(28, 24)
+        await pilot.resize_terminal(40, 24)
         assert state(app) == ["default"]
+        await pilot.resize_terminal(28, 24)
+        assert state(app) == [] and str(app.query_one("#bar-tab-0", Button).label) == "│ 0: Main"
 
     drive(open_ctx(), scenario)
 
@@ -491,12 +494,12 @@ async def highlight(app, pilot, name, key):
 
 
 def shown_tab(app):
-    """The Output of the tab or tile chosen, or None."""
+    """The Output of the tile chosen, or None."""
     return app.selected
 
 
 def runs_now(app):
-    """The tab or tile chosen is of an action that runs."""
+    """The tile chosen is of an action that runs."""
     return app.selected is not None and app.selected.state == "running"
 
 
@@ -661,8 +664,7 @@ def test_r_runs_the_command_and_its_tab_shows_the_output_and_the_end(open_ctx, r
         await pilot.press("r")
         tab = await ended(pilot, app)
         assert tab.state == "ok" and tab.lines() == ["one", "two", "familiar: talk: done"]
-        tabs = app.query_one("#tabs", TabbedContent)
-        assert str(tabs.get_tab(tab.id).label) == "✓ talk"
+        assert str(app.query_one(Tile).border_title) == "✓ talk"
 
     drive(open_ctx(), scenario)
 
@@ -1184,18 +1186,17 @@ def test_dialogs_of_two_actions_come_one_after_the_other_and_say_who_asks(open_c
     drive(open_ctx(), scenario)
 
 
-def test_v_shows_the_outputs_as_tiles_and_back_and_a_click_chooses_a_tile(open_ctx, runs):
+def test_the_outputs_are_tiles_and_a_click_chooses_one(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "talk")
         await pilot.press("r")
         first = await ended(pilot, app)
+        assert app.query_one(Tile).region.width == app.size.width  # one alone: the whole width
         await highlight(app, pilot, "commands", "bad")
         await pilot.press("r")
         second = await ended(pilot, app)
-        await pilot.press("v")
-        await pilot.pause()
         tiles = list(app.query(Tile))
-        assert [str(t.border_title) for t in tiles] == ["✓ talk", "✗ bad"] and not app.query("#tabs")
+        assert [str(t.border_title) for t in tiles] == ["✓ talk", "✗ bad"]
         assert tiles[1].has_class("chosen") and not tiles[0].has_class("chosen")
         await pilot.click(f"#tile-{first.id}")
         await pilot.pause()
@@ -1203,11 +1204,25 @@ def test_v_shows_the_outputs_as_tiles_and_back_and_a_click_chooses_a_tile(open_c
         await pilot.press("x")
         await pilot.pause()
         assert [t.output for t in app.query(Tile)] == [second] and app.selected is second
-        await pilot.press("v")
+
+    drive(open_ctx(), scenario)
+
+
+def test_many_tiles_stay_high_enough_to_read_and_big_x_closes_the_ones_that_ended(open_ctx, runs):
+    async def scenario(app, pilot):
+        for name in ("talk", "bad", "talk", "bad", "long"):
+            await highlight(app, pilot, "commands", name)
+            await pilot.press("r")
+            if name != "long":
+                await ended(pilot, app)
+        await until(pilot, lambda: len(app.outputs) == 5 and runs_now(app))
         await pilot.pause()
-        tabs = app.query_one("#tabs", TabbedContent)
-        assert tabs.tab_count == 1 and tabs.active == second.id and app.selected is second
-        assert second.lines() == ["familiar: bad: failed with exit code 1"]
+        assert [t.region.height for t in app.query(Tile)] == [TILE_LINES] * 5
+        await pilot.press("X")
+        await until(pilot, lambda: len(app.query(Tile)) == 1)
+        assert [output.ui.name for output in app.outputs] == ["run long"]
+        await pilot.press("s")
+        await ended(pilot, app)
 
     drive(open_ctx(), scenario)
 
@@ -1222,7 +1237,7 @@ def test_z_gives_the_window_to_the_tile_chosen_while_the_others_go_on(open_ctx, 
         await highlight(app, pilot, "commands", "long")
         await pilot.press("r")
         await until(pilot, lambda: len(app.outputs) == 2 and runs_now(app))
-        await pilot.press("v", "z")
+        await pilot.press("z")
         await pilot.pause()
         [tile] = [t for t in app.query(Tile) if t.display]
         assert tile.output is app.selected is not monitor and not app.query_one("#panels").display
@@ -1245,7 +1260,7 @@ def test_z_gives_the_window_to_the_tile_chosen_while_the_others_go_on(open_ctx, 
     drive(open_ctx(), scenario)
 
 
-def test_z_hides_the_panels_of_the_tabs_too_and_their_keys_do_nothing_meanwhile(open_ctx, runs):
+def test_z_hides_the_panels_and_their_keys_do_nothing_meanwhile(open_ctx, runs):
     async def scenario(app, pilot):
         await pilot.press("z")
         assert "no output to zoom" in app.notified and not app.zoomed
@@ -1256,7 +1271,7 @@ def test_z_hides_the_panels_of_the_tabs_too_and_their_keys_do_nothing_meanwhile(
         before = app.focused
         await pilot.press("z")
         await pilot.pause()
-        assert app.zoomed and not app.query_one("#panels").display and app.query_one("#tabs").display
+        assert app.zoomed and not app.query_one("#panels").display
         await pilot.press("r", "R", "d", "m", "M", "o", "a", "delete")
         await pilot.pause()
         assert len(app.outputs) == 1 and not app.busy and len(app.screen_stack) == 1
@@ -2272,9 +2287,6 @@ def test_square_brackets_are_shown_as_they_are_in_the_panels_and_the_titles(open
         await pilot.press("enter")
         tab = await ended(pilot, app)
         assert tab.lines()[0] == "hello [a] [/]"
-        assert str(app.query_one("#tabs", TabbedContent).get_tab(tab.id).label) == "✓ script hello.sh -- '[a]' '[/]'"
-        await pilot.press("v")
-        await pilot.pause()
         assert app.query_one(Tile)._border_title.plain == "✓ script hello.sh -- '[a]' '[/]'"
 
     drive(open_ctx(), scenario)
@@ -2592,7 +2604,7 @@ def test_the_pipelines_come_after_the_scripts_with_their_steps_under_them(open_c
     drive(open_ctx(), scenario)
 
 
-def test_r_runs_a_pipeline_in_one_tab_and_the_panel_shows_how_it_ended(open_ctx, pipelines):
+def test_r_runs_a_pipeline_in_one_output_and_the_panel_shows_how_it_ended(open_ctx, pipelines):
     async def scenario(app, pilot):
         await to_pipelines(app, pilot, "good")
         await pilot.press("r")
@@ -2612,12 +2624,92 @@ def test_a_pipeline_that_fails_and_one_that_is_stopped(open_ctx, pipelines):
         await pilot.press("r")
         tab = await ended(pilot, app)
         assert tab.state == "failed" and tab.lines()[-1].split()[:4] == ["2.", "talk", "not", "run"]
+        await pilot.press("0")  # Main: the panels
         await highlight(app, pilot, "pipelines", "slow")
         await pilot.press("r")
         await until(pilot, lambda: runs_now(app))
         await pilot.press("s")
         tab = await ended(pilot, app)
         assert tab.state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def tabs(app):
+    """(number, name, dot, how many outputs) of every tab."""
+    return [(tab.number, tab.name, tab.dot, len(tab.outputs)) for tab in app.tabs]
+
+
+def test_a_pipeline_has_a_tab_of_its_own_that_goes_with_its_last_output(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("r")
+        await ended(pilot, app)
+        assert tabs(app) == [(0, "Main", None, 0), (1, "pipeline good", None, 1)]
+        assert app.tab.number == 1 and not app.query_one("#panels").display
+        await pilot.press("r", "m", "c")  # no panels, so their keys do nothing
+        await pilot.pause()
+        assert not app.busy and app.side == "pipelines"
+        await pilot.press("0")
+        await pilot.pause()
+        assert app.tab.number == 0 and app.query_one("#panels").display
+        await pilot.press("r")  # the same one again: the same tab
+        await until(pilot, lambda: len(app.outputs) == 2)
+        await ended(pilot, app)
+        assert app.tab.number == 1 and tabs(app)[1:] == [(1, "pipeline good", None, 2)]
+        await pilot.press("X")
+        await until(pilot, lambda: app.tab.number == 0)
+        assert tabs(app) == [(0, "Main", None, 0)]
+        await pilot.press("5")  # no such tab
+        await pilot.pause()
+        assert app.tab.number == 0
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_dot_of_a_tab_says_what_happens_in_it_and_an_error_blinks_until_it_is_seen(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        def label():
+            return str(app.query_one("#bar-tab-1", Button).label)
+
+        await to_pipelines(app, pilot, "slow")
+        await pilot.press("r")
+        await until(pilot, lambda: app.tab.number == 1 and runs_now(app))
+        output = app.selected
+        assert app.tab.dot == "running" and label() == "│ 1: pipeline slow ●"
+        await pilot.press("0")
+        await pilot.pause()
+        app._mark(output, "failed")  # as when a step fails
+        assert app.tabs[1].dot == "failed" and app.tabs[1].alert
+        await until(pilot, lambda: label() == "│ 1: pipeline slow  ")
+        await until(pilot, lambda: label() == "│ 1: pipeline slow ●")
+        [dot] = app.query_one("#bar-tab-1", Button).label.spans
+        assert dot.style == "$error"
+        await pilot.click("#bar-tab-1")
+        await until(pilot, lambda: app.tab.number == 1)
+        assert app.tab.dot == "failed" and not app.tab.alert
+        output.ui.stop.set()
+        await until(pilot, lambda: not app.busy)
+        assert output.state == "interrupted" and app.tab.dot is None  # stopped by the user: not an error
+
+    drive(open_ctx(), scenario)
+
+
+def test_an_output_of_main_does_not_take_the_user_from_another_tab(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("r")
+        await ended(pilot, app)
+
+        def action(ctx):
+            app.from_thread(app._new_output, ctx.ui, "late").line("hello")
+
+        app.work("test", action, lambda result: None)
+        await until(pilot, lambda: not app.busy)
+        assert app.tab.number == 1 and tabs(app)[0] == (0, "Main", "running", 1)
+        await pilot.press("0")
+        await until(pilot, lambda: app.tab.number == 0)
+        assert app.selected.title_text == "late" and app.selected.lines() == ["hello"]
 
     drive(open_ctx(), scenario)
 
@@ -2667,6 +2759,7 @@ def test_enter_shows_the_steps_and_the_history_of_a_pipeline_and_the_menu_view_a
         await to_pipelines(app, pilot, "broken")
         await pilot.press("r")
         await ended(pilot, app)
+        await pilot.press("0")  # Main: the panels
         await highlight(app, pilot, "pipelines", "broken")
         panel(app, "pipelines").query_one(DataTable).focus()
         await pilot.press("enter")

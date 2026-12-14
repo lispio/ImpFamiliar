@@ -21,7 +21,8 @@ KEYS = (  # a tab for each
           ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
                     "click too)"),
           ("Esc", "close a menu or a dialog"),
-          ("Mouse", "click the menu, the profile and the project at the top, the items and the keys at the bottom")),
+          ("Mouse", "click the menu, the tabs, the profile and the project at the top, the items and the keys at the "
+                    "bottom")),
     _keys("Run",
           ("c", "the panel of the commands, then of the scripts, then of the pipelines (a click on its title too); r, "
                 "R, d and Enter work on what it shows; under the scripts: what the highlighted one says of itself at "
@@ -30,10 +31,10 @@ KEYS = (  # a tab for each
                 "pipeline, on the boards with the roles of its steps (asks once, before the first step)"),
           ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
                 "time; then Run or Dry run (not a pipeline: its options are in its file)"),
-          ("d", "dry run: what would run, in a new tab; nothing runs"),
-          ("s", "stop the action of the tab or tile chosen")),
+          ("d", "dry run: what would run, in a new tile; nothing runs"),
+          ("s", "stop the action of the tile chosen")),
     _keys("Boards",
-          ("m", "the monitor of the highlighted board, in a new tab (it never restarts the board)"),
+          ("m", "the monitor of the highlighted board, in a new tile (it never restarts the board)"),
           ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
           ("o", "the monitor with options: save the output, stop after a time, a restart first"),
           ("a", "add the highlighted unknown board to your collection, with a role"),
@@ -43,10 +44,14 @@ KEYS = (  # a tab for each
                 "boards, and of the pipelines: the menu Boards"),
           ("Delete", "remove the highlighted board from your collection (asks first)")),
     _keys("View",
-          ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
-          ("z", "zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on, the keys "
+          ("0 to 9", "show a tab (a click on its name at the top too): 0 is Main, with the panels; a pipeline has a "
+                     "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "
+                     "you go there)"),
+          ("Click", "on a tile: chooses it (Tab too)"),
+          ("z", "zoom: the tile chosen in the whole window, again z: back; the other actions go on, the keys "
                 "of the panels (r, d, m, a, ...) do nothing meanwhile"),
-          ("x", "close the tab or tile chosen (not while it runs)")),
+          ("x", "close the tile chosen (not while it runs); a tab goes with its last one"),
+          ("X", "close every tile of the tab that ended (Shift+x)")),
     _keys("Windows",
           ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
           ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),

@@ -7,7 +7,8 @@ Every action runs in its own worker thread, several at once (not the same one tw
 (TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
 monitor gives its port to another action after a yes.
 A run works on what is highlighted: the command, its variant, and the board (for a command with board = true).
-The outputs are tabs, or tiles in two columns (v); s and x work on the tab or tile chosen; z gives it the window.
+The outputs are tiles in tabs (familiar.tui.tabs): 0 to 9 show a tab; s and x work on the tile chosen; z gives it the
+window.
 """
 
 import dataclasses
@@ -19,9 +20,9 @@ from pathlib import Path
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
-from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
-from textual.widgets import Footer, Static, TabbedContent
+from textual.widgets import Footer, Static
 
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
@@ -32,11 +33,12 @@ from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
 from .menu import MenuScreen, TopBar
-from .output import Output, OutputPane, TabOutput, Tile
+from .output import Output, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, is_port, script_details, script_path,
                      script_rows, variant_rows)
 from .pipeline import pipeline_rows, pipeline_sections, step_rows
 from .project import NewProjectScreen, ProjectScreen, device_sections, project_sections
+from .tabs import FAILED, MAX_TABS, Tab
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
@@ -56,6 +58,8 @@ class FamiliarApp(App):
     /* here, not in TopBar: the styles of Textual for a button go before the ones of a widget */
     TopBar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
     TopBar Button.state { color: $text-muted; text-style: none; padding: 0; }
+    TopBar Button.tab { text-style: none; padding: 0; }
+    TopBar Button.shown { text-style: bold; color: $text-accent; }
     TopBar Button:hover, TopBar Button:focus { background: $accent; }
     /* a button has the background of its dialog: the frame tells them apart, in the colours of the panels */
     ModalScreen Button { border: round $primary; }
@@ -70,10 +74,6 @@ class FamiliarApp(App):
     #right.pipelines #commands, #right.pipelines #variants, #pipelines, #steps { display: none; }
     #right.pipelines #pipelines, #right.pipelines #steps { display: block; }
     #outputs { height: 1fr; display: none; }
-    #tabs { height: 1fr; }
-    #tiles { layout: grid; grid-size: 2; grid-rows: 1fr; grid-gutter: 0 1; height: 1fr; }
-    #outputs.zoomed Tile { display: none; }
-    #outputs.zoomed Tile.chosen { display: block; column-span: 2; }
     """
     BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
                 Binding("f2", "menu", "Menu", show=False),
@@ -82,7 +82,9 @@ class FamiliarApp(App):
                 Binding("h", "board_history", "History of the board", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
-                ("s", "stop", "Stop"), ("x", "close_tab", "Close"), ("v", "view_toggle", "Tabs/tiles"),
+                ("s", "stop", "Stop"), ("x", "close_output", "Close"),
+                Binding("X", "close_ended", "Close what ended", show=False),
+                *(Binding(str(number), f"tab({number})", show=False) for number in range(MAX_TABS)),
                 ("z", "zoom", "Zoom"), ("c", "next_panel", "Scripts/pipelines"),
                 ("p", "switch_profile", "Profile")]
 
@@ -97,12 +99,11 @@ class FamiliarApp(App):
         self.dialog_lock = threading.Lock()  # one dialog of an action at a time
         self.port_lock = threading.Lock()
         self.taken = {}  # port -> the TuiUi of the action that uses it: ports.holders never names this process
-        self.outputs = []  # every Output, in the order they came
         self.outputs_made = 0
-        self.selected = None  # the Output of the tab or tile chosen
-        self.view = "tabs"  # or "tiles"
-        self.zoomed = False  # the output chosen has the whole window (z)
-        self.before_zoom = None  # the widget that had the focus before
+        self.tabs = [Tab(0, "Main")]  # in the order of their numbers
+        self.tab = self.tabs[0]  # the one shown
+        self.zoomed = False  # the tile chosen has the whole window (z)
+        self.before_hide = None  # the widget that had the focus before the panels were hidden
         self.side = SIDES[0]  # what the right side shows (c)
         self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.pipeline.list_all)
         self.scripts = {}  # file -> the row of each script in the panel (actions.script.rows_of)
@@ -128,11 +129,12 @@ class FamiliarApp(App):
                 yield Panel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
                 yield Panel("Steps", ("", "Step"), id="steps")
         with Vertical(id="outputs"):
-            yield TabbedContent(id="tabs")
+            yield self.tab.tiles
         yield Footer()
 
     def on_mount(self):
         self._title_panels()
+        self._show_tabs()
         self.refresh_panels()
         self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the top bar: the arrows work at once
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
@@ -669,6 +671,8 @@ class FamiliarApp(App):
             self.action_switch_profile()
         elif event.button.id == "bar-project":
             self.action_project()
+        elif (event.button.id or "").startswith("bar-tab-"):
+            self.call_later(self.action_tab, int(event.button.id.removeprefix("bar-tab-")))
 
     def action_menu(self):
         def chosen(action):
@@ -1024,14 +1028,14 @@ class FamiliarApp(App):
         def action(ctx):
             planned = actions.script.plan(ctx, f"{row['folder']}/{row['name']}", extra)
             if dry:
-                return self._dry_tab(ctx, title, planned.cwd, [planned.step])
-            return self._run_tab(ctx, title, planned.path.name,
+                return self._dry_output(ctx, title, planned.cwd, [planned.step])
+            return self._run_output(ctx, title, planned.path.name,
                                  lambda: actions.script.run(ctx, planned, save, duration, duration_text))
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
     def _run_pipeline(self, dry):
-        """Run (or dry run) the highlighted pipeline: every step in one tab."""
+        """Run (or dry run) the highlighted pipeline: every step in one output, in a tab of the pipeline."""
         name = self.query_one("#pipelines", Panel).current()
         if name is None:
             self.notify("no pipeline to run", severity="warning")
@@ -1053,7 +1057,7 @@ class FamiliarApp(App):
                     ctx.ui.output.line(line)
                 return runner.Result(result["status"])
 
-            return self._run_tab(ctx, title, title, run)
+            return self._run_output(ctx, title, title, run, title)
 
         self.work(f"{'dry run ' if dry else ''}{title}", action, self._run_ended, here="pipeline")
 
@@ -1067,91 +1071,117 @@ class FamiliarApp(App):
     def action_keys(self):
         self.push_screen(InfoScreen("keys", KEYS, tabs=True))
 
-    # --- the outputs: tabs or tiles -------------------------------------------------------------------------------
+    # --- the tabs and their outputs --------------------------------------------------------------------------------
 
-    async def _new_output(self, ui, title):
-        """A new Output of the action of ui, shown and chosen at once; its TabOutput (ui.output too)."""
+    @property
+    def outputs(self):
+        """Every Output, of every tab."""
+        return [output for tab in self.tabs for output in tab.outputs]
+
+    @property
+    def selected(self):
+        """The Output of the tile chosen in the tab shown, or None."""
+        return self.tab.selected
+
+    async def _new_output(self, ui, title, tab_name=None):
+        """A new Output of the action of ui, chosen in its tab: the one called tab_name (a new one if there is none),
+        or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile."""
         self.outputs_made += 1
         output = Output(self.outputs_made, title, ui)
-        self.outputs.append(output)
-        self.query_one("#outputs").display = True
-        if self.view == "tabs":
-            await self.query_one("#tabs", TabbedContent).add_pane(OutputPane(output))
-        else:
-            await self.query_one("#tiles", Grid).mount(Tile(output))
-        self.select_output(output)
+        tab = self._tab_for(tab_name)
+        tab.outputs.append(output)
+        tab.selected = output
         ui.output = TabOutput(self, output)
+        if self.tab in (tab, self.tabs[0]):
+            await self._show_tab(tab)
+        self._show_tabs()
         return ui.output
+
+    def _tab_for(self, name):
+        """The tab called name, or a new one with the first free number; Main without a name, or with no number left."""
+        free = sorted(set(range(MAX_TABS)) - {tab.number for tab in self.tabs})
+        found = next((tab for tab in self.tabs[1:] if tab.name == name), None)
+        if found is None and name is not None and free:
+            found = Tab(free[0], name)
+            self.tabs.append(found)
+            self.tabs.sort(key=lambda tab: tab.number)
+        return found or self.tabs[0]
+
+    async def _show_tab(self, tab):
+        """tab on the screen. The tiles of the others are only hidden: every action goes on, its lines too."""
+        if tab is not self.tab:
+            self.zoomed = False
+        self.tab, tab.alert = tab, False
+        if not tab.tiles.is_attached:
+            await self.query_one("#outputs").mount(tab.tiles)
+        await tab.tiles.fill(tab.outputs)
+        self._arrange()
+        self._show_tabs()
+
+    def _arrange(self):
+        """What is on the screen: the tiles of the tab shown, all or the one zoomed; over them the panels, only in
+        Main without a zoom."""
+        panels, hide = self.query_one("#panels"), self.zoomed or self.tab is not self.tabs[0]
+        if hide and panels.display:
+            self.before_hide = self.focused
+        back = panels.display is False and not hide
+        panels.display = not hide
+        self.query_one("#outputs").display = bool(self.tab.outputs)
+        for tab in self.tabs:
+            tab.tiles.display = tab is self.tab
+        self.tab.tiles.alone = self.selected if self.zoomed else None
+        self.tab.tiles.place()
+        if self.selected is not None:
+            self.select_output(self.selected)
+            tile = self.tab.tiles.tile(self.selected)
+            if hide and tile is not None:
+                tile.focus_log()  # the arrows and Page Up scroll it
+        if back and self.before_hide is not None and self.before_hide.is_attached:
+            self.before_hide.focus()
+        self.refresh_bindings()
+
+    def _show_tabs(self):
+        self.query_one(TopBar).show_tabs(self.tabs, self.tab)
 
     def _mark(self, output, state):
         output.state = state
-        for pane in self.query(OutputPane):
-            if pane.output is output:
-                self.query_one("#tabs", TabbedContent).get_tab(pane.id).label = output.mark
-        for tile in self.query(Tile):
-            if tile.output is output:
-                tile.border_title = output.mark
+        tab = next((tab for tab in self.tabs if output in tab.outputs), None)
+        if tab is None:  # closed meanwhile
+            return
+        tile = tab.tiles.tile(output)
+        if tile is not None:
+            tile.border_title = output.mark
+        if state in FAILED and tab is not self.tab:
+            tab.alert = True
+        self._show_tabs()
 
     def select_output(self, output):
-        """The tab or tile of output is the one chosen: s, x and z work on it."""
-        if output not in self.outputs:  # a focus that comes late, of one closed meanwhile
+        """The tile of output is the one chosen in the tab shown: s, x and z work on it."""
+        if output not in self.tab.outputs:  # a focus that comes late, of one closed or of another tab
             return
-        self.selected = output
-        for tile in self.query(Tile):
+        self.tab.selected = output
+        for tile in self.tab.tiles.query(Tile):
             tile.set_class(tile.output is output, "chosen")
-        for tabs in self.query("#tabs").results(TabbedContent):
-            if tabs.active != output.id:
-                tabs.active = output.id
+            if tile.output is output:
+                tile.scroll_visible()
 
-    def on_tabbed_content_tab_activated(self, event):
-        output = getattr(event.pane, "output", None)
-        if output is not None:
-            self.selected = output
-
-    async def _show_outputs(self):
-        """Show every Output again, in the view of the moment (their lines stay)."""
-        box = self.query_one("#outputs")
-        await box.remove_children()
-        if self.view == "tabs":
-            tabs = TabbedContent(id="tabs")
-            await box.mount(tabs)
-            for output in self.outputs:
-                await tabs.add_pane(OutputPane(output))
-        else:
-            await box.mount(Grid(*(Tile(output) for output in self.outputs), id="tiles"))
-        box.display = bool(self.outputs)
-        if self.selected is not None:
-            self.select_output(self.selected)
-
-    async def action_view_toggle(self):
-        self.view = "tiles" if self.view == "tabs" else "tabs"
-        await self._show_outputs()
-        self.notify(f"the outputs as {self.view}")
+    async def action_tab(self, number):
+        tab = next((tab for tab in self.tabs if tab.number == number), None)
+        if tab is not None and tab is not self.tab:
+            await self._show_tab(tab)
 
     def check_action(self, action, parameters):
         """A key that works on a highlighted row does nothing, and is not in the footer, while the panels are hidden:
         nobody sees which board or command it would take."""
-        return not (self.zoomed and action in PANEL_ACTIONS)
+        return not ((self.zoomed or self.tab is not self.tabs[0]) and action in PANEL_ACTIONS)
 
     def action_zoom(self):
+        """The tile chosen in the whole window, or everything as before. Every action goes on, its lines too."""
         if self.selected is None:
             self.notify("no output to zoom", severity="warning")
             return
-        self._zoom(not self.zoomed)
-
-    def _zoom(self, on):
-        """The output chosen in the whole window (a tile alone, or the tabs), or everything as before. Nothing is
-        closed or built again: every action goes on, its lines too."""
-        if on:
-            self.before_zoom = self.focused
-        self.zoomed = on
-        self.query_one("#panels").display = not on
-        self.query_one("#outputs").set_class(on, "zoomed")
-        if not on and self.before_zoom is not None and self.before_zoom.is_attached:
-            self.before_zoom.focus()
-        elif on and self.selected.log is not None:
-            self.selected.log.focus()  # the arrows and Page Up scroll it
-        self.refresh_bindings()
+        self.zoomed = not self.zoomed
+        self._arrange()
 
     # --- runs ------------------------------------------------------------------------------------------------------
 
@@ -1186,22 +1216,23 @@ class FamiliarApp(App):
             if dry:
                 data = actions.run.dry_run(ctx, planned)
                 where = f" (board: {data['board']})" if data["board"] else ""
-                return self._dry_tab(ctx, title, data["workdir"] + where, data["steps"])
-            return self._run_tab(ctx, title, planned.label,
+                return self._dry_output(ctx, title, data["workdir"] + where, data["steps"])
+            return self._run_output(ctx, title, planned.label,
                                  lambda: actions.run.run(ctx, planned, save, duration, duration_text))
 
         self.work(name, action, self._run_ended, here=command)
 
-    def _dry_tab(self, ctx, title, where, steps):
-        """What would run, in a new tab; (its TabOutput, state). From the worker of the action."""
+    def _dry_output(self, ctx, title, where, steps):
+        """What would run, in a new tile; (its TabOutput, state). From the worker of the action."""
         out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
         for line in [f"in {where}:"] + [f"  {project.show(step)}" for step in steps]:
             out.line(line)
         return out, "ok"
 
-    def _run_tab(self, ctx, title, label, run):
-        """run() (it gives a runner.Result) with its output in a new tab; (its TabOutput, state). From the worker."""
-        out = self.from_thread(self._new_output, ctx.ui, title)
+    def _run_output(self, ctx, title, label, run, tab_name=None):
+        """run() (it gives a runner.Result) with its output in a new tile (tab_name: see _new_output); (its TabOutput,
+        state). From the worker."""
+        out = self.from_thread(self._new_output, ctx.ui, title, tab_name)
         try:
             result = run()
         except FamiliarError as e:
@@ -1318,30 +1349,40 @@ class FamiliarApp(App):
     def action_stop(self):
         output = self.selected
         if output is None or output.state != "running":
-            self.notify("nothing runs in the tab or tile chosen", severity="warning")
+            self.notify("nothing runs in the tile chosen", severity="warning")
             return
         output.ui.stop.set()
         self.notify(f"stopping {output.ui.name}")
 
-    async def action_close_tab(self):
+    async def action_close_output(self):
         output = self.selected
         if output is None:
             return
         if output.state == "running":
             self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
             return
-        if self.zoomed:  # the output that had the window goes: back to all of them
-            self._zoom(False)
-        self.outputs.remove(output)
-        self.selected = None
-        if self.view == "tabs":
-            await self.query_one("#tabs", TabbedContent).remove_pane(output.id)
-        else:
-            await self.query_one(f"#tile-{output.id}", Tile).remove()
-        if self.outputs:
-            self.select_output(self.outputs[-1])
-        else:
-            self.query_one("#outputs").display = False
+        await self._close([output])
+
+    async def action_close_ended(self):
+        """Close every output of the tab shown that does not run."""
+        await self._close([output for output in self.tab.outputs if output.state != "running"])
+
+    async def _close(self, outputs):
+        """Close outputs of the tab shown; without outputs left it goes too (Main stays)."""
+        if not outputs:
+            return
+        tab, self.zoomed = self.tab, False
+        tab.outputs = [output for output in tab.outputs if output not in outputs]
+        if tab.selected in outputs:
+            tab.selected = tab.outputs[-1] if tab.outputs else None
+        if tab.outputs or tab is self.tabs[0]:
+            for tile in [tile for tile in tab.tiles.query(Tile) if tile.output in outputs]:
+                await tile.remove()
+            await self._show_tab(self.tab)
+            return
+        self.tabs.remove(tab)
+        await self._show_tab(self.tabs[0])
+        await tab.tiles.remove()
 
     async def action_quit(self):
         names = [ui.name for ui in self.running]

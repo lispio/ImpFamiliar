@@ -1,9 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The output of a run or a monitor: the lines as they come (with their colours), and lines of familiar.
 
-An Output keeps the lines of one action (the last MAX_LINES) with its title and state; the view of the moment shows
-it, as a tab (OutputPane) or a tile (Tile), so changing the view loses nothing. The whole output is in the file of a
-save.
+An Output keeps the lines of one action (the last MAX_LINES) with its title and state; a Tile shows it, in its tab
+(familiar.tui.tabs). The whole output is in the file of a save.
 
 The runner and the monitor write from their own thread: TabOutput makes whole lines of what comes (the monitor reads
 pieces that may cut a line, or a letter) and moves every line to the app thread. A line without its end yet is
@@ -15,7 +14,7 @@ from collections import deque
 from rich.text import Text
 from textual.containers import Vertical
 from textual.content import Content
-from textual.widgets import RichLog, TabPane
+from textual.widgets import RichLog
 
 MAX_LINES = 10_000
 MARKS = {"running": "…", "ok": "✓", "failed": "✗", "stopped": "■", "interrupted": "■", "error": "✗",
@@ -34,7 +33,7 @@ class Output:
 
     @property
     def mark(self):
-        """For the title of the tab or tile: a Content, as the arguments in it may hold [ ]."""
+        """For the title of the tile: a Content, as the arguments in it may hold [ ]."""
         return Content(f"{MARKS[self.state]} {self.title_text}")
 
     def add(self, text):
@@ -68,19 +67,8 @@ class OutputLog(RichLog):
         self.app.select_output(self.output)
 
 
-class OutputPane(TabPane):
-    """An Output as a tab."""
-
-    def __init__(self, output):
-        super().__init__(output.mark, id=output.id)
-        self.output = output
-
-    def compose(self):
-        yield OutputLog(self.output)
-
-
 class Tile(Vertical):
-    """An Output as a tile: its mark and title on the border; a click chooses it (s and x work on it)."""
+    """An Output on the screen: its mark and title on the border; a click chooses it (s and x work on it)."""
 
     DEFAULT_CSS = """
     Tile { border: round $primary; height: 1fr; }
@@ -97,6 +85,9 @@ class Tile(Vertical):
 
     def on_click(self):
         self.app.select_output(self.output)
+
+    def focus_log(self):
+        self.query_one(OutputLog).focus()
 
 
 class TabOutput:

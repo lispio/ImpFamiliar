@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The bar at the top: the button of the menu, and the state (the profile, the project, how many boards are connected
-and how many actions run); and the menu itself, in two steps: what it is about, then what to do."""
+"""The bar at the top: the button of the menu, the tabs (familiar.tui.tabs), and the state (the profile, the project,
+how many boards are connected and how many actions run); and the menu itself, in two steps: what it is about, then
+what to do."""
 
 from textual.binding import Binding
 from textual.containers import Horizontal
@@ -8,6 +9,8 @@ from textual.content import Content
 from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
+
+from .tabs import MAX_TABS
 
 # (title, items): an item is (action, label); the action is a method action_<name> of the app. A title with an action
 # in place of the items does it at once.
@@ -19,8 +22,8 @@ MENUS = (
     ("Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                ("role_remove", "Remove a role"))),
     ("Boards", (("history", "History"),)),
-    ("View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"), ("zoom", "Zoom the output  z"),
-              ("next_panel", "Scripts, pipelines  c"))),
+    ("View", (("refresh", "Refresh  F5"), ("zoom", "Zoom the output  z"),
+              ("close_ended", "Close what ended  X"), ("next_panel", "Scripts, pipelines  c"))),
     ("Settings", (("paths", "Paths"), ("config_check", "Check the configuration"),
                   ("trust", "Trust the configuration"), ("doctor", "Check the setup (doctor)"))),
     ("Help", (("keys", "Keys  F1"), ("about", "About familiar"))),
@@ -28,7 +31,8 @@ MENUS = (
 )
 
 MENU_WIDTH = 14  # of the button of the menu in the bar
-NAME_SHOWN = 20  # characters of the name of a profile or a project in the bar
+NAME_SHOWN = 20  # characters of the name of a tab, a profile or a project in the bar
+BLINK_S = 0.6
 
 
 def short(name):
@@ -36,9 +40,11 @@ def short(name):
 
 
 class TopBar(Horizontal):
-    """The menu on the left, the state on the right. A click on the profile switches it, on the project shows it. When
-    the window is narrow, the boards are left out first, then the project."""
+    """The menu on the left, then the tabs, the state on the right. A click on a tab shows it, on the profile switches
+    it, on the project shows it. When the window is narrow, the state is left out part by part (STATE, from the end),
+    then the names of the tabs that are not shown: their numbers stay."""
 
+    STATE = ("bar-profile", "bar-running", "bar-project", "bar-boards")
     DEFAULT_CSS = """
     TopBar { dock: top; height: 1; background: $panel; }
     TopBar .spacer { width: 1fr; }
@@ -48,16 +54,33 @@ class TopBar(Horizontal):
     def __init__(self):
         super().__init__()
         self.texts = {}  # the id of each part of the state -> its text, "" for one that is not shown
+        self.tabs, self.tab = [], None
+        self.lit = True  # the dots that blink are there now
 
     def compose(self):
         yield Button("≡ Menu  F2", id="bar-menu")
+        for number in range(MAX_TABS):
+            yield self._button(f"bar-tab-{number}", "tab")
         yield Static(classes="spacer")
         for name in ("bar-profile", "bar-project"):
-            button = Button("", id=name, classes="state")
-            button.can_focus = False  # for the mouse: the keys are p and the menu
-            yield button
+            yield self._button(name, "state")
         yield Static(id="bar-boards", classes="state", markup=False)
         yield Static(id="bar-running", classes="state", markup=False)
+
+    @staticmethod
+    def _button(name, kind):
+        button = Button("", id=name, classes=kind)
+        button.can_focus = False  # for the mouse: the keys are 0 to 9, p and the menu
+        return button
+
+    def on_mount(self):
+        self.set_interval(BLINK_S, self._blink)
+
+    def _blink(self):
+        """The dot of a tab where something failed while another one was shown, until the user goes there."""
+        if any(tab.alert for tab in self.tabs) or not self.lit:
+            self.lit = not self.lit
+            self._fit()
 
     def show(self, profile, project, boards, running):
         """project: its name or None; boards: how many are connected, None when it is not known; running: how many
@@ -67,23 +90,47 @@ class TopBar(Horizontal):
                       "bar-running": f"{running} running" if running else ""}
         self._fit()
 
+    def show_tabs(self, tabs, tab):
+        """tabs: every Tab; tab: the one shown."""
+        self.tabs, self.tab = list(tabs), tab
+        self._fit()
+
     def on_resize(self):
         self._fit()
 
     def _fit(self):
-        shown = {name: text for name, text in self.texts.items() if text}
-        room = self.size.width - MENU_WIDTH
-        for name in ("bar-boards", "bar-project"):
-            if sum(len(text) + 4 for text in shown.values()) > room:  # 4: the spaces around it and the line before it
-                shown.pop(name, None)
+        tabs = {tab.number: f"{tab.number}: {short(tab.name)}" for tab in self.tabs}
+        state = {name: self.texts[name] for name in self.STATE if self.texts.get(name)}
+
+        def too_wide():  # 4: the spaces around a text and the line before it; 2: a dot
+            return (MENU_WIDTH + sum(len(text) + 4 for text in (*tabs.values(), *state.values()))
+                    + 2 * sum(tab.dot is not None for tab in self.tabs)) > self.size.width
+
+        while state and too_wide():
+            state.popitem()
+        if too_wide():
+            tabs = {number: text if number == self.tab.number else str(number) for number, text in tabs.items()}
+        found = {tab.number: tab for tab in self.tabs}
+        for number in range(MAX_TABS):
+            button, tab = self.query_one(f"#bar-tab-{number}", Button), found.get(number)
+            button.display = tab is not None
+            if tab is not None:
+                button.set_class(tab is self.tab, "shown")
+                button.label = ""  # Textual sees only a change of the text, not of the colour of the dot
+                button.label = Content.assemble("│ ", tabs[number], self._dot(tab))
         for name in self.texts:
             part = self.query_one(f"#{name}")
-            part.display = name in shown
-            text = Content(("" if name == "bar-profile" else "│ ") + shown.get(name, ""))  # a name may hold [ ]
+            part.display = name in state
+            text = Content(("" if name == "bar-profile" else "│ ") + state.get(name, ""))  # a name may hold [ ]
             if isinstance(part, Button):
                 part.label = text
             else:
                 part.update(text)
+
+    def _dot(self, tab):
+        if tab.dot is None:
+            return ""
+        return (" ●" if self.lit or not tab.alert else "  ", "$error" if tab.dot == "failed" else "$foreground")
 
 
 class MenuScreen(ModalScreen):

@@ -19,12 +19,18 @@ def save_folder(ctx):
 
 
 def save_path(ctx, parts, given):
-    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time."""
+    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time;
+    with -2, -3, ... when there is one of the same second already."""
     if given:
         return Path(given).expanduser()
     stamp = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
-    name = "-".join([p for p in parts if p] + [stamp]) + ".log"
-    return paths.private_dir(save_folder(ctx)) / name
+    name = "-".join([p for p in parts if p] + [stamp])
+    folder = paths.private_dir(save_folder(ctx))
+    path, number = folder / f"{name}.log", 1
+    while path.exists():
+        number += 1
+        path = folder / f"{name}-{number}.log"
+    return path
 
 
 def warn_long_save(ctx, path, duration, endless):
