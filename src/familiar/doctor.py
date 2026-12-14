@@ -84,8 +84,7 @@ def _programs(proj):
         if command.shell:
             shell.append(command.name)
             continue
-        variants = proj.variants[command.variant].values() if command.variant else (None,)
-        for variant in variants:
+        for variant in project.variants_of(proj, command):
             values = project.values_for(proj, command, variant, _BOARD_STAND_INS if command.board else None)
             for step in command.steps:
                 who = used.setdefault(expand(step[0], values), [])

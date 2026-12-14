@@ -91,12 +91,13 @@ def project_command(ctx, args):
         ctx.emit(data, "\n".join(actions.project.lines(data)))
 
 
-_EXIT_CODES = {"failed": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
+_EXIT_CODES = {"failed": EXIT_FAILED, "disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED,
+               "interrupted": EXIT_INTERRUPTED}
 
 
-def _exit_code(result):
-    """The exit code of a run (runner.Result): None when it ended well."""
-    return _EXIT_CODES.get(result.status)
+def _exit_code(status):
+    """The exit code for how a run, a pipeline or a monitor ended: None when it ended well."""
+    return _EXIT_CODES.get(status)
 
 
 def _columns(rows, *parts, strip=True):
@@ -150,7 +151,7 @@ def run(ctx, args):
         ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {project.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes))
+    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
@@ -179,7 +180,7 @@ def script_run(ctx, args):
                  f"in {planned.cwd}:\n  {project.show(planned.step)}")
         return None
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration))
+    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration).status)
 
 
 # --- pipelines --------------------------------------------------------------------------------------------------
@@ -208,7 +209,7 @@ def pipeline_run(ctx, args):
             ctx.ui.keep_stdout()
         result = actions.pipeline.run(ctx, planned, args.yes)
         ctx.emit(result, "\n".join(actions.pipeline.summary(result)))
-        return _EXIT_CODES.get(result["status"])
+        return _exit_code(result["status"])
     data = actions.pipeline.dry_run(ctx, planned)
     ctx.emit(data, "\n".join(actions.pipeline.lines(data)))
     if data["problems"]:
@@ -373,18 +374,15 @@ def board_history(ctx, args):
 def board_identify(ctx, args):
     result, port, board_type = actions.board.identify(ctx, args.port, args.type, args.yes)
     if result.status != "ok":
-        return _exit_code(result) or EXIT_FAILED
+        return _exit_code(result.status) or EXIT_FAILED
     ctx.ui.notice(f"add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID")
-
-
-_MONITOR_EXIT_CODES = {"disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
                                    args.duration, args.yes, args.extra)
-    return _MONITOR_EXIT_CODES[status]
+    return _exit_code(status)
 
 
 def tui_command(ctx, args):
@@ -402,13 +400,17 @@ TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in
               tui_command)
 
 
-def _board_params():
-    return (
-        Param("--board", "the board, by its name in the collection", metavar="NAME"),
-        Param("--role", "the board with this role in the profile", metavar="ROLE"),
-        Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
-        Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
-    )
+_BOARD_PARAMS = (  # which board it works on
+    Param("--board", "the board, by its name in the collection", metavar="NAME"),
+    Param("--role", "the board with this role in the profile", metavar="ROLE"),
+    Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
+    Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
+)
+_OUTPUT_PARAMS = (  # of everything that shows the output of a program or of a board
+    Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
+          "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
+    Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+)
 
 
 COMMANDS = (
@@ -455,10 +457,8 @@ COMMANDS = (
         Param("--list", "list the commands, or the variants of COMMAND (with an output: built or not)", type=bool),
         Param("--built", "list only the variants of COMMAND that are built", type=bool),
         Param("--dry-run", "show what would run, run nothing", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
-        *_board_params(),
+        *_OUTPUT_PARAMS,
+        *_BOARD_PARAMS,
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
               "(for scripts)", type=bool),
     ), extra=True),
@@ -467,9 +467,7 @@ COMMANDS = (
         Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "
               "two folders have it", metavar="NAME"),
         Param("--dry-run", "show what would run, run nothing", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+        *_OUTPUT_PARAMS,
     ), extra=True),
     Command("pipeline list", "the pipelines of the project: the steps of each, and how it ended last", pipeline_list),
     Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
@@ -549,13 +547,11 @@ COMMANDS = (
                 Param("--this-project", "only what was done in the project of this run", type=bool),
             )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (
-        *_board_params(),
+        *_BOARD_PARAMS,
         Param("--baud", "the speed of the port (default: 115200)", type=int, default=115200),
         Param("--reset", "restarts the board (interrupts what runs on it), to see its start: after a yes, with "
               "the reset of its board type", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+        *_OUTPUT_PARAMS,
         Param("--yes", "answer yes, e.g. to stop a familiar monitor that uses the port (for scripts)", type=bool),
     )),
     Command("board identify", "read the identifier of a board with the read_id of its type (interrupts the board)",
@@ -563,5 +559,5 @@ COMMANDS = (
         Param("port", "its port, e.g. /dev/ttyUSB0", metavar="PORT"),
         Param("--type", "its board type (default: the one that fits its USB IDs)", metavar="TYPE"),
         Param("--yes", "do it without asking (for scripts)", type=bool),
-    ), interrupts_board=True),
+    )),
 )

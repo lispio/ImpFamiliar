@@ -54,7 +54,7 @@ class Context:
 def _user_config():
     path = paths.config_dir() / USER_FILE
     if not path.is_file():
-        return {"familiar": {"format": config.FORMAT}}, None
+        return {"familiar": {"format": config.FORMAT_TEXT}}, None
     return config.load(path, "user"), path
 
 

@@ -15,7 +15,6 @@ from .. import paths, runner
 from ..errors import ConfigError, UsageError
 from . import running
 
-_SKIP = ("__pycache__",)
 ABOUT_LINES = 200  # how far from the start of a script its description may go
 RECENT_KEPT = 20  # files remembered: more than are shown, as some may be of another project or gone
 
@@ -84,7 +83,7 @@ def _existing(ctx):
 
 def _scripts(where):
     return sorted(p for p in where.iterdir()
-                  if p.is_file() and not p.name.startswith(".") and p.name not in _SKIP and p.suffix != ".pyc")
+                  if p.is_file() and not p.name.startswith(".") and p.suffix != ".pyc")
 
 
 def about(path):

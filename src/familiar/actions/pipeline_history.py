@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from .. import pipeline_history
+from .. import pipeline, pipeline_history
 from ..errors import FamiliarError, UsageError
 from .config import need_project
 from .history import LAST, project_name, time_text
@@ -75,7 +75,7 @@ def ended_at(run):
     step = next((s for s in run["steps"] if s["result"] not in ("ok", "not run")), None)
     if step is None:
         return ""
-    what = " ".join(p for p in (None if step["kind"] == "run" else step["kind"], step["name"], step["variant"]) if p)
+    what = pipeline.label(step["kind"], step["name"], step["variant"])
     return f"at step {step['number']}, {what}" + (f" on {step['board']}" if step["board"] else "")
 
 

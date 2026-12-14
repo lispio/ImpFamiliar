@@ -133,9 +133,9 @@ def _commands(ctx, proj, step, target=None, saved=None):
     return project.resolve(proj, command, variant, values, args)
 
 
-def _ends(proj, step):
-    endless = step.kind == "monitor" or (step.kind == "run" and proj.commands[step.name].endless)
-    return step.duration is not None or not endless
+def _endless(proj, step):
+    """The step never ends by itself: the monitor, or a command with endless = true."""
+    return step.kind == "monitor" or (step.kind == "run" and proj.commands[step.name].endless)
 
 
 def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
@@ -148,7 +148,7 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
         problem = f"no connected board with the role {step.role}"
         if not step.extra and any(step.role in extra.get(name, []) for name in connected):
             problem += " as its main one (extra = true: also as an extra one)"
-    elif len(targets) > 1 and not _ends(proj, step):
+    elif len(targets) > 1 and step.duration is None and _endless(proj, step):
         problem = f"it never ends by itself, so it needs a duration to go on to the next of {len(targets)} boards"
     elif step.reset:
         try:
@@ -223,7 +223,7 @@ def heading(step):
     """"monitor, reset, 20s, saved  on role sample": a step of dry_run or details in one line."""
     marks = [mark for mark, on in (("reset", step["reset"]), (step["duration"], step["duration"]),
                                    ("saved", step["save"])) if on]
-    what = " ".join(p for p in (None if step["kind"] == "run" else step["kind"], step["name"], step["variant"]) if p)
+    what = pipeline.label(step["kind"], step["name"], step["variant"])
     where = f"  on role {step['role']}{' (also extra)' if step['extra'] else ''}" if step["role"] else ""
     return f"{', '.join([what] + marks)}{where}"
 
@@ -299,8 +299,7 @@ def _run_step(ctx, proj, name, step, target, saved, save, yes):
         planned = command_run.Planned(*_command(proj, step), target, _commands(ctx, proj, step, target, saved),
                                       step.label())
         status = command_run.run(ctx, planned, save, duration, step.duration, yes, pipeline=name).status
-    endless = step.kind == "monitor" or (step.kind == "run" and proj.commands[step.name].endless)
-    if endless and status == ("stopped" if step.duration else "interrupted"):
+    if _endless(proj, step) and status == ("stopped" if step.duration else "interrupted"):
         return "ok"  # its only way to end: the time, or the user at the last step
     return status
 
@@ -372,7 +371,7 @@ def summary(result):
     """The result of run as lines to read: how it ended, then a line for each step and board."""
     table = []
     for row in result["steps"]:
-        what = " ".join(p for p in (None if row["kind"] == "run" else row["kind"], row["name"], row["variant"]) if p)
+        what = pipeline.label(row["kind"], row["name"], row["variant"])
         table.append((f"{row['number']}. {what}", row["board"] or "", row["status"],
                       "" if row["seconds"] is None else seconds_text(row["seconds"])))
     widths = [max(len(line[column]) for line in table) for column in range(4)]

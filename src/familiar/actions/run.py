@@ -135,8 +135,7 @@ def dry_run(ctx, planned):
 def _maker_hint(proj, path):
     """The command whose output holds this path, as a hint how to make it."""
     for command in proj.commands.values():
-        variants_of = proj.variants[command.variant].values() if command.variant else (None,)
-        for variant in variants_of:
+        for variant in project.variants_of(proj, command):
             made = project.output_path(proj, command, variant)
             if made is not None and (made == path or made in path.parents):
                 return f"; make it with: familiar run {command.name}{' ' + variant.name if variant else ''}"

@@ -13,7 +13,7 @@ computer in front (Zephyr writes the time since the board started).
 import time
 
 from .errors import FamiliarError
-from .runner import _stamp
+from .runner import stamp
 
 READ_TIMEOUT_S = 0.2
 
@@ -69,7 +69,7 @@ def run(port, out, save=None, duration=None, stop=None):
                 pending += data
                 *lines, pending = pending.split(b"\n")
                 for line in lines:
-                    save.write(_stamp() + b" " + line + b"\n")
+                    save.write(stamp() + b" " + line + b"\n")
                 save.flush()
     except KeyboardInterrupt:
         status = "interrupted"
@@ -77,6 +77,6 @@ def run(port, out, save=None, duration=None, stop=None):
         status = "disconnected"
     finally:
         if save is not None and pending:
-            save.write(_stamp() + b" " + pending + b"\n")
+            save.write(stamp() + b" " + pending + b"\n")
             save.flush()
     return status

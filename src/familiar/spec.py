@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The description of every command: its name, help, parameters with their types and choices, and whether it
-interrupts what runs on a board.
+"""The description of every command: its name, help, and parameters with their types and choices.
 
 One description for both modes: the command line is built from it (familiar.cli), and so will be the forms of the
 TUI, so a new command or option shows up in both without more work.
@@ -31,5 +30,4 @@ class Command:
     help: str
     handler: Callable  # handler(ctx, args) -> exit code or None (0)
     params: tuple = field(default_factory=tuple)
-    interrupts_board: bool = False  # needs a warning and the user's yes (from the board commands on)
     extra: bool = False  # takes arguments after -- (args.rest; None when there is no --)

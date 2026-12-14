@@ -295,8 +295,7 @@ def _check_outputs(project):
     for command in project.commands.values():
         if command.output is None:
             continue
-        variants = project.variants[command.variant].values() if command.variant else (None,)
-        for variant in variants:
+        for variant in variants_of(project, command):
             problem = output_problem(project, output_path(project, command, variant))
             if problem:
                 which = f" ({variant.name})" if variant else ""
@@ -354,6 +353,11 @@ def values_for(project, command, variant=None, board=None):
     return values
 
 
+def variants_of(project, command):
+    """Every Variant the command may run in; one None for a command without variants."""
+    return project.variants[command.variant].values() if command.variant else (None,)
+
+
 def choose_variant(project, command, name):
     """The variant a run of the command uses; UsageError if it needs one and gets none, or the other way round."""
     if command.variant is None:
@@ -400,9 +404,8 @@ def needs_path(project, command, variant=None):
 
 def ready(project, command):
     """The variants (None for a command without variants) whose needs file exists: [(variant, its mtime)]."""
-    variants = project.variants[command.variant].values() if command.variant else (None,)
     found = []
-    for variant in variants:
+    for variant in variants_of(project, command):
         path = needs_path(project, command, variant)
         if path is not None and path.is_file():
             found.append((variant, path.stat().st_mtime))

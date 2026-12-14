@@ -62,6 +62,11 @@ _KINDS = {  # what a step may say, by what it is
 }
 
 
+def label(kind, name, variant):
+    """What a step does, e.g. "flash blinky", "script report.py", "monitor"."""
+    return " ".join(part for part in (None if kind == "run" else kind, name, variant) if part)
+
+
 @dataclass(frozen=True)
 class Step:
     kind: str  # "run", "script" or "monitor"
@@ -75,9 +80,7 @@ class Step:
     save: bool = False
 
     def label(self):
-        """What the step does, e.g. "flash blinky", "script report.py", "monitor"."""
-        kind = None if self.kind == "run" else self.kind
-        return " ".join(part for part in (kind, self.name, self.variant) if part)
+        return label(self.kind, self.name, self.variant)
 
 
 @dataclass(frozen=True)

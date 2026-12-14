@@ -57,7 +57,8 @@ def open_save_file(path):
     return os.fdopen(fd, "wb")
 
 
-def _stamp():
+def stamp():
+    """The time now, as it stands before every line of a saved output."""
     return datetime.now().astimezone().isoformat(timespec="milliseconds").encode()
 
 
@@ -66,7 +67,7 @@ def _copy(stream, out, save):
         out.write(line)
         out.flush()
         if save is not None:
-            save.write(_stamp() + b" " + line)
+            save.write(stamp() + b" " + line)
             save.flush()
 
 
