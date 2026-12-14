@@ -33,14 +33,12 @@ Only the user may have it elsewhere: in [paths] of the profile, or with --path. 
 project never points at other files of this computer.
 """
 
-import re
 import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from .errors import ConfigError
+from .config import NAME, entries, fail, known, named
 
-NAME = re.compile(r"[A-Za-z0-9_-]+")
 NOTES_LINES = 100  # notes are short: the rest belongs to the documentation
 WIRING_LINES = 200
 MAX_BYTES = 64 * 1024  # read from one file at most
@@ -67,14 +65,10 @@ class Card:
     devices: dict = None  # name -> Device
 
 
-def _fail(path, where, message):
-    raise ConfigError(f"{path}: {where}: {message}")
-
-
 def _text(path, where, key, value):
     """One line to show: it goes to a terminal, so no control characters."""
     if not isinstance(value, str) or not value.strip() or not value.isprintable():
-        _fail(path, where, f"{key} must be one line of text")
+        fail(path, where, f"{key} must be one line of text")
     return value
 
 
@@ -86,7 +80,7 @@ def _file(path, where, key, value):
     """A file of the project: relative, never above its folder."""
     _text(path, where, key, value)
     if Path(value).is_absolute() or value.startswith("~") or ".." in Path(value).parts:
-        _fail(path, where, f"{key} must be a file in the folder of the project, e.g. \"doc/{key}.txt\"")
+        fail(path, where, f"{key} must be a file in the folder of the project, e.g. \"doc/{key}.txt\"")
     return value
 
 
@@ -95,49 +89,31 @@ def _link(path, where, key, value):
     if is_address(value):
         return value
     if "://" in value:
-        _fail(path, where, f"{key} must be a file of the project, or an address with https:// or http://")
+        fail(path, where, f"{key} must be a file of the project, or an address with https:// or http://")
     return _file(path, where, key, value)
-
-
-def _entries(path, table, data):
-    if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
-        _fail(path, table, f"must be a list of entries: [[{table}]]")
-    return enumerate(data, 1)
-
-
-def _known(path, where, entry, allowed):
-    for key in entry:
-        if key not in allowed:
-            _fail(path, where, f"unknown key '{key}' (allowed: {', '.join(sorted(allowed))})")
 
 
 def _docs(path, data):
     found = []
-    for number, entry in _entries(path, "docs", data):
+    for number, entry in enumerate(entries(path, "docs", data), 1):  # a document has a title, not a name: no named()
         where = f"docs entry {number}"
-        _known(path, where, entry, ("name", "link"))
+        known(path, where, entry, ("name", "link"))
         found.append((_text(path, where, "name", entry.get("name")), _link(path, where, "link", entry.get("link"))))
     return tuple(found)
 
 
 def _devices(path, data):
     devices = {}
-    for number, entry in _entries(path, "devices", data):
-        name = entry.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            _fail(path, f"devices entry {number}", "name is required: letters, digits, - and _")
-        where = f"device '{name}'"
-        if name in devices:
-            _fail(path, where, "this name is used twice")
-        _known(path, where, entry, _DEVICE_KEYS)
+    for name, where, entry in named(path, "devices", data, "device"):
+        known(path, where, entry, _DEVICE_KEYS)
         values = {key: _text(path, where, key, entry[key]) for key in ("help", "board") if key in entry}
         if "group" in entry:
             if not isinstance(entry["group"], str) or not NAME.fullmatch(entry["group"]):
-                _fail(path, where, "group must be a name: letters, digits, - and _ (e.g. hub, nodes)")
+                fail(path, where, "group must be a name: letters, digits, - and _ (e.g. hub, nodes)")
             values["group"] = entry["group"]
         if "parts" in entry:
             if not isinstance(entry["parts"], list):
-                _fail(path, where, 'parts is a list of texts, e.g. ["AHT10 sensor"]')
+                fail(path, where, 'parts is a list of texts, e.g. ["AHT10 sensor"]')
             values["parts"] = tuple(_text(path, where, "a part", part) for part in entry["parts"])
         if "docs" in entry:
             values["docs"] = _link(path, where, "docs", entry["docs"])
@@ -192,8 +168,8 @@ def check_wiring_folder(path, folder, paths, sources):
         return
     wiring, folder = paths["wiring"].resolve(), Path(folder).resolve()
     if wiring != folder and folder not in wiring.parents:
-        _fail(path, "[paths]", 'wiring must be in the folder of the project, e.g. "{project}/doc/wiring"; another '
-              "place: [paths] in the profile, or --path")
+        fail(path, "[paths]", 'wiring must be in the folder of the project, e.g. "{project}/doc/wiring"; another '
+             "place: [paths] in the profile, or --path")
 
 
 def _clean(line):

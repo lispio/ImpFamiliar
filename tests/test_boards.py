@@ -136,6 +136,21 @@ def test_a_note_in_the_file_is_checked(note, error):
         boards.load()
 
 
+@pytest.mark.parametrize("entry, error", [
+    ('type = "t"\nid = "x"', "boards entry 1: name is required"),
+    ('name = "a b"\ntype = "t"\nid = "x"', "boards entry 1: name is required"),
+    ('name = "a"\nid = "x"', "board 'a': type is required"),
+    ('name = "a"\ntype = "t"', "board 'a': id is required"),
+    ('name = "a"\ntype = "t"\nid = "x"\nrole = "hub"', "board 'a': unknown key 'role' (allowed: id, name, note, type)"),
+])
+def test_a_wrong_entry_of_the_collection_is_an_error_that_names_it(entry, error):
+    boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
+    boards.boards_path().write_text(HEAD + f"[[boards]]\n{entry}\n")
+    with pytest.raises(ConfigError) as e:
+        boards.load()
+    assert error in str(e.value)
+
+
 def test_collection_refuses_the_same_id_twice():
     boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
     boards.boards_path().write_text(HEAD + f'[[boards]]\nname = "a"\ntype = "t"\nid = "{ESP_ID}"\n'

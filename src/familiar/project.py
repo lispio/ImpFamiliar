@@ -88,10 +88,10 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import boards, card, config, pipeline
+from .config import NAME, fail, known, named
 from .template import expand, placeholders
-from .errors import ConfigError, UsageError
+from .errors import UsageError
 
-NAME = re.compile(r"[A-Za-z0-9_-]+")
 KEY = re.compile(r"[a-z][a-z0-9_]*")
 BUILTINS = ("project", "workdir", "cpus", "cpus_half")
 BUILDS = "build"
@@ -99,7 +99,7 @@ PATH_SOURCES = ("default", "project", "profile", "--path")
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
                  "board", "interrupts", "args", "default_args", "group")
 BOARD_VALUES = ("port", "board", "role")  # in the steps of a command with board = true
-_PROJECT_KEYS = {"workdir": str, "name": str, "help": str, "notes": str, "pipelines": str}
+_PROJECT_KEYS = ("workdir", "name", "help", "notes", "pipelines")  # all of them strings
 
 
 @dataclass(frozen=True)
@@ -144,33 +144,23 @@ class Project:
     pipelines: object = None  # familiar.pipeline.Pipelines: the file of the pipelines; None: the project has none
 
 
-def _fail(path, where, message):
-    raise ConfigError(f"{path}: {where}: {message}")
-
-
 def _variants(path, data):
     sets = {}
     if not isinstance(data, dict):
-        _fail(path, "variants", "must be a table of sets, e.g. [[variants.app]]")
+        fail(path, "variants", "must be a table of sets, e.g. [[variants.app]]")
     for set_name, entries in data.items():
         if not NAME.fullmatch(set_name):
-            _fail(path, f"variants.{set_name}", "a set name may have only letters, digits, - and _")
-        if not isinstance(entries, list) or not entries or not all(isinstance(e, dict) for e in entries):
-            _fail(path, f"variants.{set_name}", f"must be a list of entries: [[variants.{set_name}]]")
+            fail(path, f"variants.{set_name}", "a set name may have only letters, digits, - and _")
+        table = f"variants.{set_name}"
+        if not entries:
+            fail(path, table, f"must be a list of entries: [[{table}]]")
         variants = {}
-        for number, entry in enumerate(entries, 1):
-            where = f"variants.{set_name} entry {number}"
-            name = entry.get("name")
-            if not isinstance(name, str) or not NAME.fullmatch(name):
-                _fail(path, where, "name is required: letters, digits, - and _")
-            where = f"variants.{set_name} '{name}'"
-            if name in variants:
-                _fail(path, where, "this name is used twice")
+        for name, where, entry in named(path, table, entries, table):
             for key, value in entry.items():
                 if not KEY.fullmatch(key):
-                    _fail(path, where, f"invalid key '{key}': use lowercase letters, digits and _")
+                    fail(path, where, f"invalid key '{key}': use lowercase letters, digits and _")
                 if not isinstance(value, str):
-                    _fail(path, where, f"{key} must be a string")
+                    fail(path, where, f"{key} must be a string")
             variants[name] = Variant(name, entry.get("help", ""), dict(entry))
         sets[set_name] = variants
     return sets
@@ -179,17 +169,16 @@ def _variants(path, data):
 def _steps(path, where, entry, shell):
     has_run, has_steps = "run" in entry, "steps" in entry
     if has_run == has_steps:
-        _fail(path, where, "give either run or steps")
-    if shell:
-        steps = [entry["run"]] if has_run else entry["steps"]
-        if not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s.strip() for s in steps):
-            _fail(path, where, "with shell = true, run is a string and steps a list of strings")
-        return tuple(steps)
+        fail(path, where, "give either run or steps")
     steps = [entry["run"]] if has_run else entry["steps"]
+    if shell:
+        if not isinstance(steps, list) or not steps or not all(isinstance(s, str) and s.strip() for s in steps):
+            fail(path, where, "with shell = true, run is a string and steps a list of strings")
+        return tuple(steps)
     ok = isinstance(steps, list) and steps and all(
         isinstance(s, list) and s and all(isinstance(a, str) for a in s) for s in steps)
     if not ok:
-        _fail(path, where, 'run is a list of arguments (["west", "build"]), steps a list of such lists')
+        fail(path, where, 'run is a list of arguments (["west", "build"]), steps a list of such lists')
     return tuple(tuple(s) for s in steps)
 
 
@@ -203,37 +192,27 @@ def _templates(command):
 
 def _commands(path, data, sets, names):
     """names: the values a command may use besides the variant: the built-in ones and the paths."""
-    if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
-        _fail(path, "commands", "must be a list of entries: [[commands]]")
     commands = {}
-    for number, entry in enumerate(data, 1):
-        name = entry.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            _fail(path, f"commands entry {number}", "name is required: letters, digits, - and _")
-        where = f"command '{name}'"
-        if name in commands:
-            _fail(path, where, "this name is used twice")
-        for key in entry:
-            if key not in _COMMAND_KEYS:
-                _fail(path, where, f"unknown key '{key}' (allowed: {', '.join(sorted(_COMMAND_KEYS))})")
+    for name, where, entry in named(path, "commands", data, "command"):
+        known(path, where, entry, _COMMAND_KEYS)
         for key in ("help", "variant", "output", "needs", "interrupts", "group"):
             if key in entry and not isinstance(entry[key], str):
-                _fail(path, where, f"{key} must be a string")
+                fail(path, where, f"{key} must be a string")
         if "group" in entry and not NAME.fullmatch(entry["group"]):
-            _fail(path, where, "group must be a name: letters, digits, - and _ (e.g. build, board, checks)")
+            fail(path, where, "group must be a name: letters, digits, - and _ (e.g. build, board, checks)")
         for key in ("shell", "low_priority", "endless", "board", "args"):
             if key in entry and not isinstance(entry[key], bool):
-                _fail(path, where, f"{key} must be true or false")
+                fail(path, where, f"{key} must be true or false")
         variant = entry.get("variant")
         if variant is not None and variant not in sets:
-            _fail(path, where, f"no set of variants '{variant}' (see [[variants.{variant}]])")
+            fail(path, where, f"no set of variants '{variant}' (see [[variants.{variant}]])")
         if "interrupts" in entry and not entry.get("board"):
-            _fail(path, where, "interrupts is for a command with board = true")
+            fail(path, where, "interrupts is for a command with board = true")
         default_args = entry.get("default_args", [])
         if "default_args" in entry and not entry.get("args"):
-            _fail(path, where, "default_args is for a command with args = true")
+            fail(path, where, "default_args is for a command with args = true")
         if not isinstance(default_args, list) or not all(isinstance(a, str) for a in default_args):
-            _fail(path, where, "default_args is a list of arguments, e.g. [\"{logs}\"]")
+            fail(path, where, "default_args is a list of arguments, e.g. [\"{logs}\"]")
         shell = entry.get("shell", False)
         command = CommandDef(name, entry.get("help", ""), variant, _steps(path, where, entry, shell), shell,
                              entry.get("low_priority", False), entry.get("endless", False), entry.get("output"),
@@ -247,15 +226,15 @@ def _commands(path, data, sets, names):
                 if not field and key in BOARD_VALUES:
                     if board_values:
                         continue
-                    _fail(path, where, f"{{{key}}} is for the steps of a command with board = true")
+                    fail(path, where, f"{{{key}}} is for the steps of a command with board = true")
                 if field and set_name == variant:
                     missing = [v.name for v in sets[variant].values() if field not in v.values]
                     if missing:
-                        _fail(path, where, f"{{{key}}}: no '{field}' in variant {', '.join(missing)}")
+                        fail(path, where, f"{{{key}}}: no '{field}' in variant {', '.join(missing)}")
                     continue
-                known = ", ".join(f"{{{b}}}" for b in names)
+                usable = ", ".join(f"{{{b}}}" for b in names)
                 extra = f", and the keys of the variant ({{{variant}.<key>}})" if variant else ""
-                _fail(path, where, f"unknown value {{{key}}} (known: {known}{extra})")
+                fail(path, where, f"unknown value {{{key}}} (known: {usable}{extra})")
         commands[name] = command
     return commands
 
@@ -280,25 +259,25 @@ def _paths(path, table, folder, workdir, profile_paths, flag_paths, cwd):
     one before. Relative to workdir, except --path: relative to the current folder."""
     paths, sources = {"builds": workdir / BUILDS}, {"builds": "default"}
     if not isinstance(table, dict):
-        _fail(path, "paths", "must be a table: [paths]")
+        fail(path, "paths", "must be a table: [paths]")
     for source, values, base in (("project", table, workdir), ("profile", profile_paths or {}, workdir),
                                  ("--path", flag_paths or {}, cwd)):
         for name, value in values.items():
             where = {"project": "[paths]", "profile": "[paths] in the profile", "--path": "--path"}[source]
             if not KEY.fullmatch(name) or name in BUILTINS or name in BOARD_VALUES:
-                _fail(path, where, f"invalid path name '{name}': lowercase letters, digits and _, not one of "
-                      f"{', '.join(BUILTINS + BOARD_VALUES)}")
+                fail(path, where, f"invalid path name '{name}': lowercase letters, digits and _, not one of "
+                     f"{', '.join(BUILTINS + BOARD_VALUES)}")
             if not isinstance(value, str) or not value:
-                _fail(path, where, f"{name} must be a folder (a string)")
+                fail(path, where, f"{name} must be a folder (a string)")
             for key in placeholders(value):
                 if key not in ("project", "workdir"):
-                    _fail(path, where, f"{name}: unknown value {{{key}}} (in a path: {{project}}, {{workdir}})")
+                    fail(path, where, f"{name}: unknown value {{{key}}} (in a path: {{project}}, {{workdir}})")
             value = expand(value, {"project": str(folder), "workdir": str(workdir)})
             paths[name] = Path(os.path.normpath(base / Path(value).expanduser()))
             sources[name] = source
     if holds_home(paths["builds"]):
-        _fail(path, f"builds ({sources['builds']})",
-              f"{paths['builds']} is / or holds your home folder: give a folder for the builds only")
+        fail(path, f"builds ({sources['builds']})",
+             f"{paths['builds']} is / or holds your home folder: give a folder for the builds only")
     return paths, sources
 
 
@@ -321,7 +300,7 @@ def _check_outputs(project):
             problem = output_problem(project, output_path(project, command, variant))
             if problem:
                 which = f" ({variant.name})" if variant else ""
-                _fail(project.path, f"command '{command.name}'", f"output {command.output}{which} {problem}")
+                fail(project.path, f"command '{command.name}'", f"output {command.output}{which} {problem}")
 
 
 def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
@@ -331,12 +310,11 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
     folder = path.parent
     settings = data.get("project", {})
     if not isinstance(settings, dict):
-        _fail(path, "project", "must be a table: [project]")
+        fail(path, "project", "must be a table: [project]")
+    known(path, "[project]", settings, _PROJECT_KEYS)
     for key, value in settings.items():
-        if key not in _PROJECT_KEYS:
-            _fail(path, "[project]", f"unknown key '{key}' (allowed: {', '.join(sorted(_PROJECT_KEYS))})")
-        if not isinstance(value, _PROJECT_KEYS[key]):
-            _fail(path, "[project]", f"{key} must be a string")
+        if not isinstance(value, str):
+            fail(path, "[project]", f"{key} must be a string")
     workdir = (folder / settings.get("workdir", ".")).resolve()
     paths, sources = _paths(path, data.get("paths", {}), folder, workdir, profile_paths, flag_paths,
                             Path.cwd() if cwd is None else Path(cwd))
@@ -349,8 +327,8 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
         for variant in variants.values():
             role = variant.values.get("role")
             if role is not None and roles and role not in roles:
-                _fail(path, f"variants.{set_name} '{variant.name}'",
-                      f"no role '{role}' (roles: {', '.join(roles)})")
+                fail(path, f"variants.{set_name} '{variant.name}'",
+                     f"no role '{role}' (roles: {', '.join(roles)})")
     project = Project(path, folder, workdir, sets, commands, types, roles, paths["builds"], sources["builds"], paths,
                       sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])))
     _check_outputs(project)

@@ -44,15 +44,14 @@ Names: letters, digits, - and _ only (a name is part of a file name, e.g. the pr
 """
 
 import json
-import re
 from pathlib import Path
 
 from . import config, paths
+from .config import NAME
 from .errors import ConfigError, UsageError
 
 DEFAULT = "default"
 ENV = "FAMILIAR_PROFILE"
-NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def check_name(name):

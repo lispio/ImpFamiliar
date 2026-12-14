@@ -36,17 +36,17 @@ import re
 from dataclasses import dataclass
 
 from . import config, paths
+from .config import NAME, fail, known, named
 from .errors import ConfigError, UsageError
 from .template import placeholders
 
-NAME = re.compile(r"[A-Za-z0-9_-]+")
 _HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
 ID_MODES = ("usb-serial", "ask")
 TYPES_FILE = "board-types.toml"
 BOARDS_FILE = "boards.toml"
 _TYPE_KEYS = {"name": str, "help": str, "vid": str, "pid": str, "id": str, "id_hint": str, "read_id": list,
               "read_id_resets": bool, "reset": (str, list)}
-_BOARD_KEYS = ("name", "type", "id")  # required; note is optional
+_BOARD_KEYS = ("name", "type", "id", "note")  # note is optional
 NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
@@ -105,47 +105,34 @@ def looks_like_id(name, board_id=None):
     return bool(_LOOKS_LIKE_ID.search(name)) or (board_id is not None and name.casefold() == board_id.casefold())
 
 
-def _fail(path, where, message):
-    raise ConfigError(f"{path}: {where}: {message}")
-
-
 def parse_types(path, entries, source):
     """The board types of one file: [[types]] entries."""
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        _fail(path, "types", "must be a list of entries: [[types]]")
     types = {}
-    for number, entry in enumerate(entries, 1):
-        name = entry.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            _fail(path, f"types entry {number}", "name is required: letters, digits, - and _")
-        where = f"type '{name}'"
-        if name in types:
-            _fail(path, where, "this name is used twice")
+    for name, where, entry in named(path, "types", entries, "type"):
+        known(path, where, entry, _TYPE_KEYS)
         for key, value in entry.items():
-            if key not in _TYPE_KEYS:
-                _fail(path, where, f"unknown key '{key}' (allowed: {', '.join(sorted(_TYPE_KEYS))})")
             if not isinstance(value, _TYPE_KEYS[key]):
                 kind = {str: "a string", list: "a list of strings", bool: "true or false",
                         (str, list): '"rts" or a list of arguments'}[_TYPE_KEYS[key]]
-                _fail(path, where, f"{key} must be {kind}")
+                fail(path, where, f"{key} must be {kind}")
         for key in ("vid", "pid"):
             if not _HEX4.fullmatch(entry.get(key, "")):
-                _fail(path, where, f"{key} is required: 4 hex digits, e.g. {key} = \"303a\" (see lsusb)")
+                fail(path, where, f"{key} is required: 4 hex digits, e.g. {key} = \"303a\" (see lsusb)")
         if entry.get("id") not in ID_MODES:
-            _fail(path, where, 'id is required: "usb-serial" (the board presents itself) or "ask"')
+            fail(path, where, 'id is required: "usb-serial" (the board presents itself) or "ask"')
         read_id = entry.get("read_id", [])
         if not all(isinstance(a, str) for a in read_id) or (read_id == [] and "read_id" in entry):
-            _fail(path, where, 'read_id is a list of arguments, e.g. ["esptool.py", "--port", "{port}", "read_mac"]')
+            fail(path, where, 'read_id is a list of arguments, e.g. ["esptool.py", "--port", "{port}", "read_mac"]')
         reset = entry.get("reset")
         if isinstance(reset, str) and reset != "rts":
-            _fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
+            fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
         if isinstance(reset, list) and (not reset or not all(isinstance(a, str) for a in reset)):
-            _fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
+            fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
         for key_name, templates in (("read_id", read_id), ("reset", reset if isinstance(reset, list) else [])):
             for template in templates:
                 for key in placeholders(template):
                     if key != "port":
-                        _fail(path, where, f"{key_name}: unknown value {{{key}}} (known: {{port}})")
+                        fail(path, where, f"{key_name}: unknown value {{{key}}} (known: {{port}})")
         types[name] = BoardType(name, entry.get("help", ""), entry["vid"].lower(), entry["pid"].lower(),
                                 entry["id"], entry.get("id_hint", ""), tuple(read_id),
                                 entry.get("read_id_resets", True), source,
@@ -155,20 +142,11 @@ def parse_types(path, entries, source):
 
 def parse_roles(path, entries):
     """The roles a project allows: [[roles]] entries with name and help."""
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        _fail(path, "roles", "must be a list of entries: [[roles]]")
     roles = {}
-    for number, entry in enumerate(entries, 1):
-        name = entry.get("name")
-        if not isinstance(name, str) or not NAME.fullmatch(name):
-            _fail(path, f"roles entry {number}", "name is required: letters, digits, - and _")
-        if name in roles:
-            _fail(path, f"role '{name}'", "this name is used twice")
-        for key, value in entry.items():
-            if key not in ("name", "help"):
-                _fail(path, f"role '{name}'", f"unknown key '{key}' (allowed: help, name)")
-            if not isinstance(value, str):
-                _fail(path, f"role '{name}'", f"{key} must be a string")
+    for name, where, entry in named(path, "roles", entries, "role"):
+        known(path, where, entry, ("name", "help"))
+        if not isinstance(entry.get("help", ""), str):
+            fail(path, where, "help must be a string")
         roles[name] = entry.get("help", "")
     return roles
 
@@ -201,30 +179,21 @@ def load():
     path = boards_path()
     if not path.is_file():
         return {}
-    entries = config.load(path, "boards").get("boards", [])
-    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
-        _fail(path, "boards", "must be a list of entries: [[boards]]")
     collection, ids = {}, set()
-    for number, entry in enumerate(entries, 1):
-        for key in _BOARD_KEYS:
+    for name, where, entry in named(path, "boards", config.load(path, "boards").get("boards", []), "board"):
+        known(path, where, entry, _BOARD_KEYS)
+        for key in ("type", "id"):
             if not isinstance(entry.get(key), str) or not entry[key]:
-                _fail(path, f"boards entry {number}", f"{key} is required (a string)")
-        for key in entry:
-            if key not in _BOARD_KEYS + ("note",):
-                _fail(path, f"board '{entry['name']}'", f"unknown key '{key}' (allowed: id, name, note, type)")
+                fail(path, where, f"{key} is required (a string)")
         note = entry.get("note", "")
         if not isinstance(note, str):
-            _fail(path, f"board '{entry['name']}'", "note must be a string")
+            fail(path, where, "note must be a string")
         if check_note(note):
-            _fail(path, f"board '{entry['name']}'", check_note(note))
-        if not NAME.fullmatch(entry["name"]):
-            _fail(path, f"boards entry {number}", "name: letters, digits, - and _")
-        if entry["name"] in collection:
-            _fail(path, f"board '{entry['name']}'", "this name is used twice")
+            fail(path, where, check_note(note))
         if entry["id"].casefold() in ids:
-            _fail(path, f"board '{entry['name']}'", "its id is used by another board too")
+            fail(path, where, "its id is used by another board too")
         ids.add(entry["id"].casefold())
-        collection[entry["name"]] = Board(entry["name"], entry["type"], entry["id"], note)
+        collection[name] = Board(name, entry["type"], entry["id"], note)
     return collection
 
 
