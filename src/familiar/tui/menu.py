@@ -6,11 +6,11 @@ what to do."""
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
-from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .tabs import MAX_TABS
+from .window import Window
 
 # (title, items): an item is (action, label); the action is a method action_<name> of the app. A title with an action
 # in place of the items does it at once.
@@ -23,7 +23,9 @@ MENUS = (
                ("role_remove", "Remove a role"))),
     ("Boards", (("history", "History"),)),
     ("View", (("refresh", "Refresh  F5"), ("zoom", "Zoom the output  z"),
-              ("close_ended", "Close what ended  X"), ("next_panel", "Scripts, pipelines  c"))),
+              ("move_output", "Move the output to a tab  t"),
+              ("rename_tab", "Rename the tab"), ("close_ended", "Close what ended  X"),
+              ("next_panel", "Scripts, pipelines  c"))),
     ("Settings", (("paths", "Paths"), ("config_check", "Check the configuration"),
                   ("trust", "Trust the configuration"), ("doctor", "Check the setup (doctor)"))),
     ("Help", (("keys", "Keys  F1"), ("about", "About familiar"))),
@@ -99,7 +101,7 @@ class TopBar(Horizontal):
         self._fit()
 
     def _fit(self):
-        tabs = {tab.number: f"{tab.number}: {short(tab.name)}" for tab in self.tabs}
+        tabs = {tab.number: f"{tab.number}: {short(tab.name)}".rstrip() for tab in self.tabs}
         state = {name: self.texts[name] for name in self.STATE if self.texts.get(name)}
 
         def too_wide():  # 4: the spaces around a text and the line before it; 2: a dot
@@ -133,7 +135,7 @@ class TopBar(Horizontal):
         return (" ●" if self.lit or not tab.alert else "  ", "$error" if tab.dot == "failed" else "$foreground")
 
 
-class MenuScreen(ModalScreen):
+class MenuScreen(Window):
     """The menu under its button: on the left what it is about, on the right what can be done with the highlighted
     one. Right or Enter goes in, Left or Esc goes back; Esc on the left, or a click elsewhere, closes it. Dismissed
     with the chosen action, or None."""

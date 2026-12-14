@@ -51,14 +51,20 @@ class Tiles(Grid):
 
 
 class Tab:
-    """A tab: its number (the key that shows it), its name, its outputs in the order they came, and their Tiles."""
+    """A tab: its number (the key that shows it), its name, its outputs in the order they came, and their Tiles.
+    made_for: the pipeline it was opened for, whose runs come to it also under another name; None: the user made it."""
 
-    def __init__(self, number, name):
-        self.number, self.name = number, name
+    def __init__(self, number, name, made_for=None):
+        self.number, self.name, self.made_for = number, name, made_for
         self.outputs = []
         self.selected = None  # the Output of the tile chosen
         self.alert = False  # something failed in it while another tab was shown
         self.tiles = Tiles()
+
+    @property
+    def title(self):
+        """Its number and its name, as the user sees them: "1: monitors", or "1:" without a name."""
+        return f"{self.number}: {self.name}".rstrip()
 
     @property
     def dot(self):

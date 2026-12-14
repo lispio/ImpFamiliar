@@ -28,7 +28,7 @@ from .. import __version__, actions, boards, config, context, log, profiles, pro
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_sections, history_screen, presents_itself)
-from .dialogs import OptionsScreen, OutputsScreen, ProfileScreen
+from .dialogs import OptionsScreen, OutputsScreen, ProfileScreen, TabNameScreen
 from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
@@ -82,7 +82,7 @@ class FamiliarApp(App):
                 Binding("h", "board_history", "History of the board", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
-                ("s", "stop", "Stop"), ("x", "close_output", "Close"),
+                ("s", "stop", "Stop"), ("x", "close_output", "Close"), ("t", "move_output", "Move to tab"),
                 Binding("X", "close_ended", "Close what ended", show=False),
                 *(Binding(str(number), f"tab({number})", show=False) for number in range(MAX_TABS)),
                 ("z", "zoom", "Zoom"), ("c", "next_panel", "Scripts/pipelines"),
@@ -1084,11 +1084,14 @@ class FamiliarApp(App):
         return self.tab.selected
 
     async def _new_output(self, ui, title, tab_name=None):
-        """A new Output of the action of ui, chosen in its tab: the one called tab_name (a new one if there is none),
+        """A new Output of the action of ui, chosen in its tab: the one made for tab_name (a new one if there is none),
         or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile."""
         self.outputs_made += 1
         output = Output(self.outputs_made, title, ui)
-        tab = self._tab_for(tab_name)
+        tab = self.tabs[0]
+        if tab_name is not None:
+            tab = (next((t for t in self.tabs if t.made_for == tab_name), None) or self._new_tab(tab_name, tab_name)
+                   or tab)  # no number left: Main
         tab.outputs.append(output)
         tab.selected = output
         ui.output = TabOutput(self, output)
@@ -1097,15 +1100,15 @@ class FamiliarApp(App):
         self._show_tabs()
         return ui.output
 
-    def _tab_for(self, name):
-        """The tab called name, or a new one with the first free number; Main without a name, or with no number left."""
-        free = sorted(set(range(MAX_TABS)) - {tab.number for tab in self.tabs})
-        found = next((tab for tab in self.tabs[1:] if tab.name == name), None)
-        if found is None and name is not None and free:
-            found = Tab(free[0], name)
-            self.tabs.append(found)
-            self.tabs.sort(key=lambda tab: tab.number)
-        return found or self.tabs[0]
+    def _new_tab(self, name, made_for=None):
+        """A new tab with the first free number, or None when there is none left."""
+        number = next((n for n in range(MAX_TABS) if n not in [tab.number for tab in self.tabs]), None)
+        if number is None:
+            return None
+        tab = Tab(number, name, made_for)
+        self.tabs.append(tab)
+        self.tabs.sort(key=lambda tab: tab.number)
+        return tab
 
     async def _show_tab(self, tab):
         """tab on the screen. The tiles of the others are only hidden: every action goes on, its lines too."""
@@ -1361,28 +1364,81 @@ class FamiliarApp(App):
         if output.state == "running":
             self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
             return
-        await self._close([output])
+        await self._take_out(self.tab, [output])
 
     async def action_close_ended(self):
         """Close every output of the tab shown that does not run."""
-        await self._close([output for output in self.tab.outputs if output.state != "running"])
+        await self._take_out(self.tab, [output for output in self.tab.outputs if output.state != "running"])
 
-    async def _close(self, outputs):
-        """Close outputs of the tab shown; without outputs left it goes too (Main stays)."""
+    async def _take_out(self, tab, outputs, then=None):
+        """Take outputs out of tab; without outputs left it goes too (Main stays), and then, or Main, is shown."""
         if not outputs:
             return
-        tab, self.zoomed = self.tab, False
+        shown = tab is self.tab
+        if shown:
+            self.zoomed = False
         tab.outputs = [output for output in tab.outputs if output not in outputs]
         if tab.selected in outputs:
             tab.selected = tab.outputs[-1] if tab.outputs else None
         if tab.outputs or tab is self.tabs[0]:
             for tile in [tile for tile in tab.tiles.query(Tile) if tile.output in outputs]:
                 await tile.remove()
-            await self._show_tab(self.tab)
+            then = tab
+        else:
+            self.tabs.remove(tab)
+            await tab.tiles.remove()
+        await self._show_tab(then or self.tabs[0] if shown else self.tab)
+
+    def action_move_output(self):
+        """The tile chosen to another tab, or to a new one; its action goes on, and the user stays in this tab."""
+        output, source = self.selected, self.tab
+        if output is None:
+            self.notify("no output to move", severity="warning")
             return
-        self.tabs.remove(tab)
-        await self._show_tab(self.tabs[0])
-        await tab.tiles.remove()
+        others = [tab for tab in self.tabs if tab is not source]
+
+        async def move(target):
+            target.outputs.append(output)
+            target.selected = output
+            await self._take_out(source, [output], target)
+            self.notify(f"{output.title_text}: in the tab {target.title}")
+
+        async def named(name):
+            if name is not None:
+                await move(self._new_tab(name))
+
+        def ask_name():
+            self.push_screen(TabNameScreen("a new tab: its name (empty: only its number)",
+                                           [tab.name for tab in self.tabs]), named)
+
+        async def chosen(index):
+            if index is None:
+                return
+            if index < len(others):
+                await move(others[index])
+            else:
+                ask_name()
+
+        if others:
+            new = ["+ new tab"] if len(self.tabs) < MAX_TABS else []
+            self.push_screen(ChooseScreen(f"Move {output.title_text} to the tab:",
+                                          [tab.title for tab in others] + new), chosen)
+        else:
+            ask_name()
+
+    def action_rename_tab(self):
+        tab = self.tab
+        if tab is self.tabs[0]:
+            self.notify("Main keeps its name: show the tab to rename first", severity="warning")
+            return
+
+        def answered(name):
+            if name is not None:
+                tab.name = name
+                self._show_tabs()
+
+        self.push_screen(TabNameScreen(f"a new name for the tab {tab.title}",
+                                       [t.name for t in self.tabs if t is not tab], tab.name), answered)
 
     async def action_quit(self):
         names = [ui.name for ui in self.running]

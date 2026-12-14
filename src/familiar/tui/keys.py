@@ -48,6 +48,8 @@ KEYS = (  # a tab for each
                      "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "
                      "you go there)"),
           ("Click", "on a tile: chooses it (Tab too)"),
+          ("t", "move the tile chosen to another tab, or to a new one; what runs in it goes on (the name of a tab: the "
+                "menu View, Rename the tab)"),
           ("z", "zoom: the tile chosen in the whole window, again z: back; the other actions go on, the keys "
                 "of the panels (r, d, m, a, ...) do nothing meanwhile"),
           ("x", "close the tile chosen (not while it runs); a tab goes with its last one"),

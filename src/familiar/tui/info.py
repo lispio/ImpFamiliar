@@ -9,8 +9,9 @@ from typing import NamedTuple
 from textual.app import ComposeResult
 from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
 from textual.content import Content
-from textual.screen import ModalScreen
 from textual.widgets import Button, Static, TabbedContent, TabPane, Tabs
+
+from .window import Window
 
 
 class Row(NamedTuple):
@@ -42,7 +43,7 @@ def tilde(text):
     return re.sub(rf"(?<![\w/.~-]){re.escape(home)}(?![\w.-])", "~", str(text))
 
 
-class InfoScreen(ModalScreen):
+class InfoScreen(Window):
     """A title and lines of text, or Sections; end: (text, kind), the result, always in sight under them. tabs: each
     section in a tab (Left, Right, a click). Closed with Close, Esc or Enter; what does not fit scrolls (Left, Right
     for a Drawing in a window without tabs).

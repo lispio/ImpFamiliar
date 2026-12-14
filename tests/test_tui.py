@@ -15,7 +15,7 @@ from familiar import __version__, actions, boards, history, log, ports, profiles
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp  # noqa: E402
-from familiar.tui.dialogs import OptionsScreen, OutputsScreen, ProfileScreen  # noqa: E402
+from familiar.tui.dialogs import OptionsScreen, OutputsScreen, ProfileScreen, TabNameScreen  # noqa: E402
 from familiar.tui.paths import PathsScreen, PathScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
@@ -2710,6 +2710,130 @@ def test_an_output_of_main_does_not_take_the_user_from_another_tab(open_ctx, pip
         await pilot.press("0")
         await until(pilot, lambda: app.tab.number == 0)
         assert app.selected.title_text == "late" and app.selected.lines() == ["hello"]
+
+    drive(open_ctx(), scenario)
+
+
+async def new_tab(app, pilot, name):
+    """t, + new tab when there are other tabs already, and its name."""
+    await pilot.press("t")
+    await until(pilot, lambda: isinstance(app.screen, (ChooseScreen, TabNameScreen)))
+    if isinstance(app.screen, ChooseScreen):
+        await pilot.press("end", "enter")
+        await until(pilot, lambda: isinstance(app.screen, TabNameScreen))
+    app.screen.query_one(Input).value = name
+    await pilot.press("enter")
+
+
+def test_t_moves_a_monitor_to_a_new_tab_where_it_goes_on_and_back(open_ctx, runs, board_writes):
+    port = board_writes(b"one\n")
+
+    async def scenario(app, pilot):
+        await pilot.press("t")
+        assert "no output to move" in app.notified
+        await pilot.press("m")
+        await until(pilot, lambda: shown_tab(app) is not None and "one" in shown_tab(app).lines())
+        monitor = app.selected
+        await new_tab(app, pilot, "monitors")
+        await until(pilot, lambda: tabs(app) == [(0, "Main", None, 0), (1, "monitors", "running", 1)])
+        assert app.tab.number == 0 and app.query_one("#panels").display  # the user stays
+        port.pieces.append(b"two\n")
+        await until(pilot, lambda: "two" in monitor.lines())
+        await pilot.press("1")
+        await until(pilot, lambda: app.tab.number == 1)
+        await until(pilot, lambda: monitor.log is not None
+                    and [line.text.rstrip() for line in monitor.log.lines] == monitor.lines())  # all, on the screen
+        await pilot.press("t")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == ["0: Main", "+ new tab"]
+        await pilot.press("enter")
+        await until(pilot, lambda: tabs(app) == [(0, "Main", "running", 1)])  # the empty tab is gone
+        assert app.tab.number == 0 and app.selected is monitor
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_double_click_in_a_window_chooses_once(open_ctx, runs):
+    async def scenario(app, pilot):
+        app._new_tab("monitors")
+        await pilot.press("d")
+        await ended(pilot, app)
+        await pilot.press("t")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.click(OptionList, offset=(3, 1), times=2)
+        await until(pilot, lambda: len(app.tabs[1].outputs) == 1)
+        await pilot.pause()
+        assert tabs(app) == [(0, "Main", None, 0), (1, "monitors", None, 1)] and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_window_does_not_close_the_one_that_came_over_it(open_ctx):
+    async def scenario(app, pilot):
+        under, over = InfoScreen("under", ()), InfoScreen("over", ())
+        app.push_screen(under)
+        app.push_screen(over)
+        await pilot.pause()
+        under.dismiss(None)
+        await pilot.pause()
+        assert app.screen is over and len(app.screen_stack) == 3
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_tab_name_must_be_new_and_a_renamed_tab_still_gets_its_pipeline(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "rename_tab")
+        await until(pilot, lambda: any("Main keeps its name" in m for m in app.notified))
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("r")
+        await ended(pilot, app)
+        await from_menu(app, pilot, "rename_tab")
+        await until(pilot, lambda: isinstance(app.screen, TabNameScreen))
+        assert app.screen.query_one(Input).value == "pipeline good"
+        app.screen.query_one(Input).value = "Main"
+        await pilot.press("enter")
+        await pilot.pause()
+        assert str(app.screen.query_one("#error", Static).content) == "there is a tab Main already"
+        app.screen.query_one(Input).value = "smoke"
+        await pilot.press("enter")
+        await until(pilot, lambda: tabs(app)[1] == (1, "smoke", None, 1))
+        await pilot.press("0")
+        await until(pilot, lambda: app.tab.number == 0)
+        await pilot.press("r")
+        await until(pilot, lambda: len(app.outputs) == 2)
+        await ended(pilot, app)
+        assert tabs(app) == [(0, "Main", None, 0), (1, "smoke", None, 2)]
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_tab_without_a_name_is_its_number(open_ctx, runs):
+    async def scenario(app, pilot):
+        for number in (1, 2):
+            await pilot.press("d")
+            await until(pilot, lambda: len(app.outputs) == number)
+            await ended(pilot, app)
+            await new_tab(app, pilot, "")
+            await until(pilot, lambda: len(app.tabs) == number + 1 and not app.tabs[0].outputs)
+        assert [str(app.query_one(f"#bar-tab-{n}", Button).label) for n in (1, 2)] == ["│ 1:", "│ 2:"]
+
+    drive(open_ctx(), scenario)
+
+
+def test_with_every_number_taken_there_is_no_new_tab(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        for number in range(1, 10):
+            app._new_tab(f"tab {number}")
+        await to_pipelines(app, pilot, "good")
+        await pilot.press("r")  # no tab left for it: Main
+        await ended(pilot, app)
+        assert app.tab.number == 0 and len(app.tabs) == 10 and len(app.tab.outputs) == 1
+        await pilot.press("t")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == [f"{n}: tab {n}" for n in range(1, 10)]
 
     drive(open_ctx(), scenario)
 

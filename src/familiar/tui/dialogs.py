@@ -6,14 +6,14 @@ import shlex
 
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
-from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Input, SelectionList, Static
 
 from .. import runner
 from ..errors import FamiliarError
+from .window import Window
 
 
-class Dialog(ModalScreen):
+class Dialog(Window):
     """A window with a form over the panels: its frame, title, fields and a row of buttons at the bottom; Esc closes it
     with None. Each dialog adds its fields and says what it is dismissed with."""
 
@@ -74,6 +74,49 @@ class ProfileScreen(Dialog):
 
     def _done(self):
         self.dismiss(tuple(self.query_one(f"#{key}", Input).value.strip() for key, _, _ in self.FIELDS))
+
+
+class TabNameScreen(Dialog):
+    """The name of a tab: dismissed with it (Enter, Save; it may be empty), or None (Esc, Cancel). taken: the
+    names of the other tabs; a wrong name is told here and the dialog stays."""
+
+    DEFAULT_CSS = """
+    TabNameScreen #error { color: $error; height: auto; }
+    """
+
+    def __init__(self, title, taken, name=""):
+        super().__init__()
+        self.title_text, self.taken, self.old = title, taken, name
+
+    def compose(self):
+        with Vertical():
+            yield Static(self.title_text, classes="title", markup=False)
+            yield Input(self.old, placeholder="e.g. monitors")
+            yield Static(id="error", markup=False)
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self._done()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "save":
+            self._done()
+        else:
+            self.dismiss(None)
+
+    def _done(self):
+        name = self.query_one(Input).value.strip()
+        if not name.isprintable():
+            self.query_one("#error", Static).update("a name is text without control characters")
+        elif name and name in self.taken:
+            self.query_one("#error", Static).update(f"there is a tab {name} already")
+        else:
+            self.dismiss(name)
 
 
 class OutputsScreen(Dialog):

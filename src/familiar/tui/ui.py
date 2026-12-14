@@ -10,15 +10,15 @@ in the terminal: No is the default, Esc is no.
 import threading
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.screen import ModalScreen
 from textual.widgets import Button, OptionList, Static
 
 from ..errors import UsageError
+from .window import Window
 
 WAIT_S = 0.1  # how often a waiting worker checks that the app is still there
 
 
-class ConfirmScreen(ModalScreen):
+class ConfirmScreen(Window):
     """The details (warnings, what would happen) and a question: dismissed with True (Yes) or False (No, Esc)."""
 
     BINDINGS = [("escape", "answer(False)", "No"), ("n", "answer(False)", "No"), ("y", "answer(True)", "Yes"),
@@ -73,7 +73,7 @@ class ConfirmScreen(ModalScreen):
         self.dismiss(answer)
 
 
-class ChooseScreen(ModalScreen):
+class ChooseScreen(Window):
     """A question and its options: dismissed with the index of the chosen one, or None (Esc)."""
 
     BINDINGS = [("escape", "dismiss", "Cancel")]

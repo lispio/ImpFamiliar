@@ -80,7 +80,8 @@ class ProjectScreen(InfoScreen):
         (devices.first() if devices else self.query_one("#close")).focus()
 
     def on_option_list_option_selected(self, event):
-        self.opened(event.option.id)
+        if self.is_active:  # a double click comes twice: one window
+            self.opened(event.option.id)
 
 
 class NewProjectScreen(Dialog):
