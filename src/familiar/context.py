@@ -44,6 +44,7 @@ class Context:
     cwd: Path = None
     ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
     mode: str = MODES[0]  # [familiar] mode of the user configuration
+    reconnect: str = ""  # [monitor] reconnect: how long a monitor that connects again waits, e.g. "10s"; "": no limit
     boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
 
     def emit(self, data, text):
@@ -121,6 +122,18 @@ def _folder(user, user_path, table):
     return folder
 
 
+def _reconnect(user, user_path):
+    text = user.get("monitor", {}).get("reconnect")
+    if text is None:
+        return ""
+    try:
+        runner.parse_duration(text)
+    except UsageError:
+        raise ConfigError(f"{user_path}: [monitor] reconnect must be a time like 10s or 5m; without it a monitor waits "
+                          "for its board without a limit") from None
+    return text
+
+
 def _boards_refresh(user, user_path):
     text = user.get("tui", {}).get("boards_refresh", BOARDS_REFRESH)
     try:
@@ -158,8 +171,8 @@ def open_context(options, environ=None, cwd=None):
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
     save_folder, history_folder = _folder(user, user_path, "save"), _folder(user, user_path, "history")
-    boards_refresh = _boards_refresh(user, user_path)
+    reconnect, boards_refresh = _reconnect(user, user_path), _boards_refresh(user, user_path)
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
                    options.debug, warn_after, save_folder, history_folder, flag_paths, cwd, mode=mode,
-                   boards_refresh=boards_refresh)
+                   reconnect=reconnect, boards_refresh=boards_refresh)

@@ -39,6 +39,7 @@ SCHEMAS = {
         "log": {"max_kib": int, "backups": int},
         "save": {"warn_after": str, "folder": str},
         "history": {"folder": str},
+        "monitor": {"reconnect": str},
         "tui": {"boards_refresh": str},
     },
     "profile": {

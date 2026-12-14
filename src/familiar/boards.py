@@ -217,6 +217,12 @@ def scan():
     return sorted(ports, key=lambda p: p.device)
 
 
+def find_again(port):
+    """The port of the same board now, or None: a board that connects again may get another port. It is known by its
+    USB serial number; one that does not present itself only by the port it was on."""
+    return next((p for p in scan() if (p.serial == port.serial if port.serial else p.device == port.device)), None)
+
+
 def types_of(port, types):
     """The types whose USB IDs the port has."""
     return [t for t in types.values() if (t.vid, t.pid) == (port.vid, port.pid)]

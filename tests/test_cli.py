@@ -209,6 +209,15 @@ def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
     assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
 
 
+def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):
+    assert open_ctx().reconnect == ""
+    user_config('[monitor]\nreconnect = "10s"\n')
+    assert open_ctx().reconnect == "10s"
+    user_config('[monitor]\nreconnect = "5"\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[monitor] reconnect must be a time like 10s or 5m" in err
+
+
 def test_board_note_and_board_list_with_it(capsys, monkeypatch):
     monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", "AA:01", "Espressif")])
     monkeypatch.setattr(ports, "holders", lambda device: [])

@@ -155,8 +155,17 @@ class TuiUi:
             self.output.note(f"familiar: {text}")
         self.app.from_thread(self.app.notify, text)
 
+    def waiting(self, on, text):
+        """A line in the tile and its mark, without a notification: a board that restarts in a loop would fill the
+        screen with them."""
+        self.output.note(f"familiar: {text}")
+        self.app.from_thread(self.app.mark_output, self.output.output, "waiting" if on else "running")
+
     def port_users(self, device):
         return self.app.port_users(device, self)
 
     def take_port(self, device, stop):
         return self.app.take_port(device, self, stop)
+
+    def release_port(self, device):
+        self.app.release_port(device, self)

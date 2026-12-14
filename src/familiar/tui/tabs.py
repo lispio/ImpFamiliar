@@ -69,5 +69,6 @@ class Tab:
     @property
     def dot(self):
         """What its dot says: "failed", "running", or None (no dot)."""
-        states = [output.state for output in self.outputs]
-        return "failed" if any(s in FAILED for s in states) else "running" if "running" in states else None
+        if any(output.state in FAILED for output in self.outputs):
+            return "failed"
+        return "running" if any(output.active for output in self.outputs) else None

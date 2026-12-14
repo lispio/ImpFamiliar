@@ -8,7 +8,8 @@ and interactive questions work as usual); with one they write to a pipe, so some
 
 A time limit (--duration) stops the running program: first politely (SIGTERM), after 5 s for good (SIGKILL).
 Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. a button of the TUI). None of them is
-a failure of the program, so they have their own results.
+a failure of the program, so they have their own results. The programs it has started (west starts esptool) are
+stopped with it: they would go on without it and keep the port of the board.
 
 A view without a terminal (the TUI) asks for the output always through the pipe (direct=False): then programs that
 ask questions themselves cannot be answered, and some drop their colours.
@@ -16,18 +17,21 @@ ask questions themselves cannot be answered, and some drop their colours.
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from .errors import FamiliarError, UsageError
 
 _DURATION = re.compile(r"([1-9][0-9]*)([smhd])")
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 STOP_WAIT_S = 5
+PROC = Path("/proc")
 POLL_S = 0.1  # how often a running program is checked for a stop from the view
 
 
@@ -71,13 +75,57 @@ def _copy(stream, out, save):
             save.flush()
 
 
+def _processes():
+    """The running processes: {pid: (pid of its parent, start time)}; empty without /proc. A pid is used again after
+    its process ends, the pid with the start time is not."""
+    found = {}
+    for path in PROC.glob("[0-9]*/stat"):
+        try:
+            fields = path.read_text(errors="replace").rpartition(")")[2].split()  # the name before may have spaces
+        except OSError:  # it has just ended
+            continue
+        if fields[0] != "Z":  # ended, its parent has not taken the exit code yet
+            found[int(path.parent.name)] = (int(fields[1]), fields[19])
+    return found
+
+
+def _started_by(pid):
+    """The programs a program has started, and those they have started: {pid: start time}."""
+    processes = _processes()
+    found, parents = {}, {pid}
+    while parents:
+        parents = {p for p, (parent, _) in processes.items() if parent in parents and p not in found}
+        found.update((p, processes[p][1]) for p in parents)
+    return found
+
+
+def _still_running(started):
+    processes = _processes() if started else {}
+    return {pid: start for pid, start in started.items() if pid in processes and processes[pid][1] == start}
+
+
+def _signal(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except OSError:  # it has ended, or it belongs to another user (sudo)
+            pass
+
+
 def _stop(proc):
+    """End the program and the programs it has started."""
+    started = _started_by(proc.pid)  # before it ends: later nothing says whose they were
+    deadline = time.monotonic() + STOP_WAIT_S
     proc.terminate()
+    _signal(started, signal.SIGTERM)
     try:
         proc.wait(timeout=STOP_WAIT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+    while (started := _still_running(started)) and time.monotonic() < deadline:
+        time.sleep(POLL_S)
+    _signal(started, signal.SIGKILL)
 
 
 def _join(reader):

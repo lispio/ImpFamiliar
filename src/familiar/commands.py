@@ -386,7 +386,7 @@ def board_identify(ctx, args):
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
-                                   args.duration, args.yes, args.extra)
+                                   args.duration, args.yes, args.extra, reconnect=args.reconnect)
     return _exit_code(status)
 
 
@@ -563,6 +563,9 @@ COMMANDS = (
         Param("--baud", "the speed of the port (default: 115200)", type=int, default=115200),
         Param("--reset", "restarts the board (interrupts what runs on it), to see its start: after a yes, with "
               "the reset of its board type", type=bool),
+        Param("--reconnect", "when the board goes away, wait for it and go on; with TIME (10s, 5m) at most that long "
+              "each time, then it is an error; without TIME: [monitor] reconnect, or no limit", optional=True,
+              metavar="TIME"),
         *_OUTPUT_PARAMS,
         Param("--yes", "answer yes, e.g. to stop a familiar monitor that uses the port (for scripts)", type=bool),
     )),

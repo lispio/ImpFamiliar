@@ -7,6 +7,7 @@ import stat
 import threading
 import time
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 
@@ -110,6 +111,33 @@ def test_duration_stops_the_program(tmp_path):
     result, out, saved = run_saved([["sleep", "10"], ["echo", "never"]], tmp_path, duration=1)
     assert result.status == "stopped" and result.step == 1
     assert "never" not in out
+
+
+def _ended(pid):
+    """Whether a process ends within a moment (a killed one may need it)."""
+    for _ in range(20):
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z":
+                return True
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_stop_ends_also_the_programs_the_program_has_started(tmp_path):
+    started = time.monotonic()
+    result, out, saved = run_saved([["sh", "-c", "sleep 30 & echo $!; wait"]], tmp_path, duration=1)
+    assert result.status == "stopped"
+    assert time.monotonic() - started < 1 + runner.STOP_WAIT_S  # they were asked, so nothing waits for the kill
+    assert _ended(int(out))
+
+
+def test_a_started_program_that_does_not_want_to_end_is_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "STOP_WAIT_S", 0.5)
+    stubborn = "(trap '' TERM; exec sleep 30) & echo $!; wait"  # exec keeps the ignored signal
+    result, out, saved = run_saved([["sh", "-c", stubborn]], tmp_path, duration=1)
+    assert result.status == "stopped" and _ended(int(out))
 
 
 def test_missing_program(tmp_path):

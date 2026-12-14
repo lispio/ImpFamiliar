@@ -268,9 +268,9 @@ def _port_now(ctx, target):
     itself: the same port. None when it does not come back in time, or the user stops the pipeline."""
     deadline = time.monotonic() + PORT_WAIT_S
     while not ctx.ui.stop.is_set():
-        for port in boards.scan():
-            if port.serial == target.port.serial if target.port.serial else port.device == target.port.device:
-                return port
+        port = boards.find_again(target.port)
+        if port is not None:
+            return port
         if time.monotonic() >= deadline:
             return None
         time.sleep(POLL_S)

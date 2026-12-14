@@ -1042,16 +1042,14 @@ def test_without_a_history_the_window_says_so_and_an_unknown_board_has_none(open
 # --- the monitor: m, M ------------------------------------------------------------------------------------------------
 
 class FakeSerial:
-    """A port in place of a real one: read gives the pieces, then nothing (or the board goes away: gone)."""
+    """A port in place of a real one: read gives the pieces, then nothing."""
 
-    def __init__(self, pieces, gone=False):
-        self.pieces, self.gone, self.closed = list(pieces), gone, False
+    def __init__(self, pieces):
+        self.pieces, self.closed = list(pieces), False
 
     def read(self, size):
         if self.pieces:
             return self.pieces.pop(0)
-        if self.gone:
-            raise serial.SerialException("the device went away")
         time.sleep(0.02)
         return b""
 
@@ -1061,9 +1059,9 @@ class FakeSerial:
 
 @pytest.fixture
 def board_writes(monkeypatch, lab):
-    """board_writes(*pieces, gone=False): what desk writes to the monitor; the fake port is returned."""
-    def make(*pieces, gone=False):
-        port = FakeSerial(pieces, gone)
+    """board_writes(*pieces): what desk writes to the monitor; the fake port is returned."""
+    def make(*pieces):
+        port = FakeSerial(pieces)
         monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: port)
         return port
     return make
@@ -1285,16 +1283,62 @@ def test_z_hides_the_panels_and_their_keys_do_nothing_meanwhile(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
-def test_a_board_that_goes_away_ends_the_monitor_and_says_so(open_ctx, runs, board_writes):
-    board_writes(b"last words\n", gone=True)
+@pytest.fixture
+def desk_leaves(lab, monkeypatch):
+    """desk writes "last words" and goes away; desk_leaves(): it is back, and writes "here again"."""
+    def gone(size):
+        lab.remove(ESP)
+        raise serial.SerialException("the device went away")
+
+    first, second = FakeSerial([b"last words\n"]), FakeSerial([b"here again\n"])
+    first.read = lambda size: first.pieces.pop(0) if first.pieces else gone(size)
+    opened = [first, second]
+    monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: opened.pop(0))
+    return lambda: lab.append(ESP)
+
+
+def test_a_monitor_waits_for_its_board_and_goes_on_in_the_same_tile(open_ctx, runs, desk_leaves):
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: app.selected is not None and app.selected.state == "waiting")
+        output = app.selected
+        assert output.lines()[-2:] == ["last words",
+                                       "familiar: monitor: desk (role nexus) went away: waiting for it (s ends it)"]
+        assert str(app.query_one(Tile).border_title) == "↻ monitor desk" and app.tab.dot == "running"
+        await pilot.press("x")  # it has not ended
+        assert "monitor desk is running: stop it first (s)" in app.notified and app.outputs == [output]
+        assert app.port_users("/dev/ttyACM0", None) == []  # something else may use the port meanwhile
+        desk_leaves()
+        await until(pilot, lambda: output.lines()[-1] == "here again")
+        assert output.state == "running" and app.port_users("/dev/ttyACM0", None) == [("monitor desk", True)]
+        assert not any("went away" in text for text in app.notified)
+        await pilot.press("s")
+        assert (await ended(pilot, app)).state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def test_s_ends_a_monitor_that_waits(open_ctx, runs, desk_leaves):
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: app.selected is not None and app.selected.state == "waiting")
+        await pilot.press("s")
+        await until(pilot, lambda: app.selected.state == "interrupted" and not app.busy)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_board_that_does_not_come_back_in_time_is_an_error(open_ctx, runs, desk_leaves):
+    ctx = open_ctx()
+    ctx.reconnect = "1s"
 
     async def scenario(app, pilot):
         await pilot.press("m")
-        tab = await ended(pilot, app)
-        assert tab.state == "disconnected"
-        assert tab.lines()[-2:] == ["last words", "familiar: monitor: desk (role nexus) went away (disconnected)"]
+        await until(pilot, lambda: app.selected is not None and app.selected.state == "disconnected")
+        assert app.selected.lines()[-1] == "familiar: monitor: desk (role nexus) did not come back within 1s"
+        assert app.tab.dot == "failed"
 
-    drive(open_ctx(), scenario)
+    drive(ctx, scenario)
 
 
 def test_o_monitors_with_a_save_and_stops_after_the_time(open_ctx, runs, board_writes, home):
@@ -2679,7 +2723,7 @@ def test_the_dot_of_a_tab_says_what_happens_in_it_and_an_error_blinks_until_it_i
         assert app.tab.dot == "running" and label() == "│ 1: pipeline slow ●"
         await pilot.press("0")
         await pilot.pause()
-        app._mark(output, "failed")  # as when a step fails
+        app.mark_output(output, "failed")  # as when a step fails
         assert app.tabs[1].dot == "failed" and app.tabs[1].alert
         await until(pilot, lambda: label() == "│ 1: pipeline slow  ")
         await until(pilot, lambda: label() == "│ 1: pipeline slow ●")

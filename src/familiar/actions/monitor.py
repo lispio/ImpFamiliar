@@ -1,10 +1,23 @@
 # SPDX-License-Identifier: Apache-2.0
-"""familiar board monitor: what a board writes to its serial port, read only; a restart only when asked for."""
+"""familiar board monitor: what a board writes to its serial port, read only; a restart only when asked for.
 
+With reconnect it outlives its board: when the board goes away (a cable, a reset of a board whose USB is in the
+processor itself), the monitor looks for it every RECONNECT_POLL_S and goes on when it is there again, on any port,
+in the same save file, with the gap marked. Only the computer looks for the port, the board is not asked anything.
+What the board writes before its port is open again is lost. The port is free meanwhile: something else may flash the
+board, and the monitor goes on after that.
+"""
+
+import time
+from dataclasses import replace
+
+from .. import boards, ports, project, runner
 from .. import monitor as serial_monitor
-from .. import project, runner
 from ..errors import FamiliarError, UsageError
 from . import board, history, running
+
+RECONNECT_POLL_S = 0.1  # how often a monitor looks for its board
+BUSY_POLL_S = 0.5  # the same, while something else uses its port: finding that out takes longer
 
 
 def reset_warnings(how):
@@ -18,15 +31,72 @@ def reset_warnings(how):
     return []
 
 
+def _wait_for(ctx, chosen, baud, limit, ends):
+    """Wait until the board is there again, its port is free and opens: (None, its Target now, the open port). Else
+    (status, why, None): "stopped" at the time ends, "interrupted", or "disconnected" after limit seconds. limit,
+    ends: None without one; why: what is wrong with the port, when it is there."""
+    until = None if limit is None else time.monotonic() + limit
+    there, why, pause = True, "", RECONNECT_POLL_S  # there: the port was there at the last look
+    while True:
+        try:
+            if ctx.ui.stop.wait(pause):
+                return "interrupted", why, None
+        except KeyboardInterrupt:
+            return "interrupted", why, None
+        now = time.monotonic()
+        if ends is not None and now >= ends:
+            return "stopped", why, None
+        if until is not None and now >= until:
+            return "disconnected", why, None
+        port, was_there = boards.find_again(chosen.port), there
+        there, pause = port is not None, RECONNECT_POLL_S
+        if port is None:
+            why = ""
+            continue
+        users = [name for name, _ in ctx.ui.port_users(port.device)]
+        if was_there and not users:  # a port that has just come is free: opened at once, to lose as little as possible
+            users = [holder.name for holder in ports.holders(port.device)]
+        try:
+            if users:
+                pause = BUSY_POLL_S
+                raise FamiliarError(f"port {port.device} is in use by {', '.join(users)}")
+            ctx.ui.take_port(port.device, [])
+            try:
+                return None, replace(chosen, port=port), serial_monitor.open_port(port.device, baud)
+            except FamiliarError:
+                ctx.ui.release_port(port.device)
+                raise
+        except FamiliarError as e:
+            why = str(e)
+
+
+def _waiting_text(ctx, chosen, limit_text):
+    text = f"monitor: {chosen.describe()} went away: waiting for it" + (f", at most {limit_text}" if limit_text else "")
+    if not chosen.port.serial:
+        text += f"; it does not present itself, so any board on {chosen.port.device} is taken for it"
+    return f"{text} ({ctx.ui.stop_key} ends it)"
+
+
+def _mark_gap(save_file, text):
+    """A line of familiar in the save file, so a gap in the time of its lines has its reason."""
+    if save_file is not None:
+        save_file.write(runner.stamp() + f" --- familiar: {text} ---\n".encode())
+        save_file.flush()
+
+
 def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, save=None, duration=None,
-          duration_text=None, yes=False, also_extra=False, chosen=None, pipeline=None):
+          duration_text=None, yes=False, also_extra=False, chosen=None, pipeline=None,
+          reconnect=None):
     """Show what the board writes, to ctx.ui.output, until the time is up ("stopped"), a stop ("interrupted") or
     the board goes away ("disconnected"). reset: restart it on purpose with the reset of its type, after a yes;
     save: the file of --save ("" for a new one, None without); also_extra: --extra. chosen: the board, when it is
     chosen already (pick.Target); pipeline: the name of the one this is a step of, which has asked before its first
-    step."""
+    step; reconnect: when the board goes away, wait for it and go on: None: no, the monitor ends; a time ("10s"): at
+    most that long each time; "": [monitor] reconnect of the user configuration, or no limit."""
     if baud < 1:
         raise UsageError("--baud must be a positive number, e.g. 115200")
+    limit_text = reconnect or ctx.reconnect
+    limit = runner.parse_duration(limit_text) if reconnect is not None and limit_text else None
     chosen = chosen or board.target(ctx, None, board_name, role, port, also_extra)
     how = board.reset_of(ctx, chosen) if reset else None
     warnings = reset_warnings(how) if pipeline is None else []
@@ -44,15 +114,39 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     save_file = running.open_save(ctx, ("monitor", name), save, duration, True)
     ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; {ctx.ui.stop_key} ends it")
     ctx.log.info("monitor: %s", chosen.describe())
+    ends, left, why = time.monotonic() + duration if duration else None, duration, ""
     try:
         with history.use(ctx, "monitor", chosen, pipeline=pipeline) as outcome:
-            status = serial_monitor.run(opened, ctx.ui.output, save_file, duration, ctx.ui.stop)
+            while True:
+                status = serial_monitor.run(opened, ctx.ui.output, save_file, left, ctx.ui.stop)
+                if status != "disconnected" or reconnect is None:
+                    break
+                opened.close()  # at once: else the board may get another port
+                ctx.ui.release_port(chosen.port.device)
+                gone = time.monotonic()
+                _mark_gap(save_file, "the board went away")
+                ctx.ui.waiting(True, _waiting_text(ctx, chosen, limit_text))
+                ctx.log.info("monitor: %s: disconnected, waiting for it", chosen.describe())
+                status, found, again = _wait_for(ctx, chosen, baud, limit, ends)
+                if status is not None:
+                    why = found
+                    break
+                chosen, opened, away = found, again, time.monotonic() - gone
+                _mark_gap(save_file, f"connected again after {away:.1f} s")
+                ctx.ui.waiting(False, f"monitor: {chosen.describe()} is connected again on {chosen.port.device}, after "
+                                      f"{away:.1f} s")
+                ctx.log.info("monitor: %s: connected again after %.1f s", chosen.describe(), away)
+                left = max(ends - time.monotonic(), 0.001) if ends is not None else None  # 0 would be: no end
             outcome["result"] = status
     finally:
         opened.close()
         if save_file is not None:
             save_file.close()
-    if status == "disconnected":
+    if status == "disconnected" and reconnect is not None:
+        ctx.ui.notice(f"monitor: {chosen.describe()} did not come back within {limit_text}"
+                      + (f": {why}" if why else ""))
+        ctx.log.info("monitor: %s: did not come back within %s", chosen.describe(), limit_text)
+    elif status == "disconnected":
         ctx.ui.notice(f"monitor: {chosen.describe()} went away (disconnected)")
         ctx.log.info("monitor: %s: disconnected", chosen.describe())
     elif status == "stopped":

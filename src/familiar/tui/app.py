@@ -288,11 +288,14 @@ class FamiliarApp(App):
         panel.show(*variant_rows(command, kind, rows))
 
     def on_data_table_row_highlighted(self, event):
-        if event.data_table.parent.id == "commands":  # a heading never comes here: the panel stops it
-            self.show_variants(event.data_table.parent.current())
-        elif event.data_table.parent.id == "scripts" and self.is_running:
+        panel = event.data_table.parent
+        if panel is None or not self.is_running:  # the app closes: its widgets go one by one
+            return
+        if panel.id == "commands":  # a heading never comes here: the panel stops it
+            self.show_variants(panel.current())
+        elif panel.id == "scripts":
             self.show_about()
-        elif event.data_table.parent.id == "pipelines" and self.is_running:
+        elif panel.id == "pipelines":
             self.show_steps()
 
     def action_refresh(self):
@@ -754,6 +757,12 @@ class FamiliarApp(App):
         self.from_thread(self.refresh_boards)
         return stopped
 
+    def release_port(self, device, ui):
+        """device is free again before the action of ui ends: its board went away."""
+        with self.port_lock:
+            if self.taken.get(device) is ui:
+                del self.taken[device]
+
     def _release(self, ui):
         with self.port_lock:
             for device in [d for d, user in self.taken.items() if user is ui]:
@@ -1144,9 +1153,12 @@ class FamiliarApp(App):
         self.refresh_bindings()
 
     def _show_tabs(self):
+        if not self.is_running:  # the end of an action while the app closes: the bar may be gone
+            return
         self.query_one(TopBar).show_tabs(self.tabs, self.tab)
 
-    def _mark(self, output, state):
+    def mark_output(self, output, state):
+        """The state of output now, on its tile and on the dot of its tab."""
         output.state = state
         tab = next((tab for tab in self.tabs if output in tab.outputs), None)
         if tab is None:  # closed meanwhile
@@ -1240,7 +1252,7 @@ class FamiliarApp(App):
             result = run()
         except FamiliarError as e:
             out.note(f"familiar: {e}")
-            self.from_thread(self._mark, out.output, "error")
+            self.from_thread(self.mark_output, out.output, "error")
             raise
         if result.status == "ok":
             out.note(f"familiar: {label}: done")
@@ -1248,7 +1260,7 @@ class FamiliarApp(App):
 
     def _run_ended(self, result):
         out, state = result
-        self._mark(out.output, state)
+        self.mark_output(out.output, state)
         self.refresh_panels()  # what is built now
 
     def action_run(self):
@@ -1300,7 +1312,8 @@ class FamiliarApp(App):
                                        self.last_options.get(("run", command)), takes), chosen)
 
     def _monitor(self, reset, save=None, duration=None, duration_text=None):
-        """The monitor of the highlighted board; save, duration: as --save and --duration."""
+        """The monitor of the highlighted board; save, duration: as --save and --duration. It always connects again
+        when the board comes back ([monitor] reconnect: how long it waits)."""
         key = self.query_one("#boards", Panel).current()
         if key is None:
             self.notify("no board to monitor", severity="warning")
@@ -1311,10 +1324,10 @@ class FamiliarApp(App):
             out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")
             try:
                 status = actions.monitor.watch(ctx, board, None, port, reset=reset, save=save, duration=duration,
-                                               duration_text=duration_text)
+                                               duration_text=duration_text, reconnect="")
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
-                self.from_thread(self._mark, out.output, "error")
+                self.from_thread(self.mark_output, out.output, "error")
                 raise
             finally:
                 out.close()
@@ -1324,7 +1337,7 @@ class FamiliarApp(App):
 
         def done(result):
             out, state = result
-            self._mark(out.output, state)
+            self.mark_output(out.output, state)
 
         self.work(f"monitor {key}", action, done, here="monitor", stoppable=True)
 
@@ -1351,7 +1364,7 @@ class FamiliarApp(App):
 
     def action_stop(self):
         output = self.selected
-        if output is None or output.state != "running":
+        if output is None or not output.active:
             self.notify("nothing runs in the tile chosen", severity="warning")
             return
         output.ui.stop.set()
@@ -1361,14 +1374,14 @@ class FamiliarApp(App):
         output = self.selected
         if output is None:
             return
-        if output.state == "running":
+        if output.active:
             self.notify(f"{output.ui.name} is running: stop it first ({output.ui.stop_key})", severity="warning")
             return
         await self._take_out(self.tab, [output])
 
     async def action_close_ended(self):
         """Close every output of the tab shown that does not run."""
-        await self._take_out(self.tab, [output for output in self.tab.outputs if output.state != "running"])
+        await self._take_out(self.tab, [output for output in self.tab.outputs if not output.active])
 
     async def _take_out(self, tab, outputs, then=None):
         """Take outputs out of tab; without outputs left it goes too (Main stays), and then, or Main, is shown."""

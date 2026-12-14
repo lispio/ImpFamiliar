@@ -17,8 +17,8 @@ from textual.content import Content
 from textual.widgets import RichLog
 
 MAX_LINES = 10_000
-MARKS = {"running": "…", "ok": "✓", "failed": "✗", "stopped": "■", "interrupted": "■", "error": "✗",
-         "disconnected": "✗"}
+MARKS = {"running": "…", "waiting": "↻", "ok": "✓", "failed": "✗", "stopped": "■", "interrupted": "■",
+         "error": "✗", "disconnected": "✗"}
 
 
 class Output:
@@ -30,6 +30,11 @@ class Output:
         self.state = "running"
         self.texts = deque(maxlen=MAX_LINES)
         self.log = None
+
+    @property
+    def active(self):
+        """Its action has not ended: it runs, or waits for its board to connect again."""
+        return self.state in ("running", "waiting")
 
     @property
     def mark(self):

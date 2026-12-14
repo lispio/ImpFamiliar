@@ -3,8 +3,10 @@
 
 import os
 import threading
+from dataclasses import replace
 
 import pytest
+import serial
 
 from familiar import actions, boards, log, ports, profiles, trust
 from familiar import monitor as serial_monitor
@@ -903,6 +905,94 @@ def test_a_board_that_goes_away_ends_the_monitor(open_ctx, bench, monkeypatch, s
     ctx = open_ctx()
     assert actions.monitor.watch(ctx, board_name="desk") == "disconnected"
     assert ctx.ui.notices[-1] == "monitor: desk went away (disconnected)"
+
+
+class _Leaving(_Port):
+    """A port of a board that writes the pieces, then goes away."""
+
+    def __init__(self, events, *pieces):
+        super().__init__(events)
+        self.pieces = list(pieces)
+
+    def read(self, size):
+        if not self.pieces:
+            raise serial.SerialException("the device went away")
+        return self.pieces.pop(0)
+
+
+@pytest.fixture
+def leaves(bench, monkeypatch, serial_port):
+    """leaves(*looks, port=ESP): the board on port writes "one" and goes away; each look for it finds the ports of the
+    next one of looks (the last one stays). When it is back, it writes "two" and goes away no more."""
+    def make(*looks, port=ESP):
+        looks = [[port], *looks]  # the first: the board is chosen
+        monkeypatch.setattr(boards, "scan", lambda: looks.pop(0) if len(looks) > 1 else looks[0])
+        back = _Leaving(serial_port, b"two\n")
+        back.read = lambda size: back.pieces.pop(0) if back.pieces else b""
+        opened = [_Leaving(serial_port, b"one\n"), back]
+        monkeypatch.setattr(serial_monitor, "open_port",
+                            lambda device, baud: serial_port.append(f"open {device}") or opened.pop(0))
+        return serial_port
+    return make
+
+
+def test_with_reconnect_the_monitor_goes_on_when_the_board_is_back_on_another_port(open_ctx, leaves, home):
+    events = leaves([], [CH], [CH, replace(ESP, device="/dev/ttyACM1")])  # another board is not taken for it
+    ctx, saved = open_ctx(), home / "out.log"
+    status = actions.monitor.watch(ctx, board_name="desk", reconnect="", save=str(saved), duration=1,
+                                   duration_text="1s")
+    assert status == "stopped" and ctx.ui.output.getvalue() == b"one\ntwo\n"
+    assert events == ["open /dev/ttyACM0", "close", "open /dev/ttyACM1", "close"]
+    lines = [line.split(" ", 1)[1] for line in saved.read_text().splitlines()]
+    assert lines[:2] == ["one", "--- familiar: the board went away ---"] and lines[3] == "two"
+    assert lines[2].startswith("--- familiar: connected again after ")
+    assert "monitor: desk went away: waiting for it (Ctrl+C ends it)" in ctx.ui.notices
+    assert any(n.startswith("monitor: desk is connected again on /dev/ttyACM1, after ") for n in ctx.ui.notices)
+    assert [e["result"] for e in actions.history.show(ctx, "desk")] == ["stopped"]  # one monitor, not two
+    assert ESP_ID not in _log(ctx) and ESP_ID not in saved.read_text()
+
+
+def test_the_wait_has_an_end_when_the_user_gives_one(open_ctx, leaves):
+    leaves([])
+    ctx = open_ctx()
+    assert actions.monitor.watch(ctx, board_name="desk", reconnect="1s") == "disconnected"
+    assert "waiting for it, at most 1s" in ctx.ui.notices[-2]
+    assert ctx.ui.notices[-1] == "monitor: desk did not come back within 1s"
+
+
+def test_the_end_of_the_wait_may_come_from_the_configuration(open_ctx, leaves):
+    leaves([])
+    ctx = open_ctx()
+    ctx.reconnect = "1s"
+    assert actions.monitor.watch(ctx, board_name="desk", reconnect="") == "disconnected"
+    assert ctx.ui.notices[-1] == "monitor: desk did not come back within 1s"
+
+
+def test_the_monitor_does_not_take_a_port_that_something_else_uses(open_ctx, leaves, monkeypatch):
+    events = leaves([ESP])
+    looks = [[]]  # free when the monitor starts, then in use
+    monkeypatch.setattr(ports, "holders", lambda device: looks.pop() if looks else [ports.Holder(7, "esptool", False)])
+    ctx = open_ctx()
+    assert actions.monitor.watch(ctx, board_name="desk", reconnect="1s") == "disconnected"
+    assert ctx.ui.notices[-1] == ("monitor: desk did not come back within 1s: port /dev/ttyACM0 is in use by esptool")
+    assert events.count("open /dev/ttyACM0") == 1
+
+
+def test_the_duration_and_a_stop_end_also_the_wait(open_ctx, leaves):
+    leaves([])
+    ctx = open_ctx()
+    assert actions.monitor.watch(ctx, board_name="desk", reconnect="", duration=0.5, duration_text="1s") == "stopped"
+    leaves([])
+    threading.Timer(0.3, ctx.ui.stop.set).start()
+    assert actions.monitor.watch(ctx, board_name="desk", reconnect="") == "interrupted"
+
+
+def test_a_board_that_does_not_present_itself_is_found_by_its_port_and_the_user_is_told(open_ctx, leaves):
+    events = leaves([], [ESP], [CH], port=CH)
+    ctx = open_ctx()
+    actions.monitor.watch(ctx, port="/dev/ttyUSB0", reconnect="", duration=1, duration_text="1s")
+    assert events == ["open /dev/ttyUSB0", "close", "open /dev/ttyUSB0", "close"]
+    assert any("any board on /dev/ttyUSB0 is taken for it" in notice for notice in ctx.ui.notices)
 
 
 def test_the_speed_must_be_positive(open_ctx, bench):

@@ -313,6 +313,25 @@ def test_board_monitor_command(capfd, lab, monkeypatch):
     assert "monitor: desk (role nexus): stopped after 1s" in text and ESP_ID not in text
 
 
+def test_board_monitor_with_reconnect_fails_when_the_board_does_not_come_back(capfd, lab, monkeypatch):
+    class Gone:
+        def read(self, size):
+            lab.clear()
+            raise serial.SerialException("device disconnected")
+
+        def close(self):
+            pass
+
+    lab.append(ESP)
+    monkeypatch.setattr(monitor, "open_port", lambda device, baud: Gone())
+    code, out, err = cli(capfd, "board", "monitor", "--reconnect", "1s")
+    assert code == EXIT_FAILED and "desk (role nexus) did not come back within 1s" in err
+    lab.append(ESP)
+    code, out, err = cli(capfd, "board", "monitor")  # without it: as soon as the board goes away
+    assert code == EXIT_FAILED and "desk (role nexus) went away (disconnected)" in err
+    assert cli(capfd, "board", "monitor", "--reconnect", "soon")[0] == EXIT_USAGE
+
+
 def test_board_monitor_without_a_board(capfd, lab):
     code, out, err = cli(capfd, "board", "monitor")
     assert code == EXIT_USAGE and "no connected board fits (any board)" in err

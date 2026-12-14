@@ -10,6 +10,7 @@ The output goes to the terminal as it comes; with a save file, every line also g
 computer in front (Zephyr writes the time since the board started).
 """
 
+import termios
 import time
 
 from .errors import FamiliarError
@@ -30,7 +31,7 @@ def open_port(device, baud):
         port.open()
         port.rts = False
         port.dtr = False
-    except (serial.SerialException, ValueError) as e:
+    except (OSError, termios.error, ValueError) as e:  # also a port that goes away while it is opened
         raise FamiliarError(f"{device} cannot be opened: {e}") from None
     return port
 
