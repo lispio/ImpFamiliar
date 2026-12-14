@@ -51,8 +51,12 @@ class Context:
         print(json.dumps(data, indent=2) if self.json else text)
 
 
+def user_file():
+    return paths.config_dir() / USER_FILE
+
+
 def _user_config():
-    path = paths.config_dir() / USER_FILE
+    path = user_file()
     if not path.is_file():
         return {"familiar": {"format": config.FORMAT_TEXT}}, None
     return config.load(path, "user"), path

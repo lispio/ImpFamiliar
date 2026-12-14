@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
+import tomllib
+
 import pytest
 
 from familiar import config
@@ -81,3 +83,62 @@ def test_project_file_is_found_here_or_above(tmp_path):
     (tmp_path / "repo" / config.PROJECT_FILE).write_text('[familiar]\nformat = "v1"\n')
     assert config.find_project_file(tmp_path / "repo" / "a" / "b") == tmp_path / "repo" / config.PROJECT_FILE
     assert config.find_project_file(tmp_path) is None
+
+
+# --- changing one value ----------------------------------------------------------------------------------------------
+
+MINE = """\
+# my settings
+[familiar]
+format = "v1"  # do not touch
+
+[save]
+warn_after = "2d"
+  folder = '/old'   # the big disk
+
+[log]
+backups = 2
+"""
+
+
+def changed(tmp_path, text, value, table="save"):
+    path = tmp_path / "config.toml"
+    path.write_text(text)
+    config.set_value(path, "user", table, "folder", value)
+    return path.read_text()
+
+
+def test_a_value_is_changed_in_its_line_and_the_rest_of_the_file_stays(tmp_path):
+    assert changed(tmp_path, MINE, "/new") == MINE.replace("'/old'", '"/new"')
+
+
+def test_a_value_is_added_to_its_table_or_with_a_new_table(tmp_path):
+    without = MINE.replace("  folder = '/old'   # the big disk\n", "")
+    assert changed(tmp_path, without, "/new") == without.replace("[save]\n", '[save]\nfolder = "/new"\n')
+    assert changed(tmp_path, MINE.rstrip("\n"), "/h", "history") == MINE + '\n[history]\nfolder = "/h"\n'
+
+
+def test_a_value_is_taken_away(tmp_path):
+    assert changed(tmp_path, MINE, None) == MINE.replace("  folder = '/old'   # the big disk\n", "")
+    assert changed(tmp_path, MINE, None, "history") == MINE  # it was not there
+
+
+def test_without_a_file_a_value_makes_one(tmp_path):
+    path = tmp_path / "config.toml"
+    config.set_value(path, "user", "save", "folder", None)
+    assert not path.exists()
+    config.set_value(path, "user", "save", "folder", "/new")
+    assert config.load(path, "user") == {"familiar": {"format": "v1"}, "save": {"folder": "/new"}}
+
+
+@pytest.mark.parametrize("save", ['save = { folder = "/old" }\n[familiar]\nformat = "v1"\n',
+                                  '[familiar]\nformat = "v1"\n[save]\nfolder = """\n/old"""\n'])
+def test_a_file_written_in_an_unusual_way_is_left_as_it_is(tmp_path, save):
+    with pytest.raises(ConfigError, match=r'write folder = "/new" in \[save\] yourself'):
+        changed(tmp_path, save, "/new")
+    assert (tmp_path / "config.toml").read_text() == save
+
+
+@pytest.mark.parametrize("value", ['zażółć "x" \\ \'', "imp \N{IMP}", "a\x7fb", ["one", "\N{IMP}"]])
+def test_a_string_written_to_a_file_is_read_back_the_same(value):
+    assert tomllib.loads(f"x = {config.toml_string(value)}") == {"x": value}

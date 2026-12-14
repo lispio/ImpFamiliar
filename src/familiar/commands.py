@@ -61,6 +61,11 @@ def config_check(ctx, args):
     ctx.emit(data, "\n".join(actions.config.check_lines(data)))
 
 
+def config_path(ctx, args):
+    data = actions.config.set_path(ctx, args.name, args.folder, args.clear)
+    ctx.emit(data, "\n".join(actions.config.path_lines(data)))
+
+
 def config_init(ctx, args):
     data = actions.config.init(ctx, args.folder)
     ctx.emit(data, "\n".join([f"created: {data['file']}"] + actions.config.init_lines(ctx, data)))
@@ -436,6 +441,13 @@ COMMANDS = (
             )),
     Command("config check", "check every configuration file this run uses and show which ones they are",
             config_check),
+    Command("config path", "set or clear the folder of the saved outputs or of the histories (for every profile)",
+            config_path, (
+                Param("name", "save: the outputs of --save without FILE; history: of the boards and the pipelines",
+                      choices=("save", "history")),
+                Param("folder", "the folder; it must be there", optional=True, metavar="FOLDER"),
+                Param("--clear", "the default folder again", type=bool),
+            )),
     Command("config init", "make a new familiar.toml: one command that works, and examples (never over a file)",
             config_init, (
                 Param("folder", "the folder of the project (default: the current one)", optional=True,

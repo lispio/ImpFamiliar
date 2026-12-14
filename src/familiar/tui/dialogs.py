@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The dialogs with a form: what is common to all of them (Dialog), and the ones of the profile, of the outputs and of
-the options of a run. Those of a board are in familiar.tui.board, the one of a new project in familiar.tui.project."""
+"""The dialogs with a form: what is common to all of them (Dialog), and the ones of a profile, of the outputs and of
+the options of a run. The others are in familiar.tui.board, familiar.tui.paths and familiar.tui.project."""
 
 import shlex
 
@@ -31,52 +31,9 @@ class Dialog(ModalScreen):
     """
 
 
-class PathScreen(Dialog):
-    """A folder of [paths] in the profile: its name (e.g. scripts) and the folder; dismissed with (name, folder)
-    (Enter in the folder, Save; an empty folder takes the path away), or None (Esc, Cancel)."""
-
-    def __init__(self, profile, folders):
-        super().__init__()
-        self.profile, self.folders = profile, dict(folders)
-
-    def compose(self):
-        with Vertical():
-            yield Static(f"a folder of profile {self.profile}: over the one of the project, e.g. {{scripts}} in "
-                         "its commands; an empty folder takes the path away", classes="title", markup=False)
-            yield Input("scripts", placeholder="the name, e.g. scripts, or scripts_sd for one more folder", id="name")
-            yield Input(self.folders.get("scripts", ""), placeholder="the folder, e.g. ~/dev/scripts", id="folder")
-            with Horizontal():
-                yield Button("Save", id="save")
-                yield Button("Cancel", id="cancel")
-
-    def on_mount(self):
-        self.query_one("#name", Input).focus()
-
-    def on_input_changed(self, event):
-        """The folder of the name typed, if the profile has it already."""
-        if event.input.id == "name" and event.value in self.folders:
-            self.query_one("#folder", Input).value = self.folders[event.value]
-
-    def on_input_submitted(self, event):
-        if event.input.id == "name":
-            self.query_one("#folder", Input).focus()
-        else:
-            self._done()
-
-    def on_button_pressed(self, event):
-        if event.button.id == "save":
-            self._done()
-        else:
-            self.dismiss(None)
-
-    def _done(self):
-        self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
-
-
 class ProfileScreen(Dialog):
     """A new profile: its name, the project folder and the configuration file (both may be empty); dismissed with
     (name, folder, file) (Enter in the last field, Create), or None (Esc, Cancel). values: what the fields hold."""
-
 
     FIELDS = (
         ("name", "e.g. lab", "the name: letters, digits, - and _"),

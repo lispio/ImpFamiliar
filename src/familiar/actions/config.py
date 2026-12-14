@@ -4,7 +4,7 @@
 import shlex
 from pathlib import Path
 
-from .. import config, profiles, project, starter, trust as trusted_files
+from .. import config, context, history, paths, pipeline_history, profiles, project, starter, trust as trusted_files
 from ..errors import ConfigError, FamiliarError, UsageError
 
 
@@ -24,6 +24,8 @@ def check(ctx):
         if proj and proj.pipelines else None,
         "paths": {name: {"path": str(folder), "from": proj.paths_from[name]} for name, folder in proj.paths.items()}
         if proj else None,
+        "user_paths": {name: {"path": str(folder or paths.data_dir()), "from": "user config" if folder else "default"}
+                       for name, folder in (("save", ctx.save_folder), ("history", ctx.history_folder))},
     }
 
 
@@ -44,8 +46,41 @@ def check_lines(data):
             text.append(f"trusted:        {'yes' if data['pipelines_trusted'] else 'no (familiar config trust)'}")
         for name, entry in data["paths"].items():
             text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
+    for name, entry in data["user_paths"].items():
+        text.append(f"{name + ' folder:':<16}{entry['path']} (from {entry['from']})")
     text.append("configuration OK")
     return text
+
+
+def set_path(ctx, name, folder=None, clear=False):
+    """The folder of the saved outputs (save) or of the histories (history) in the user configuration, so for every
+    profile, for the next run (folder None and clear: the default again). The folder must be there; it is stored
+    absolute. No file is moved: left is the histories that stay in the folder of before. The log names the folder
+    only with --debug."""
+    if clear == (folder is not None):
+        raise UsageError("give a FOLDER, or --clear")
+    if folder is not None:
+        folder = Path(folder).expanduser().resolve()
+        if not folder.is_dir():
+            raise UsageError(f"{folder}: no such folder")
+    before = {"save": ctx.save_folder, "history": ctx.history_folder}[name]
+    config.set_value(context.user_file(), "user", name, "folder", str(folder) if folder else None)
+    ctx.log.info("config path %s: %s", "set" if folder else "cleared", name)
+    if folder:
+        ctx.log.debug("config path %s = %s", name, folder)
+    left = []
+    if name == "history" and (folder or paths.data_dir()) != (before or paths.data_dir()):
+        left = [str(file) for file in (history.path(before), pipeline_history.path(before)) if file.is_file()]
+    return {"name": name, "path": str(folder or paths.data_dir()), "from": "user config" if folder else "default",
+            "file": str(context.user_file()), "left": left}
+
+
+def path_lines(data):
+    """The result of set_path as lines to read (the command line and the TUI)."""
+    lines = [f"{data['name']} folder: {data['path']} (from {data['from']}), for every profile"]
+    if data["left"]:
+        lines.append(f"the history until now stays where it was and is not shown any more: {', '.join(data['left'])}")
+    return lines
 
 
 def need_project(ctx):

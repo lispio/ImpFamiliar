@@ -54,6 +54,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.panels
 ```
 
+## tui.paths
+
+```{eval-rst}
+.. automodule:: familiar.tui.paths
+```
+
 ## tui.pipeline
 
 ```{eval-rst}

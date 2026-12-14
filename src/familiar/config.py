@@ -19,10 +19,12 @@ Unknown tables and keys are errors, reported with the file and, where it can be 
     boards   ~/.config/familiar/boards.toml            the collection of boards (familiar.boards)
 """
 
+import json
 import re
 import tomllib
 from pathlib import Path
 
+from . import paths
 from .errors import ConfigError
 
 FORMAT = 1
@@ -154,6 +156,62 @@ def load(path, kind):
     except OSError as e:
         raise ConfigError(f"{path}: cannot be read ({e.strerror})") from None
     return parse(text, path, kind)
+
+
+# --- writing ---------------------------------------------------------------------------------------------------------
+
+def toml_string(value):
+    """A string, or a list of them, as it is written in a TOML file: JSON, with the characters as they are (JSON
+    writes some, like emoji, as two codes, which TOML refuses), but DEL as its code."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _changed(text, table, key, value):
+    """text with key = value in [table], or without the key (value None): only its line is changed, added or taken
+    away. It may be wrong for a file written in an unusual way: see set_value."""
+    lines = text.splitlines(keepends=True)
+    number = find_line(text, table, key)
+    if number:
+        m = re.fullmatch(r"""(\s*\w+\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(.*)""", lines[number - 1], re.DOTALL)
+        if value is None:
+            del lines[number - 1]
+        elif m:
+            lines[number - 1] = m[1] + toml_string(value) + m[3]  # m[3]: a comment after the value stays
+    elif value is not None:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] += "\n"
+        header = find_line(text, table)
+        if header:
+            lines.insert(header, f"{key} = {toml_string(value)}\n")
+        else:
+            lines += ["\n", f"[{table}]\n", f"{key} = {toml_string(value)}\n"]
+    return "".join(lines)
+
+
+def set_value(path, kind, table, key, value):
+    """Set a string in a file the user writes (value None: take the key away). All the rest of the file stays, the
+    comments too: one line changes. When the result would not say exactly that, nothing is written: ConfigError."""
+    path = Path(path)
+    try:
+        text = path.read_bytes().decode() if path.exists() else f'[familiar]\nformat = "{FORMAT_TEXT}"\n'
+        wanted = parse(text, path, kind)
+        values = dict(wanted.get(table, {}))
+        if values.get(key) == value:
+            return
+        values.pop(key, None)
+        new = _changed(text, table, key, value)
+        wanted[table] = values if value is None else values | {key: value}
+        try:
+            same = tomllib.loads(new) == wanted
+        except tomllib.TOMLDecodeError:
+            same = False
+        if not same:
+            line = "take the key away" if value is None else f"write {key} = {toml_string(value)}"
+            raise ConfigError(f"{where(path, text, table, key)}: written in a way familiar does not change; nothing "
+                              f"was changed, {line} in [{table}] yourself")
+        paths.write_private(path, new)
+    except OSError as e:
+        raise ConfigError(f"{path}: cannot be changed ({e.strerror})") from None
 
 
 # --- the checks of the lists in a file ([[commands]], [[types]], ...), for the modules that read them ---------------

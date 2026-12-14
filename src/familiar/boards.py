@@ -31,7 +31,6 @@ The role of a board (what it is in one project) is kept in the profile ([roles])
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
 """
 
-import json
 import re
 from dataclasses import dataclass
 
@@ -200,12 +199,12 @@ def load():
 def save(collection):
     lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note).",
              "# Changes by hand are kept, comments are not.", "", "[familiar]",
-             f"format = {json.dumps(config.FORMAT_TEXT)}"]
+             f"format = {config.toml_string(config.FORMAT_TEXT)}"]
     for board in collection.values():
-        lines += ["", "[[boards]]", f"name = {json.dumps(board.name)}", f"type = {json.dumps(board.type)}",
-                  f"id = {json.dumps(board.id)}"]
-        if board.note:  # a JSON string is a TOML string too; the note keeps its letters (ensure_ascii=False)
-            lines.append(f"note = {json.dumps(board.note, ensure_ascii=False)}")
+        lines += ["", "[[boards]]", f"name = {config.toml_string(board.name)}",
+                  f"type = {config.toml_string(board.type)}", f"id = {config.toml_string(board.id)}"]
+        if board.note:
+            lines.append(f"note = {config.toml_string(board.note)}")
     paths.write_private(boards_path(), "\n".join(lines) + "\n")
 
 

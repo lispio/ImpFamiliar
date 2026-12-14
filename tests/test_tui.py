@@ -15,7 +15,8 @@ from familiar import __version__, actions, boards, history, log, ports, profiles
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
 from familiar.tui.app import FamiliarApp  # noqa: E402
-from familiar.tui.dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen  # noqa: E402
+from familiar.tui.dialogs import OptionsScreen, OutputsScreen, ProfileScreen  # noqa: E402
+from familiar.tui.paths import PathsScreen, PathScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
@@ -2371,7 +2372,7 @@ def test_without_a_scripts_folder_the_panel_says_how_to_set_it_and_f5_finds_a_ne
     async def scenario(app, pilot):
         await pilot.press("c", "r")
         assert "no script to run" in app.notified
-        assert "no scripts folder" in panel(app, "scripts").note and "Set a folder" in panel(app, "scripts").note
+        assert "no scripts folder" in panel(app, "scripts").note and "Settings, Paths" in panel(app, "scripts").note
         (home / "mine").mkdir()
         profiles.set_path("default", "scripts", str(home / "mine"))
         app._reload_project()
@@ -2432,21 +2433,99 @@ def test_the_commands_are_in_their_groups_and_enter_shows_where_their_scripts_ar
 
 
 
-def test_set_a_folder_in_the_profile_and_the_commands_use_it_at_once(open_ctx, home):
+# --- the paths -------------------------------------------------------------------------------------------------------
+
+async def change_path(app, pilot, name, value):
+    """In the list of the paths: choose name (None: a new one, scripts), write value, Enter."""
+    await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+    names = [f.name for f in app.screen.folders]
+    app.screen.query_one("OptionList").highlighted = names.index(name) if name else len(names)
+    await pilot.press("enter")
+    await until(pilot, lambda: isinstance(app.screen, PathScreen))
+    if name is None:
+        app.screen.query_one("#name").value = "scripts"
+    app.screen.query_one("#folder").value = value
+    app.screen.query_one("#folder").focus()
+    await pilot.press("enter")
+
+
+def folder(app, name):
+    """(the folder, where it is set) as the list of the paths says now."""
+    return next((f.path, f.source) for f in app.screen.folders if f.name == name)
+
+
+def test_a_folder_changed_in_the_profile_is_used_at_once_and_an_empty_one_is_the_project_again(open_ctx, home):
     (home / "work" / "familiar.toml").write_text(GROUPED)
+    mine, before = (home / "mine").resolve(), str((home / "work" / "tools").resolve())
+    mine.mkdir()
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "paths")
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "scripts") == (before, "project") and app.screen.lines[-1] == "+ new path"
+        await change_path(app, pilot, "scripts", str(mine))
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "scripts") == (str(mine), "profile")
+        assert app.screen.query_one("OptionList").highlighted == 1  # where it was: builds, scripts, ...
+        assert profiles.load("default")["paths"] == {"scripts": str(mine)}
+        assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
+        await change_path(app, pilot, "scripts", "")
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "scripts") == (before, "project")
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_new_path_without_a_project_and_a_wrong_one_comes_back_as_typed(open_ctx, home):
     mine = (home / "mine").resolve()
     mine.mkdir()
 
     async def scenario(app, pilot):
-        await from_menu(app, pilot, "profile_path")
+        await from_menu(app, pilot, "paths")
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert [f.name for f in app.screen.folders] == ["save", "history"]
+        await change_path(app, pilot, None, str(home / "nope"))
+        await until(pilot, lambda: any("no such folder" in m for m in app.notified))
         await until(pilot, lambda: isinstance(app.screen, PathScreen))
-        await pilot.press("enter")  # the name: scripts
+        assert app.screen.query_one("#name").value == "scripts"
+        assert app.screen.query_one("#folder").value == str(home / "nope")
         app.screen.query_one("#folder").value = str(mine)
+        app.screen.query_one("#folder").focus()
         await pilot.press("enter")
-        await until(pilot, lambda: not app.busy and app.ctx.project.paths["scripts"] == mine)
-        assert profiles.load("default")["paths"] == {"scripts": str(mine)}
-        assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
-        assert any(f"scripts = {mine}" in m for m in app.notified)
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "scripts") == (str(mine), "profile")
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_save_folder_is_changed_in_the_user_configuration_and_used_at_once(open_ctx, home):
+    logs = (home / "logs").resolve()
+    logs.mkdir()
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "paths")
+        await change_path(app, pilot, "save", str(logs))
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "save") == (str(logs), "user config") and app.ctx.save_folder == logs
+        await change_path(app, pilot, "save", "")
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        assert folder(app, "save")[1] == "default" and app.ctx.save_folder is None
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_folder_of_the_history_waits_for_the_end_of_the_actions(open_ctx):
+    async def scenario(app, pilot):
+        release = threading.Event()
+        app.work("test", lambda ctx: release.wait(5), lambda result: None)
+        await from_menu(app, pilot, "paths")
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        app.screen.query_one("OptionList").highlighted = 1
+        await pilot.press("enter")
+        await until(pilot, lambda: "test is running: change the path history when it ends" in app.notified)
+        await until(pilot, lambda: isinstance(app.screen, PathsScreen))
+        release.set()
+        await until(pilot, lambda: not app.running)
 
     drive(open_ctx(), scenario)
 

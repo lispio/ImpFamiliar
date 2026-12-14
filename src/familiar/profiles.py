@@ -43,7 +43,6 @@ globally, so several profiles can work at the same time (e.g. in two terminals):
 Names: letters, digits, - and _ only (a name is part of a file name, e.g. the profile's log).
 """
 
-import json
 from pathlib import Path
 
 from . import config, paths
@@ -107,18 +106,14 @@ def load(name):
     return data
 
 
-def _toml_string(value):
-    return json.dumps(value)  # a JSON string is a valid TOML basic string
-
-
 def _write(name, data):
     """The profile from its tables (profile, paths, defined_roles, roles, extra_roles); empty tables are left out."""
-    lines = ["[familiar]", f"format = {_toml_string(config.FORMAT_TEXT)}", ""]
+    lines = ["[familiar]", f"format = {config.toml_string(config.FORMAT_TEXT)}", ""]
     for table in ("profile", "paths", "defined_roles", "roles", "extra_roles"):
         values = data.get(table)
         if values:
             lines.append(f"[{table}]")
-            lines += [f"{key} = {_toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
+            lines += [f"{key} = {config.toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
             lines.append("")
     paths.write_private(path_of(name), "\n".join(lines))
 

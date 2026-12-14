@@ -27,7 +27,8 @@ from .. import __version__, actions, boards, config, context, log, profiles, pro
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_sections, history_screen, presents_itself)
-from .dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen
+from .dialogs import OptionsScreen, OutputsScreen, ProfileScreen
+from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
 from .menu import MenuScreen, TopBar
@@ -212,7 +213,7 @@ class FamiliarApp(App):
         except FamiliarError as e:  # no folder is set: not a failure
             self.scripts = {}
             self.show_about()
-            panel.show([], f"{e}; here: the menu Settings, Set a folder (paths), the name scripts")
+            panel.show([], f"{e}; here: the menu Settings, Paths, {NEW_PATH}, the name scripts")
             return
         except OSError as e:
             self.scripts = {}
@@ -778,22 +779,47 @@ class FamiliarApp(App):
                     or ("none: those of the project are used",)),
         )))
 
-    def action_profile_path(self):
-        """A folder of [paths] in the profile of this TUI; the commands use it at once."""
+    def action_paths(self, chosen=None):
+        """Every folder familiar works with and where it is set; Enter changes one (chosen: the one highlighted)."""
+        folders = path_rows(actions.config.check(self.ctx), self.ctx.profile_data.get("paths", {}), self.ctx.user)
+
+        def answered(index):
+            if index is not None:
+                self._change_path(folders[index] if index < len(folders) else None)
+
+        self.push_screen(PathsScreen(self.ctx.profile, folders, chosen), answered)
+
+    def _change_path(self, folder, typed=None):
+        """Ask for another folder (folder None: for a new one) and use it at once, then the list again; after an error
+        the dialog comes back with what was typed."""
+        if folder and folder.shared and self.running:  # they work with the folder they started with
+            self.notify(f"{self.busy} is running: change the path {folder.name} when it ends", severity="warning")
+            self.action_paths(folder.name)
+            return
+
         def answered(found):
-            if found is None:  # Esc, Cancel
+            if found is None or (folder and found[1] == tilde(folder.value)):  # Esc, Cancel, or nothing changed
+                self.action_paths(folder and folder.name)
                 return
-            name, folder = found
+            name, path = found
+            try:
+                if folder and folder.shared:
+                    data = actions.config.set_path(self.ctx, name, path or None, clear=not path)
+                    text = "\n".join(actions.config.path_lines(data))
+                    if not self._read_again("use the new folder"):
+                        return
+                else:
+                    data = actions.profile.set_path(self.ctx, name, path or None, clear=not path)
+                    text = f"profile {data['profile']}: " + (f"{name} = {data['path']}" if path else f"no path {name}")
+                    self._reload_project()
+            except FamiliarError as e:
+                self._tell("path", e)
+                self._change_path(folder, found)
+                return
+            self.notify(tilde(text), timeout=10)
+            self.action_paths(name)
 
-            def done(data):
-                self._reload_project()
-                self.notify(f"profile {data['profile']}: " +
-                            (f"{data['name']} = {data['path']}" if data["path"] else f"no path {data['name']}"))
-
-            self.work("profile path", lambda ctx: actions.profile.set_path(ctx, name, folder or None,
-                                                                           clear=not folder), done)
-
-        self.push_screen(PathScreen(self.ctx.profile, self.ctx.profile_data.get("paths", {})), answered)
+        self.push_screen(PathScreen(self.ctx.profile, folder, typed), answered)
 
     def _reload_project(self):
         """The project configuration again, with the [paths] of the profile as they are now (the --config and the
@@ -896,7 +922,6 @@ class FamiliarApp(App):
                      Row("mode", data["mode"], "a bare familiar opens it"),
                      Row("project config", data["project_config"] or "none found",
                          None if data["project_config"] else "familiar.toml here or above, or --config FILE")]
-            sections = [Section("Files", files)]
             if data["project_config"]:
                 trusted = data["project_trusted"]
                 files.append(Row("trusted", "yes" if trusted else "no", None if trusted else
@@ -904,8 +929,11 @@ class FamiliarApp(App):
                 if data["pipelines_config"]:
                     files.append(Row("pipelines", data["pipelines_config"]))
                     files.append(Row("trusted", "yes" if data["pipelines_trusted"] else "no"))
-                sections.append(Section("Paths", tuple(Row(name, entry["path"], f"from {entry['from']}")
-                                                       for name, entry in data["paths"].items())))
+            folders = list((data["paths"] or {}).items()) + [(f"{name} folder", entry)
+                                                             for name, entry in data["user_paths"].items()]
+            sections = [Section("Files", files),
+                        Section("Paths", tuple(Row(name, entry["path"], f"from {entry['from']}")
+                                               for name, entry in folders))]
             self.push_screen(InfoScreen("configuration", sections, end=("configuration OK", "ok"), tabs=True))
 
     def action_doctor(self):

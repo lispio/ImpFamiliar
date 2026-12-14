@@ -21,7 +21,7 @@ MENUS = (
     ("Boards", (("history", "History"),)),
     ("View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"), ("zoom", "Zoom the output  z"),
               ("next_panel", "Scripts, pipelines  c"))),
-    ("Settings", (("profile_path", "Set a folder (paths)"), ("config_check", "Check the configuration"),
+    ("Settings", (("paths", "Paths"), ("config_check", "Check the configuration"),
                   ("trust", "Trust the configuration"), ("doctor", "Check the setup (doctor)"))),
     ("Help", (("keys", "Keys  F1"), ("about", "About familiar"))),
     ("Quit  q", "quit"),
