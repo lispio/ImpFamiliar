@@ -13,9 +13,10 @@ import serial  # noqa: E402
 from familiar import __version__, actions, boards, history, log, ports, profiles, trust  # noqa: E402
 from familiar import monitor as serial_monitor  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
-from familiar.tui.app import (FamiliarApp, InfoScreen, MenuScreen, OptionsScreen, OutputsScreen,  # noqa: E402
-                              PathScreen, ProfileScreen)
-from familiar.tui.info import Row, Section, tilde  # noqa: E402
+from familiar.tui.app import FamiliarApp  # noqa: E402
+from familiar.tui.dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen  # noqa: E402
+from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
+from familiar.tui.menu import MenuScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402

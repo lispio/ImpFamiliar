@@ -4,12 +4,12 @@ write its note, rename it, add a role or change what it means."""
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content  # a text as it is: it may hold [ ]
-from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
 from .. import actions
 from ..boards import NOTE_MAX
+from .dialogs import Dialog
 from .info import InfoScreen, Row, Section
 from .panels import board_state
 from .pipeline import RUNS_SHOWN, run_rows
@@ -159,18 +159,8 @@ class BoardScreen(InfoScreen):
         self.query_one("#close").focus()
 
 
-class NoteScreen(ModalScreen):
+class NoteScreen(Dialog):
     """The note of a board in a field: dismissed with the text (Enter, Save; empty: no note), or None (Esc)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    NoteScreen { align: center middle; }
-    NoteScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                            background: $surface; }
-    NoteScreen .title { text-style: bold; margin-bottom: 1; }
-    NoteScreen Horizontal { height: auto; margin-top: 1; }
-    NoteScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, name, note):
         super().__init__()
@@ -195,18 +185,8 @@ class NoteScreen(ModalScreen):
         self.dismiss(self.query_one(Input).value if event.button.id == "save" else None)
 
 
-class RenameScreen(ModalScreen):
+class RenameScreen(Dialog):
     """The name of a board in a field: dismissed with the text (Enter, Save), or None (Esc, Cancel)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    RenameScreen { align: center middle; }
-    RenameScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                              background: $surface; }
-    RenameScreen .title { text-style: bold; margin-bottom: 1; }
-    RenameScreen Horizontal { height: auto; margin-top: 1; }
-    RenameScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, name):
         super().__init__()
@@ -231,17 +211,8 @@ class RenameScreen(ModalScreen):
         self.dismiss(self.query_one(Input).value if event.button.id == "save" else None)
 
 
-class RoleScreen(ModalScreen):
+class RoleScreen(Dialog):
     """The role of a board: dismissed with the role ("" for no role, NEW_ROLE for a new one), or None (Esc)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    RoleScreen { align: center middle; }
-    RoleScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                            background: $surface; }
-    RoleScreen .title { text-style: bold; margin-bottom: 1; }
-    RoleScreen OptionList { height: auto; max-height: 12; }
-    """
 
     def __init__(self, name, roles, current):
         super().__init__()
@@ -262,20 +233,9 @@ class RoleScreen(ModalScreen):
         self.dismiss(role_of(event.option))
 
 
-class ExtraRolesScreen(ModalScreen):
+class ExtraRolesScreen(Dialog):
     """The extra roles of a board: dismissed with the list of them (Save; empty: none), or None (Esc, Cancel). The
     roles defined but its own one, to tick (there is one at least: the app sees to it)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    ExtraRolesScreen { align: center middle; }
-    ExtraRolesScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                                  background: $surface; }
-    ExtraRolesScreen .title { text-style: bold; margin-bottom: 1; }
-    ExtraRolesScreen SelectionList { height: auto; max-height: 12; }
-    ExtraRolesScreen Horizontal { height: auto; margin-top: 1; }
-    ExtraRolesScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, name, roles, main, current):
         super().__init__()
@@ -299,20 +259,9 @@ class ExtraRolesScreen(ModalScreen):
         self.dismiss(list(self.query_one(SelectionList).selected) if event.button.id == "save" else None)
 
 
-class RoleDefScreen(ModalScreen):
+class RoleDefScreen(Dialog):
     """A role and what it means: dismissed with (name, what it means), or None (Esc, Cancel). name given: only what
     it means changes (the name is shown, not edited)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    RoleDefScreen { align: center middle; }
-    RoleDefScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                               background: $surface; }
-    RoleDefScreen .title { text-style: bold; margin-bottom: 1; }
-    RoleDefScreen .label { margin-top: 1; }
-    RoleDefScreen Horizontal { height: auto; margin-top: 1; }
-    RoleDefScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, title, name=None, meaning=""):
         super().__init__()
@@ -347,21 +296,9 @@ class RoleDefScreen(ModalScreen):
             self.dismiss(None)
 
 
-class AddBoardScreen(ModalScreen):
+class AddBoardScreen(Dialog):
     """A name and a role for an unknown board: dismissed with (name, role; "" for no role, NEW_ROLE for a new one),
     or None (Esc). Enter in the name, or a role chosen in the list, adds it."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    AddBoardScreen { align: center middle; }
-    AddBoardScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                                background: $surface; }
-    AddBoardScreen .title { text-style: bold; margin-bottom: 1; }
-    AddBoardScreen .label { margin-top: 1; }
-    AddBoardScreen OptionList { height: auto; max-height: 12; }
-    AddBoardScreen Horizontal { height: auto; margin-top: 1; }
-    AddBoardScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, port, roles):
         super().__init__()

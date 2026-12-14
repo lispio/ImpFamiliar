@@ -25,6 +25,11 @@ def is_section(key):
     return key is not None and key.startswith(SECTION)
 
 
+def is_port(key):
+    """The key of a row of the Boards panel is the port of an unknown board, not a name (it never has a /)."""
+    return key is not None and key.startswith("/")
+
+
 class Table(DataTable):
     """A table of a panel: Enter or a double click opens the highlighted row (Panel.Opened)."""
 

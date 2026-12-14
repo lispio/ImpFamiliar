@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The TUI application: the menu bar and its menus, the panels (boards, commands, variants), the tabs with the
-output of the runs, the dialogs that show information, and the actions it runs.
+"""The TUI application: the menu bar, the panels (boards, commands, variants), the tabs with the output of the runs,
+and the actions it runs. The menus, the keys and the dialogs are in modules of their own.
 
 Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
 Every action runs in its own worker thread, several at once (not the same one twice): its questions come as dialogs
@@ -21,86 +21,22 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.content import Content
-from textual.screen import ModalScreen
-from textual.widgets import Button, Checkbox, Footer, Input, OptionList, SelectionList, Static, TabbedContent
-from textual.widgets.option_list import Option
+from textual.widgets import Button, Footer, Static, TabbedContent
 
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_sections, history_screen, presents_itself)
+from .dialogs import OptionsScreen, OutputsScreen, PathScreen, ProfileScreen
 from .info import InfoScreen, Row, Section, tilde
+from .keys import KEYS
+from .menu import MENUS, MenuScreen
 from .output import Output, OutputPane, TabOutput, Tile
-from .panels import (Panel, board_rows, command_rows, command_sections, script_details, script_path,
+from .panels import (Panel, board_rows, command_rows, command_sections, is_port, script_details, script_path,
                      script_rows, variant_rows)
 from .pipeline import pipeline_rows, pipeline_sections, step_rows
 from .project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
-
-# (key, title, items): an item is (action, label); the action is a method action_<name> of the app.
-MENUS = (
-    ("familiar", "Familiar", (("about", "About familiar"), ("doctor", "Check the setup (doctor)"), ("quit", "Quit"))),
-    ("profile", "Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
-                            ("profile_create", "Create a profile"),
-                            ("config_check", "Check the configuration"), ("trust", "Trust the configuration"),
-                            ("profile_path", "Set a folder (paths)"))),
-    ("project", "Project", (("project", "Show the project"), ("project_create", "Create a configuration"))),
-    ("roles", "Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
-                        ("role_remove", "Remove a role"))),
-    ("commands", "Commands", (("outputs", "Outputs (list, remove)"), ("next_panel", "Scripts, pipelines  c"))),
-    ("view", "View", (("refresh", "Refresh  F5"), ("view_toggle", "Tabs or tiles  v"),
-                      ("zoom", "Zoom the output  z"), ("history", "History"))),
-    ("help", "Help", (("keys", "Keys"),)),
-)
-
-def _keys(title, *rows):
-    return Section(title, tuple(Row(key, what, kind="name") for key, what in rows))
-
-
-KEYS = (  # a tab for each
-    _keys("General",
-          ("q", "quit"),
-          ("F1", "this window"),
-          ("F5", "refresh the boards, the commands and the variants (the boards also by themselves: "
-                 "[tui] boards_refresh, 2s if not set)"),
-          ("p", "switch the profile, in this TUI only (not while an action runs)"),
-          ("Up, Down", "the row before, the next row in a panel"),
-          ("Tab", "the next item (Shift+Tab: the one before)"),
-          ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
-                    "click too)"),
-          ("Esc", "close a menu or a dialog"),
-          ("Mouse", "click the menu bar, the items and the keys at the bottom")),
-    _keys("Run",
-          ("c", "the panel of the commands, then of the scripts, then of the pipelines (a click on its title too); r, "
-                "R, d and Enter work on what it shows; under the scripts: what the highlighted one says of itself at "
-                "its start; under the pipelines: the steps"),
-          ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script; or the "
-                "pipeline, on the boards with the roles of its steps (asks once, before the first step)"),
-          ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
-                "time; then Run or Dry run (not a pipeline: its options are in its file)"),
-          ("d", "dry run: what would run, in a new tab; nothing runs"),
-          ("s", "stop the action of the tab or tile chosen")),
-    _keys("Boards",
-          ("m", "the monitor of the highlighted board, in a new tab (it never restarts the board)"),
-          ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
-          ("o", "the monitor with options: save the output, stop after a time, a restart first"),
-          ("a", "add the highlighted unknown board to your collection, with a role"),
-          ("Enter", "its details: its roles, its note, its name"),
-          ("i", "in the details: show the identifier"),
-          ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
-                "boards, and of the pipelines: the menu View"),
-          ("Delete", "remove the highlighted board from your collection (asks first)")),
-    _keys("View",
-          ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
-          ("z", "zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on, the keys "
-                "of the panels (r, d, m, a, ...) do nothing meanwhile"),
-          ("x", "close the tab or tile chosen (not while it runs)")),
-    _keys("Windows",
-          ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
-          ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),
-          ("Enter", "close it; on a device of the project: its parts and its wiring"),
-          ("Esc", "close it")),
-)
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
@@ -109,291 +45,6 @@ SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one o
 
 TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
 WAIT_S = 0.05
-
-
-class MenuScreen(ModalScreen):
-    """One open menu, under its title in the menu bar: dismissed with the chosen action, or None."""
-
-    BINDINGS = [("escape", "dismiss", "Close")]
-    DEFAULT_CSS = """
-    MenuScreen { align: left top; }
-    MenuScreen OptionList { width: 30; height: auto; max-height: 12; border: round $accent; }
-    """
-
-    def __init__(self, items, x):
-        super().__init__()
-        self.items, self.x = items, x
-
-    def compose(self) -> ComposeResult:
-        yield OptionList(*(Option(label, id=action) for action, label in self.items))
-
-    def on_mount(self):
-        menu = self.query_one(OptionList)
-        menu.styles.offset = (self.x, 1)
-        menu.highlighted = 0
-        menu.focus()
-
-    def on_option_list_option_selected(self, event):
-        self.dismiss(event.option.id)
-
-    def on_click(self, event):
-        """A click outside the menu closes it, as Esc does."""
-        if not self.query_one(OptionList).region.contains(event.screen_x, event.screen_y):
-            self.dismiss(None)
-
-
-class PathScreen(ModalScreen):
-    """A folder of [paths] in the profile: its name (e.g. scripts) and the folder; dismissed with (name, folder)
-    (Enter in the folder, Save; an empty folder takes the path away), or None (Esc, Cancel)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    PathScreen { align: center middle; }
-    PathScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                            background: $surface; }
-    PathScreen .title { text-style: bold; margin-bottom: 1; }
-    PathScreen Horizontal { height: auto; margin-top: 1; }
-    PathScreen Button { margin-right: 2; }
-    """
-
-    def __init__(self, profile, folders):
-        super().__init__()
-        self.profile, self.folders = profile, dict(folders)
-
-    def compose(self):
-        with Vertical():
-            yield Static(f"a folder of profile {self.profile}: over the one of the project, e.g. {{scripts}} in "
-                         "its commands; an empty folder takes the path away", classes="title", markup=False)
-            yield Input("scripts", placeholder="the name, e.g. scripts, or scripts_sd for one more folder", id="name")
-            yield Input(self.folders.get("scripts", ""), placeholder="the folder, e.g. ~/dev/scripts", id="folder")
-            with Horizontal():
-                yield Button("Save", id="save")
-                yield Button("Cancel", id="cancel")
-
-    def on_mount(self):
-        self.query_one("#name", Input).focus()
-
-    def on_input_changed(self, event):
-        """The folder of the name typed, if the profile has it already."""
-        if event.input.id == "name" and event.value in self.folders:
-            self.query_one("#folder", Input).value = self.folders[event.value]
-
-    def on_input_submitted(self, event):
-        if event.input.id == "name":
-            self.query_one("#folder", Input).focus()
-        else:
-            self._done()
-
-    def on_button_pressed(self, event):
-        if event.button.id == "save":
-            self._done()
-        else:
-            self.dismiss(None)
-
-    def _done(self):
-        self.dismiss((self.query_one("#name", Input).value.strip(), self.query_one("#folder", Input).value.strip()))
-
-
-class ProfileScreen(ModalScreen):
-    """A new profile: its name, the project folder and the configuration file (both may be empty); dismissed with
-    (name, folder, file) (Enter in the last field, Create), or None (Esc, Cancel). values: what the fields hold."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    ProfileScreen { align: center middle; }
-    ProfileScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                               background: $surface; }
-    ProfileScreen .title { text-style: bold; margin-bottom: 1; }
-    ProfileScreen .hint { color: $text-muted; }
-    ProfileScreen Horizontal { height: auto; margin-top: 1; }
-    ProfileScreen Button { margin-right: 2; }
-    """
-
-    FIELDS = (
-        ("name", "e.g. lab", "the name: letters, digits, - and _"),
-        ("project", "e.g. ~/src/my-project", "the project folder (may be empty): in it and below, this profile is "
-                                              "chosen by itself"),
-        ("config", "e.g. ~/src/my-project/familiar.toml", "the configuration file (may be empty: then the nearest "
-         "familiar.toml, in the folder familiar starts in or above it)"),
-    )
-
-    def __init__(self, values=("", "", "")):
-        super().__init__()
-        self.values = values
-
-    def compose(self):
-        with Vertical():
-            yield Static("create a profile", classes="title")
-            for (key, example, hint), value in zip(self.FIELDS, self.values):
-                yield Static(hint, classes="hint", markup=False)
-                yield Input(value, placeholder=example, id=key)
-            with Horizontal():
-                yield Button("Create", id="create")
-                yield Button("Cancel", id="cancel")
-
-    def on_mount(self):
-        self.query_one("#name", Input).focus()
-
-    def on_input_submitted(self, event):
-        if event.input.id == "config":
-            self._done()
-        else:
-            self.focus_next()
-
-    def on_button_pressed(self, event):
-        if event.button.id == "create":
-            self._done()
-        else:
-            self.dismiss(None)
-
-    def _done(self):
-        self.dismiss(tuple(self.query_one(f"#{key}", Input).value.strip() for key, _, _ in self.FIELDS))
-
-
-class OutputsScreen(ModalScreen):
-    """The outputs of the commands (builds), a line each, to tick: dismissed with the list of the indexes of the ones
-    to remove (Remove), or None (Esc, Close). Nothing is ticked at first; the app asks before it removes."""
-
-    BINDINGS = [("escape", "dismiss", "Close")]
-    DEFAULT_CSS = """
-    OutputsScreen { align: center middle; }
-    OutputsScreen > Vertical { width: 110; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                               background: $surface; }
-    OutputsScreen .title { text-style: bold; margin-bottom: 1; }
-    OutputsScreen SelectionList { height: auto; max-height: 12; }
-    OutputsScreen Horizontal { height: auto; margin-top: 1; }
-    OutputsScreen Button { margin-right: 2; }
-    """
-
-    def __init__(self, lines):
-        super().__init__()
-        self.lines = list(lines)
-
-    def compose(self):
-        with Vertical():
-            yield Static("the outputs of the commands; tick the ones to remove (it asks first)", classes="title",
-                         markup=False)
-            yield SelectionList(*((Content(line), i) for i, line in enumerate(self.lines)))  # Content: no markup
-            with Horizontal():
-                yield Button("Remove", id="remove", disabled=True)
-                yield Button("Select all", id="all")
-                yield Button("Close", id="close")
-
-    def on_mount(self):
-        self.query_one(SelectionList).focus()
-
-    def on_selection_list_selected_changed(self, event):
-        self.query_one("#remove", Button).disabled = not event.selection_list.selected
-
-    def on_button_pressed(self, event):
-        if event.button.id == "all":
-            self.query_one(SelectionList).select_all()
-        else:
-            self.dismiss(sorted(self.query_one(SelectionList).selected) if event.button.id == "remove" else None)
-
-
-class OptionsScreen(ModalScreen):
-    """The options of a run (R) or of a monitor (o), as the command line has them: the arguments after -- (a run;
-    the field only for a command with args = true), --save [FILE], --duration TIME, a restart first (a monitor, as
-    M). last: the fields of the last time (args, save, file, duration, reset). Dismissed with a dict: how (the
-    button: run, dry or monitor), extra (None: no --; [] when the field is empty: no arguments, not default_args),
-    save (None, "" for a new file, or the file), duration and duration_text, reset, fields (to keep for the next
-    time); or with None (Esc, Cancel). A wrong value is told here and the dialog stays."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    OptionsScreen { align: center middle; }
-    OptionsScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                               background: $surface; }
-    OptionsScreen .title { text-style: bold; margin-bottom: 1; }
-    OptionsScreen .label { margin-top: 1; }
-    OptionsScreen #error { color: $error; height: auto; }
-    OptionsScreen Horizontal { height: auto; margin-top: 1; }
-    OptionsScreen Button { margin-right: 2; }
-    """
-
-    def __init__(self, title, folder, last=None, args=None, monitor=False, script=False):
-        """folder: where a save without a file goes, as shown; args: None for a monitor; True or False: the command
-        takes arguments after -- or not; script: a script, not a command (it has no default_args)."""
-        super().__init__()
-        self.title_text, self.folder, self.last = title, folder, dict(last or {})
-        self.args, self.monitor, self.script = args, monitor, script
-
-    def compose(self):
-        last = self.last
-        with Vertical():
-            yield Static(self.title_text, classes="title", markup=False)
-            if not self.monitor:
-                takes = bool(self.args)
-                if self.script:
-                    label, example = "arguments after -- (empty: none)", 'e.g. /media/card --name "two words"'
-                else:
-                    label = ("arguments after -- (empty: none, not its default_args)" if takes else
-                             "arguments after --: this command takes none (args = true in familiar.toml)")
-                    example = "e.g. -s sample.basic.helloworld"
-                yield Static(label, classes="label", markup=False)
-                yield Input(last.get("args", "") if takes else "", placeholder=example, id="args",
-                            disabled=not takes)
-            yield Checkbox("save the output, each line with the time of the computer", last.get("save", False),
-                           id="save", classes="label")
-            yield Input(last.get("file", ""), placeholder=f"the file; empty: a new file in {self.folder}/",
-                        id="file", disabled=not last.get("save", False))
-            yield Static("stop after this time (empty: no limit)", classes="label", markup=False)
-            yield Input(last.get("duration", ""), placeholder="e.g. 30s, 15m, 2h, 2d", id="duration")
-            if self.monitor:
-                yield Checkbox("restart the board first (it asks; as M)", last.get("reset", False), id="reset",
-                               classes="label")
-            yield Static("", id="error", markup=False)
-            with Horizontal():
-                if self.monitor:
-                    yield Button("Monitor", id="monitor")
-                else:
-                    yield Button("Run", id="run")
-                    yield Button("Dry run", id="dry")
-                yield Button("Cancel", id="cancel")
-
-    def on_mount(self):
-        next(field for field in self.query(Input) if not field.disabled).focus()
-
-    def on_checkbox_changed(self, event):
-        if event.checkbox.id == "save":
-            self.query_one("#file", Input).disabled = not event.value
-
-    def on_input_submitted(self, event):
-        self._done("monitor" if self.monitor else "run")
-
-    def on_button_pressed(self, event):
-        if event.button.id == "cancel":
-            self.dismiss(None)
-        else:
-            self._done(event.button.id)
-
-    def _error(self, text):
-        self.query_one("#error", Static).update(text)
-
-    def _done(self, how):
-        fields = {"save": self.query_one("#save", Checkbox).value, "file": self.query_one("#file", Input).value.strip(),
-                  "duration": self.query_one("#duration", Input).value.strip()}
-        extra = None
-        if self.args:
-            fields["args"] = self.query_one("#args", Input).value
-            try:
-                extra = shlex.split(fields["args"])
-            except ValueError as e:  # e.g. "No closing quotation"
-                self._error(f"{e}: close the quote, or put a \\ before it")
-                return
-        duration = None
-        if fields["duration"]:
-            try:
-                duration = runner.parse_duration(fields["duration"])
-            except FamiliarError as e:
-                self._error(str(e))
-                return
-        if self.monitor:
-            fields["reset"] = self.query_one("#reset", Checkbox).value
-        self.dismiss({"how": how, "extra": extra, "save": fields["file"] if fields["save"] else None,
-                      "duration": duration, "duration_text": fields["duration"] or None,
-                      "reset": fields.get("reset", False), "fields": fields})
 
 
 class FamiliarApp(App):
@@ -730,7 +381,7 @@ class FamiliarApp(App):
 
     def action_board_history(self):
         key = self.query_one("#boards", Panel).current()
-        if key is None or key.startswith("/"):
+        if key is None or is_port(key):
             self.notify("only a board of your collection has a history", severity="warning")
             return
         self._history(key)
@@ -758,7 +409,7 @@ class FamiliarApp(App):
         if key is None:
             self.notify("no board to add", severity="warning")
             return
-        if not key.startswith("/"):
+        if not is_port(key):
             self.notify(f"board '{key}' is in your collection already", severity="warning")
             return
         try:
@@ -811,7 +462,7 @@ class FamiliarApp(App):
 
     def action_remove_board(self):
         key = self.query_one("#boards", Panel).current()
-        if key is None or key.startswith("/"):
+        if key is None or is_port(key):
             self.notify("no board of your collection is highlighted", severity="warning")
             return
         self._remove_board(key)
@@ -1476,7 +1127,7 @@ class FamiliarApp(App):
         board = port = None
         if self.ctx.project.commands[command].board:
             key = self.query_one("#boards", Panel).current()
-            board, port = (None, key) if key and key.startswith("/") else (key, None)
+            board, port = (None, key) if is_port(key) else (key, None)
         return command, variant, board, port
 
     def _start(self, dry, extra=None, save=None, duration=None, duration_text=None):
@@ -1583,7 +1234,7 @@ class FamiliarApp(App):
         if key is None:
             self.notify("no board to monitor", severity="warning")
             return
-        board, port = (None, key) if key.startswith("/") else (key, None)
+        board, port = (None, key) if is_port(key) else (key, None)
 
         def action(ctx):
             out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")

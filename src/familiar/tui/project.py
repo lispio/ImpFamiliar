@@ -4,11 +4,11 @@ the dialog for a new project configuration."""
 
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
-from textual.screen import ModalScreen
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from .. import actions
+from .dialogs import Dialog
 from .info import Drawing, InfoScreen, Row, Section
 
 DEVICES = "Devices"
@@ -83,19 +83,8 @@ class ProjectScreen(InfoScreen):
         self.opened(event.option.id)
 
 
-class NewProjectScreen(ModalScreen):
+class NewProjectScreen(Dialog):
     """The folder of a new familiar.toml: dismissed with it (Enter, Create), or None (Esc, Cancel)."""
-
-    BINDINGS = [("escape", "dismiss", "Cancel")]
-    DEFAULT_CSS = """
-    NewProjectScreen { align: center middle; }
-    NewProjectScreen > Vertical { width: 90; max-width: 95%; height: auto; border: round $accent; padding: 1 2;
-                                  background: $surface; }
-    NewProjectScreen .title { text-style: bold; margin-bottom: 1; }
-    NewProjectScreen .hint { color: $text-muted; }
-    NewProjectScreen Horizontal { height: auto; margin-top: 1; }
-    NewProjectScreen Button { margin-right: 2; }
-    """
 
     def __init__(self, folder):
         super().__init__()

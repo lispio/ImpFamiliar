@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: Apache-2.0
+"""What the window Keys (F1) says: every key and what it does."""
+
+from .info import Row, Section
+
+
+def _keys(title, *rows):
+    return Section(title, tuple(Row(key, what, kind="name") for key, what in rows))
+
+
+KEYS = (  # a tab for each
+    _keys("General",
+          ("q", "quit"),
+          ("F1", "this window"),
+          ("F5", "refresh the boards, the commands and the variants (the boards also by themselves: "
+                 "[tui] boards_refresh, 2s if not set)"),
+          ("p", "switch the profile, in this TUI only (not while an action runs)"),
+          ("Up, Down", "the row before, the next row in a panel"),
+          ("Tab", "the next item (Shift+Tab: the one before)"),
+          ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
+                    "click too)"),
+          ("Esc", "close a menu or a dialog"),
+          ("Mouse", "click the menu bar, the items and the keys at the bottom")),
+    _keys("Run",
+          ("c", "the panel of the commands, then of the scripts, then of the pipelines (a click on its title too); r, "
+                "R, d and Enter work on what it shows; under the scripts: what the highlighted one says of itself at "
+                "its start; under the pipelines: the steps"),
+          ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script; or the "
+                "pipeline, on the boards with the roles of its steps (asks once, before the first step)"),
+          ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
+                "time; then Run or Dry run (not a pipeline: its options are in its file)"),
+          ("d", "dry run: what would run, in a new tab; nothing runs"),
+          ("s", "stop the action of the tab or tile chosen")),
+    _keys("Boards",
+          ("m", "the monitor of the highlighted board, in a new tab (it never restarts the board)"),
+          ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
+          ("o", "the monitor with options: save the output, stop after a time, a restart first"),
+          ("a", "add the highlighted unknown board to your collection, with a role"),
+          ("Enter", "its details: its roles, its note, its name"),
+          ("i", "in the details: show the identifier"),
+          ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
+                "boards, and of the pipelines: the menu View"),
+          ("Delete", "remove the highlighted board from your collection (asks first)")),
+    _keys("View",
+          ("v", "the outputs as tabs, or as tiles in two columns (a click chooses a tile)"),
+          ("z", "zoom: the tab or tile chosen in the whole window, again z: back; the other actions go on, the keys "
+                "of the panels (r, d, m, a, ...) do nothing meanwhile"),
+          ("x", "close the tab or tile chosen (not while it runs)")),
+    _keys("Windows",
+          ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
+          ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),
+          ("Enter", "close it; on a device of the project: its parts and its wiring"),
+          ("Esc", "close it")),
+)

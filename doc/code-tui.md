@@ -18,10 +18,28 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.board
 ```
 
+## tui.dialogs
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs
+```
+
 ## tui.info
 
 ```{eval-rst}
 .. automodule:: familiar.tui.info
+```
+
+## tui.keys
+
+```{eval-rst}
+.. automodule:: familiar.tui.keys
+```
+
+## tui.menu
+
+```{eval-rst}
+.. automodule:: familiar.tui.menu
 ```
 
 ## tui.output
