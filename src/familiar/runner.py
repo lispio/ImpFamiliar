@@ -124,6 +124,8 @@ def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, o
             proc = subprocess.Popen(step, **options)
         except FileNotFoundError:
             raise FamiliarError(f"step {number}: program not found: {step[0]}") from None
+        except OSError as e:  # no right to run it, a script without #!, a folder it cannot start in
+            raise FamiliarError(f"step {number}: cannot be started: {e.filename or step[0]} ({e.strerror})") from None
         reader = None
         if piped:
             reader = threading.Thread(target=_copy, args=(proc.stdout, out, save), daemon=True)

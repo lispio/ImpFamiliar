@@ -115,6 +115,17 @@ def test_missing_program(tmp_path):
         runner.run([["no-such-program-here"]], tmp_path)
 
 
+def test_a_program_that_cannot_be_started_is_an_error_with_the_reason(tmp_path):
+    script = tmp_path / "script"
+    script.write_text("echo never\n")
+    script.chmod(0o644)
+    with pytest.raises(FamiliarError, match="step 1: cannot be started: .*/script \\(Permission denied\\)"):
+        runner.run([[str(script)]], tmp_path)
+    script.chmod(0o755)  # it may run now, but nothing says with what: no #!
+    with pytest.raises(FamiliarError, match="step 1: cannot be started: .*/script \\(Exec format error\\)"):
+        runner.run([[str(script)]], tmp_path)
+
+
 def test_without_a_save_file_the_program_writes_to_the_terminal_itself(tmp_path, capfd):
     assert runner.run([["echo", "direct"]], tmp_path) == runner.Result("ok")
     assert capfd.readouterr().out == "direct\n"

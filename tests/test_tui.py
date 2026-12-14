@@ -1640,6 +1640,34 @@ def test_p_switches_the_profile_of_this_tui_with_its_roles_and_its_log(open_ctx,
     drive(open_ctx(), scenario)
 
 
+def test_p_with_a_damaged_profile_tells_why_and_stays_in_the_one_it_had(open_ctx, lab):
+    profiles.create("other")
+
+    async def scenario(app, pilot):
+        profiles.path_of("other").write_text("x = [")  # after the start: the choice of the profile reads them all
+        await pilot.press("p")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == ["default  (in use)", "other"]
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: any("profile other: " in m and "invalid TOML" in m for m in app.notified))
+        assert app.ctx.profile == "default" and len(app.screen_stack) == 1
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_file_of_the_profile_damaged_meanwhile_is_told_and_the_tui_goes_on(open_ctx, lab):
+    async def scenario(app, pilot):
+        profiles.path_of("default").write_text("x = [")
+        for action in ("profile", "role_help", "role_remove"):
+            app.notified.clear()
+            await app.run_action(action)
+            await pilot.pause()
+            assert len(app.notified) == 1 and "invalid TOML" in app.notified[0]
+            assert len(app.screen_stack) == 1 and app.is_running
+
+    drive(open_ctx(), scenario)
+
+
 def test_esc_or_the_same_profile_switches_nothing(open_ctx, lab):
     profiles.create("other")
 

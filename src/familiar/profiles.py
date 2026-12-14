@@ -197,10 +197,15 @@ def set_path(name, path_name, folder):
     _set(name, "paths", path_name, folder)
 
 
+def _load_all():
+    """{name: data} of every profile, read before anything is written: a damaged file is an error while nothing has
+    changed yet."""
+    return {name: load(name) for name in names()}
+
+
 def rename_board(old, new):
-    """After a board got a new name in the collection: its roles (main and extra) in every profile follow it."""
-    for name in names():
-        data = load(name)
+    """The roles of a board (main and extra) in every profile go to its new name."""
+    for name, data in _load_all().items():
         moved = False
         for table in ("roles", "extra_roles"):
             current = dict(data.get(table, {}))
@@ -213,9 +218,8 @@ def rename_board(old, new):
 
 
 def forget_board(board):
-    """After a board left the collection: its roles (main and extra) in every profile go too."""
-    for name in names():
-        data = load(name)
+    """The roles of a board (main and extra) go from every profile."""
+    for name, data in _load_all().items():
         if any(board in data.get(table, {}) for table in ("roles", "extra_roles")):
             for table in ("roles", "extra_roles"):
                 data[table] = {b: v for b, v in data.get(table, {}).items() if b != board}

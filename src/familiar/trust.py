@@ -19,10 +19,12 @@ def _file(profile):
 
 
 def _read(profile):
+    """{path of a file: its SHA-256}. A damaged file trusts nothing: familiar asks again, and the answer replaces it."""
     try:
-        return json.loads(_file(profile).read_text(encoding="utf-8"))
-    except FileNotFoundError:
+        data = json.loads(_file(profile).read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):  # ValueError: not JSON, or not text
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def digest(path):

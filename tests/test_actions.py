@@ -527,6 +527,20 @@ def test_remove_after_a_yes_takes_the_roles_too(open_ctx, connected):
     assert boards.load() == {} and actions.board.role_of(ctx, "desk") is None
 
 
+def test_a_damaged_profile_stops_a_rename_and_a_remove_before_anything_changes(open_ctx, connected):
+    connected.append(ESP)
+    ctx = open_ctx(True)
+    actions.board.add(ctx, "desk")
+    actions.board.set_role(ctx, "desk", "nexus")
+    profiles.create("other")  # after default, so it is read after it
+    profiles.path_of("other").write_text("x = [")
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        actions.board.rename(ctx, "desk", "hub")
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        actions.board.remove(ctx, "desk")
+    assert list(boards.load()) == ["desk"] and actions.board.role_of(ctx, "desk") == "nexus"
+
+
 def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connected):
     known = actions.board.types(open_ctx())
     assert actions.board.type_for(known, ESP, None).name == "esp32c6-usb"

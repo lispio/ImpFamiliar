@@ -156,8 +156,8 @@ def rename(ctx, old, new):
         raise UsageError(f"board '{new}' is in the collection already")
     collection = {(new if n == old else n): (dataclasses.replace(b, name=new) if n == old else b)
                   for n, b in collection.items()}
+    profiles.rename_board(old, new)  # first: a damaged profile stops it before anything has changed
     boards.save(collection)
-    profiles.rename_board(old, new)
     ctx.log.info("board renamed: %s -> %s", old, new)
     history.add(ctx, "renamed", new, old_name=old)
     return {"old": old, "new": new, "type": board.type}
@@ -171,8 +171,8 @@ def remove(ctx, name, yes=False):
         ctx.log.info("board not removed: %s (the user said no)", name)
         raise FamiliarError(f"board '{name}' was not removed")
     del collection[name]
+    profiles.forget_board(name)  # first, as in rename
     boards.save(collection)
-    profiles.forget_board(name)
     ctx.log.info("board removed: %s", name)
     history.add(ctx, "removed", name)
     return {"name": name}

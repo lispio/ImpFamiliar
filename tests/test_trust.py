@@ -27,6 +27,17 @@ def test_trust_is_per_profile_and_private(home):
     assert stat.S_IMODE(stored.stat().st_mode) == 0o600
 
 
+@pytest.mark.parametrize("damaged", [b"{", b"", b"[]", b"\xff"])
+def test_a_damaged_trust_file_trusts_nothing_until_the_next_yes(home, damaged):
+    path = home / "familiar.toml"
+    path.write_text("a")
+    trust.trust("default", path)
+    (paths.config_dir() / "trust" / "default.json").write_bytes(damaged)
+    assert not trust.is_trusted("default", path)
+    trust.trust("default", path)
+    assert trust.is_trusted("default", path)
+
+
 class Terminal(io.StringIO):
     def isatty(self):
         return True

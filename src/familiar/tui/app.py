@@ -497,6 +497,11 @@ class FamiliarApp(App):
         self.ctx.log.error("tui: %s failed (%s)", name, type(error).__name__)
         self.ctx.log.debug("error: %s", error)
 
+    def _tell(self, name, error):
+        """An error outside the actions of work(): in the log, and to the user in a notification."""
+        self._failed(name, error)
+        self.notify(str(error), severity="error", timeout=10)
+
     def refresh_boards(self):
         """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
         also while the app closes: its widgets go one by one then (a table before its panel), nothing to refresh."""
@@ -654,8 +659,7 @@ class FamiliarApp(App):
             data = actions.pipeline.details(self.ctx, name)
             runs = actions.pipeline_history.show(self.ctx, name, last=None)
         except FamiliarError as e:
-            self._failed("pipeline details", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("pipeline details", e)
             return
         self.push_screen(InfoScreen(f"pipeline {name}", pipeline_sections(data, runs), tabs=True))
 
@@ -664,8 +668,7 @@ class FamiliarApp(App):
         try:
             planned = actions.script.plan(self.ctx, f"{row['folder']}/{row['name']}")
         except FamiliarError as e:  # e.g. not executable
-            self._failed("script details", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("script details", e)
             return
         self.push_screen(InfoScreen(f"script {self._script_name(row)}", script_details(row, planned)))
 
@@ -674,8 +677,7 @@ class FamiliarApp(App):
         try:
             data = actions.run.command(self.ctx, name)
         except FamiliarError as e:
-            self._failed("command details", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("command details", e)
             return
         self.push_screen(InfoScreen(f"command {name}", command_sections(data)))
 
@@ -685,8 +687,7 @@ class FamiliarApp(App):
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
-            self._failed("board details", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("board details", e)
             return
         name = data["board"]
 
@@ -712,8 +713,7 @@ class FamiliarApp(App):
             try:
                 shown = actions.board.details(self.ctx, key, show_id=True)
             except FamiliarError as e:
-                self._failed("board id", e)
-                self.notify(str(e), severity="error", timeout=10)
+                self._tell("board id", e)
                 return None
             return board_sections(shown)
 
@@ -745,8 +745,7 @@ class FamiliarApp(App):
             runs = (actions.pipeline_history.show(self.ctx, last=None) if name is None and self.ctx.project is not None
                     else None)
         except FamiliarError as e:
-            self._failed("board history", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("board history", e)
             return
         self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name, runs))
 
@@ -765,7 +764,7 @@ class FamiliarApp(App):
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("board details", e)
             return
         if not presents_itself(data):
             self.notify(f"the board on {key} does not present itself: add it in the command line, "
@@ -890,8 +889,7 @@ class FamiliarApp(App):
         try:
             rows = actions.board.roles(self.ctx)
         except FamiliarError as e:
-            self._failed("role list", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("role list", e)
             return
         self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
                                     self._role_rows(rows) or [actions.board.no_roles(self.ctx.profile)]))
@@ -912,8 +910,7 @@ class FamiliarApp(App):
         try:
             data = actions.project.show(self.ctx)
         except FamiliarError as e:
-            self._failed("project", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("project", e)
             return
         notes = None
         if data["notes"]:
@@ -937,8 +934,7 @@ class FamiliarApp(App):
             try:
                 data = actions.config.init(self.ctx, folder)
             except FamiliarError as e:
-                self._failed("config init", e)
-                self.notify(str(e), severity="error", timeout=10)
+                self._tell("config init", e)
                 self._ask_new_project(folder)  # what was typed is there to correct
                 return
             path = Path(data["file"])
@@ -965,7 +961,11 @@ class FamiliarApp(App):
 
     def _own_role(self, question, then):
         """Choose a role defined in this profile (those of the project change in its file), then then(name)."""
-        own = list(profiles.defined_roles(self.ctx.profile))
+        try:
+            own = list(profiles.defined_roles(self.ctx.profile))
+        except FamiliarError as e:
+            self._tell("roles of the profile", e)
+            return
         if not own:
             self.notify(f"no roles of your own in profile {self.ctx.profile}: add one (Roles, Add a role); the roles "
                         "of the project change in its file", severity="warning", timeout=10)
@@ -1102,7 +1102,12 @@ class FamiliarApp(App):
         )))
 
     def action_profile(self):
-        ctx, data = self.ctx, actions.profile.show(self.ctx)
+        ctx = self.ctx
+        try:
+            data = actions.profile.show(ctx)
+        except FamiliarError as e:
+            self._tell("profile", e)
+            return
         self.push_screen(InfoScreen(f"profile {data['name']}", (
             Section("PROFILE", (Row("chosen by", ctx.chosen_by), Row("file", data["file"]),
                                 Row("log", log.path_of(ctx.profile)))),
@@ -1138,8 +1143,7 @@ class FamiliarApp(App):
             proj = (project.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
                     else None)
         except FamiliarError as e:
-            self._failed("project reload", e)
-            self.notify(str(e), severity="error", timeout=10)
+            self._tell("project reload", e)
             return
         self.ctx = dataclasses.replace(ctx, profile_data=data, project=proj)
         self.refresh_panels()
@@ -1150,7 +1154,7 @@ class FamiliarApp(App):
         if self.running:
             self.notify(f"{self.busy} is running: switch the profile when it ends", severity="warning")
             return
-        names = [row["name"] for row in actions.profile.list_all(self.ctx)]
+        names = profiles.names()  # only the names: a damaged file of one profile does not keep from the others
         shown = [f"{name}  (in use)" if name == self.ctx.profile else name for name in names]
 
         def answered(index):
@@ -1172,8 +1176,7 @@ class FamiliarApp(App):
             try:
                 actions.profile.create(self.ctx, name, folder or None, file or None)
             except FamiliarError as e:
-                self._failed("profile create", e)
-                self.notify(str(e), severity="error", timeout=10)
+                self._tell("profile create", e)
                 self._ask_profile(found)  # what was typed is there to correct
                 return
             if self.running:
