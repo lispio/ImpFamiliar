@@ -340,7 +340,7 @@ def test_board_monitor_without_a_board(capfd, lab):
 def test_board_monitor_warns_about_a_save_without_an_end(capfd, lab, monkeypatch):
     lab.append(ESP)
     monkeypatch.setattr(monitor, "open_port", lambda device, baud: loop_port(b""))
-    monkeypatch.setattr(monitor, "run", lambda port, out, save, duration, stop=None: "interrupted")
+    monkeypatch.setattr(monitor, "run", lambda *args: "interrupted")
     code, out, err = cli(capfd, "board", "monitor", "--save")
     assert code == 130 and "the file grows until you stop it (Ctrl+C)" in err
 

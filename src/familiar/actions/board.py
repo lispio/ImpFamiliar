@@ -432,17 +432,16 @@ def target(ctx, command=None, board=None, role=None, port=None, also_extra=False
 
 def port_state(ctx, chosen):
     """Who uses the port of a target: (the familiar monitors of other processes, the names of the actions of this view
-    that can be stopped, a warning for each kind of them); an error when something else uses it."""
+    that give it up, a warning for each kind of them); an error when something else uses it."""
     device = chosen.port.device
-    here = ctx.ui.port_users(device)  # [(name, stoppable)]: the other actions of this view on the port
-    blocking = [name for name, stoppable in here if not stoppable]
+    here = ctx.ui.port_users(device)  # [(name, yields)]: the other actions of this view on the port
+    blocking = [name for name, yields in here if not yields]
     if blocking:
         raise FamiliarError(f"port {device} is in use here by {', '.join(blocking)}: wait until it ends")
     warnings = []
-    stoppable_here = [name for name, stoppable in here if stoppable]
-    if stoppable_here:
-        warnings.append(f"The port is used here by {', '.join(stoppable_here)}: it will be stopped "
-                        "(its saved output stays).")
+    yielding = [name for name, yields in here if yields]
+    if yielding:
+        warnings.append(f"The port is used here by {', '.join(yielding)}: it will wait, and go on when this ends.")
     holders = ports.holders(device)
     others = [h for h in holders if not h.familiar_monitor]
     if others:
@@ -452,7 +451,7 @@ def port_state(ctx, chosen):
         pids = ", ".join(str(h.pid) for h in holders)
         warnings.append(f"The port is used by a familiar monitor (PID {pids}): it will be stopped "
                         "(its saved output stays).")
-    return holders, stoppable_here, warnings
+    return holders, yielding, warnings
 
 
 def warning_lines(chosen, warnings):
@@ -463,9 +462,9 @@ def warning_lines(chosen, warnings):
 def before_board(ctx, chosen, what, warnings, yes=False):
     """Before something touches a board: its port must be free (a familiar monitor on it is stopped, after a yes);
     every warning is shown and asked about, and a no does nothing. A view that runs several actions at once (the
-    TUI) says which of its own actions use the port: one that cannot be stopped refuses, a monitor is stopped after
-    the yes, as a familiar monitor of another process; then the port is this action's (ctx.ui.take_port)."""
-    holders, stoppable_here, in_use_warnings = port_state(ctx, chosen)
+    TUI) says which of its own actions use the port: one that cannot give it up refuses, a monitor gives it up
+    after the yes and goes on when this action ends; then the port is this action's (ctx.ui.take_port)."""
+    holders, yielding, in_use_warnings = port_state(ctx, chosen)
     warnings = warnings + in_use_warnings
     if warnings:
         if not ctx.ui.confirm(f"{what} on {chosen.describe()}?", warning_lines(chosen, warnings), yes):
@@ -475,8 +474,8 @@ def before_board(ctx, chosen, what, warnings, yes=False):
         if not ports.stop(holder):
             raise FamiliarError(f"the familiar monitor (PID {holder.pid}) did not stop: nothing was done")
         ctx.log.info("user action: familiar monitor of %s stopped", chosen.describe())
-    for name in ctx.ui.take_port(chosen.port.device, stoppable_here):
-        ctx.log.info("user action: %s of %s stopped", name, chosen.describe())
+    for name in ctx.ui.take_port(chosen.port.device, yielding):
+        ctx.log.info("user action: %s of %s waits for this", name, chosen.describe())
 
 
 def identify(ctx, device, type_name=None, yes=False):

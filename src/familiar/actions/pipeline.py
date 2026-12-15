@@ -355,7 +355,7 @@ def run(ctx, planned, yes=False):
             if save and Path(save).is_file():  # also of a step that failed: the reason may be in it
                 row["saved"] = save
                 files.append(save)
-            in_use.discard(board_name)  # asked about and stopped: a new one is a new question
+            in_use.discard(board_name)  # asked about, stopped or waiting: a new one is a new question
             row.update(status=ended, seconds=round(time.monotonic() - clock))
             ctx.log.info("pipeline %s: step %d of %d, %s: %s", name, number, total, what, ended)
             if ended != "ok":

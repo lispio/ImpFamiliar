@@ -806,20 +806,20 @@ def test_a_port_used_here_by_an_action_that_cannot_stop_is_refused(open_ctx, lab
     assert len(ctx.ui.asked) == 1 and not (lab / "flashed.txt").exists()
 
 
-def test_a_monitor_here_is_told_asked_about_and_stopped_after_a_yes(open_ctx, lab):
+def test_a_monitor_here_is_told_asked_about_and_gives_the_port_up_after_a_yes(open_ctx, lab):
     _built(lab, "small")
     ctx = open_ctx(True, False)  # trust the project, then no to the board
     ctx.ui.here = [("monitor desk", True)]
     with pytest.raises(FamiliarError, match="nothing was done"):
         actions.run.run(ctx, actions.run.plan(ctx, "flash", "small", board_name="desk"))
     assert ctx.ui.asked[1][1][-1] == ("familiar: desk (role nexus): The port is used here by monitor desk: it will "
-                                      "be stopped (its saved output stays).")
-    assert not hasattr(ctx.ui, "taken")  # a no: nothing is stopped
+                                      "wait, and go on when this ends.")
+    assert not hasattr(ctx.ui, "taken")  # a no: nothing is asked of it
     ctx = open_ctx(True, True)
     ctx.ui.here = [("monitor desk", True)]
     actions.run.run(ctx, actions.run.plan(ctx, "flash", "small", board_name="desk"))
     assert ctx.ui.taken == ("/dev/ttyACM0", ["monitor desk"])
-    assert "user action: monitor desk of desk (role nexus) stopped" in _log(ctx)
+    assert "user action: monitor desk of desk (role nexus) waits for this" in _log(ctx)
 
 
 def test_identify_says_what_runs_and_a_no_runs_nothing(open_ctx, bench):
@@ -901,7 +901,7 @@ def test_a_reset_with_a_command_comes_before_the_port_is_open(open_ctx, bench, s
 
 
 def test_a_board_that_goes_away_ends_the_monitor(open_ctx, bench, monkeypatch, serial_port):
-    monkeypatch.setattr(serial_monitor, "run", lambda port, out, save, duration, stop=None: "disconnected")
+    monkeypatch.setattr(serial_monitor, "run", lambda *args: "disconnected")
     ctx = open_ctx()
     assert actions.monitor.watch(ctx, board_name="desk") == "disconnected"
     assert ctx.ui.notices[-1] == "monitor: desk went away (disconnected)"
@@ -993,6 +993,26 @@ def test_a_board_that_does_not_present_itself_is_found_by_its_port_and_the_user_
     actions.monitor.watch(ctx, port="/dev/ttyUSB0", reconnect="", duration=1, duration_text="1s")
     assert events == ["open /dev/ttyUSB0", "close", "open /dev/ttyUSB0", "close"]
     assert any("any board on /dev/ttyUSB0 is taken for it" in notice for notice in ctx.ui.notices)
+
+
+def test_a_monitor_gives_its_port_to_another_action_and_goes_on_after_it(open_ctx, leaves, home):
+    events = leaves([ESP])
+    ctx, saved = open_ctx(), home / "out.log"
+    ctx.ui.pause.set()  # before the board writes: "one" comes to nobody
+    ctx.ui.others = ["run flash"] * 15  # longer than the limit: it does not run meanwhile
+    status = actions.monitor.watch(ctx, board_name="desk", reconnect="1s", save=str(saved), duration=2,
+                                   duration_text="2s")
+    assert status == "stopped" and ctx.ui.output.getvalue() == b"two\n" and not ctx.ui.pause.is_set()
+    assert events == ["open /dev/ttyACM0", "close", "open /dev/ttyACM0", "close"]
+    assert ("monitor: desk: the port is given to run flash; the monitor goes on when that ends (Ctrl+C ends it)"
+            in ctx.ui.notices)
+    assert "--- familiar: the port is given to run flash ---" in saved.read_text()
+
+
+def test_without_reconnect_the_monitor_keeps_its_port(open_ctx, bench, serial_port):
+    ctx = open_ctx()
+    ctx.ui.pause.set()
+    assert actions.monitor.watch(ctx, board_name="desk", duration=0.2, duration_text="1s") == "stopped"
 
 
 def test_the_speed_must_be_positive(open_ctx, bench):

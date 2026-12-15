@@ -385,7 +385,7 @@ def serial(lab, monkeypatch):
         status = "stopped"
         opened = []
 
-    def run(port, out, save, duration, stop):
+    def run(port, out, save, duration, stop, pause):
         if save:
             save.write(b"a line\n")
         return Serial.status

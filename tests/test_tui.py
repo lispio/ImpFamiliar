@@ -1108,29 +1108,71 @@ def test_another_action_runs_while_the_monitor_does_but_not_the_same_one_twice(o
     drive(open_ctx(), scenario)
 
 
-def test_flash_on_a_board_with_its_monitor_warns_no_keeps_it_yes_stops_it(open_ctx, runs, board_writes):
+async def flash_desk(app, pilot, command="flash"):
+    """Run command on desk, whose monitor is on: the question about it is open."""
+    await highlight(app, pilot, "commands", command)
+    await pilot.press("r")
+    await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+
+
+def test_flash_on_a_board_with_its_monitor_warns_no_keeps_it_yes_makes_it_wait(open_ctx, runs, board_writes):
     board_writes()
 
     async def scenario(app, pilot):
         await pilot.press("m")
         await until(pilot, lambda: panel(app, "boards").rows()[0][3] == "busy (monitor here)")
         monitor = app.selected
-        await highlight(app, pilot, "commands", "flash")
-        await pilot.press("r")
-        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await flash_desk(app, pilot)
         assert app.screen.source == "run flash small on desk"
-        assert ("familiar: desk (role nexus): The port is used here by monitor desk: it will be stopped "
-                "(its saved output stays).") in app.screen.details
+        assert ("familiar: desk (role nexus): The port is used here by monitor desk: it will wait, and go on when "
+                "this ends.") in app.screen.details
         await pilot.press("n")
         await until(pilot, lambda: app.busy == "monitor desk")
         assert app.selected.state == "error" and monitor.state == "running"
-        assert not (runs / "flashed.txt").exists()
+        assert not (runs / "flashed.txt").exists() and not any("is given to" in line for line in monitor.lines())
         await pilot.press("r")
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         await pilot.press("y")
-        flash = await ended(pilot, app)
-        assert flash.state == "ok" and (runs / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
-        assert monitor.state == "interrupted" and monitor.lines()[-1] == "familiar: monitor ended (s)"
+        await until(pilot, lambda: any("is connected again on /dev/ttyACM0" in line for line in monitor.lines()))
+        assert app.selected.state == "ok" and (runs / "flashed.txt").read_text() == "flashed /dev/ttyACM0\n"
+        assert ("familiar: monitor: desk (role nexus): the port is given to run flash small on desk; the monitor goes "
+                "on when that ends (s ends it)") in monitor.lines()
+        assert monitor.state == "running" and app.port_users("/dev/ttyACM0", None) == [("monitor desk", True)]
+        app.select_output(monitor)
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_monitor_waits_as_long_as_the_flash_works_and_s_ends_it_meanwhile(open_ctx, runs, board_writes):
+    (runs / "familiar.toml").write_text(RUNS + '\n[[commands]]\nname = "slow-flash"\nboard = true\n'
+                                        'run = ["sleep", "30"]\n')
+    trust.trust("default", runs / "familiar.toml")
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: runs_now(app))
+        monitor = app.selected
+        await flash_desk(app, pilot, "slow-flash")
+        await pilot.press("y")
+        await until(pilot, lambda: monitor.state == "waiting")
+        flash = app.selected
+        await pilot.pause(0.5)  # it looks for its board several times meanwhile
+        assert monitor.state == "waiting" and flash.state == "running"
+        await pilot.press("s")  # a flash that does not end well: the monitor is back too
+        await until(pilot, lambda: flash.state == "interrupted" and monitor.state == "running")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: monitor.state == "waiting")
+        app.select_output(monitor)
+        await pilot.press("s")
+        await until(pilot, lambda: monitor.state == "interrupted")
+        assert "monitor" not in app.busy  # only the flash goes on
+        app.running[0].stop.set()
+        await until(pilot, lambda: not app.busy)
 
     drive(open_ctx(), scenario)
 
@@ -2675,6 +2717,32 @@ def test_a_pipeline_that_fails_and_one_that_is_stopped(open_ctx, pipelines):
         await pilot.press("s")
         tab = await ended(pilot, app)
         assert tab.state == "interrupted"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_monitor_waits_until_the_whole_pipeline_ends(open_ctx, pipelines, board_writes):
+    path = pipelines / "pipelines.toml"
+    path.write_text(PIPELINES + '\n[[pipelines]]\nname = "update"\n'
+                                'steps = [{ run = "flash", variant = "small", role = "nexus" }, { run = "long" }]\n')
+    trust.trust("default", path)
+    board_writes()
+
+    async def scenario(app, pilot):
+        await pilot.press("m")
+        await until(pilot, lambda: runs_now(app))
+        monitor = app.selected
+        await to_pipelines(app, pilot, "update")
+        await pilot.press("r")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: app.selected is not monitor and "familiar: [2/2] long" in app.selected.lines())
+        await pilot.pause(0.5)  # the flash has ended, the pipeline has not
+        assert monitor.state == "waiting"
+        await pilot.press("s")
+        await until(pilot, lambda: monitor.state == "running" and app.busy == "monitor desk")
+        monitor.ui.stop.set()
+        await until(pilot, lambda: not app.busy)
 
     drive(open_ctx(), scenario)
 

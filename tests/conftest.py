@@ -28,7 +28,8 @@ class FakeUi:
         self.answers = list(answers)  # confirm: True or False; choose: an index; in the order they are asked
         self.asked = []  # (question, details or options)
         self.notices = []
-        self.stop = threading.Event()
+        self.stop, self.pause = threading.Event(), threading.Event()
+        self.others = []  # what yielded_to says, one after another: the action that has the port; then None
         self.direct = False  # as in the TUI: the output of programs comes to output, through the pipe
         self.stop_key = "Ctrl+C"
         self.output = io.BytesIO()
@@ -47,17 +48,20 @@ class FakeUi:
     def waiting(self, on, text):
         self.notices.append(text)
 
-    here = ()  # the other actions of the view on a port, as port_users gives them: [(name, stoppable)]
+    here = ()  # the other actions of the view on a port, as port_users gives them: [(name, yields)]
 
     def port_users(self, device):
         return list(self.here)
 
-    def take_port(self, device, stop):
-        self.taken = (device, list(stop))
-        return list(stop)
+    def take_port(self, device, yielding):
+        self.taken = (device, list(yielding))
+        return list(yielding)
 
     def release_port(self, device):
         self.taken = None
+
+    def yielded_to(self):
+        return self.others.pop(0) if self.others else None
 
 
 @pytest.fixture

@@ -6,6 +6,10 @@ processor itself), the monitor looks for it every RECONNECT_POLL_S and goes on w
 in the same save file, with the gap marked. Only the computer looks for the port, the board is not asked anything.
 What the board writes before its port is open again is lost. The port is free meanwhile: something else may flash the
 board, and the monitor goes on after that.
+
+In a view with several actions at once (the TUI) it also gives its port to another one that needs it, e.g. a flash, and
+goes on when that has ended, well or not. The whole action counts, not only its use of the port: a board that is flashed
+connects again, maybe on another port, while the action still works with it.
 """
 
 import time
@@ -34,7 +38,8 @@ def reset_warnings(how):
 def _wait_for(ctx, chosen, baud, limit, ends):
     """Wait until the board is there again, its port is free and opens: (None, its Target now, the open port). Else
     (status, why, None): "stopped" at the time ends, "interrupted", or "disconnected" after limit seconds. limit,
-    ends: None without one; why: what is wrong with the port, when it is there."""
+    ends: None without one; why: what is wrong with the port, when it is there. While another action of this view has
+    the port, the limit does not run."""
     until = None if limit is None else time.monotonic() + limit
     there, why, pause = True, "", RECONNECT_POLL_S  # there: the port was there at the last look
     while True:
@@ -46,6 +51,9 @@ def _wait_for(ctx, chosen, baud, limit, ends):
         now = time.monotonic()
         if ends is not None and now >= ends:
             return "stopped", why, None
+        if ctx.ui.yielded_to():
+            until, there = None if limit is None else now + limit, False
+            continue
         if until is not None and now >= until:
             return "disconnected", why, None
         port, was_there = boards.find_again(chosen.port), there
@@ -53,9 +61,11 @@ def _wait_for(ctx, chosen, baud, limit, ends):
         if port is None:
             why = ""
             continue
-        users = [name for name, _ in ctx.ui.port_users(port.device)]
-        if was_there and not users:  # a port that has just come is free: opened at once, to lose as little as possible
-            users = [holder.name for holder in ports.holders(port.device)]
+        if ctx.ui.port_users(port.device):
+            until, there = None if limit is None else now + limit, False
+            continue
+        # A port that has just come, or that an action here has used, is free: opened at once, to lose little.
+        users = [holder.name for holder in ports.holders(port.device)] if was_there else []
         try:
             if users:
                 pause = BUSY_POLL_S
@@ -70,7 +80,10 @@ def _wait_for(ctx, chosen, baud, limit, ends):
             why = str(e)
 
 
-def _waiting_text(ctx, chosen, limit_text):
+def _waiting_text(ctx, chosen, limit_text, other):
+    if other is not None:
+        return (f"monitor: {chosen.describe()}: the port is given to {other}; the monitor goes on when that ends "
+                f"({ctx.ui.stop_key} ends it)")
     text = f"monitor: {chosen.describe()} went away: waiting for it" + (f", at most {limit_text}" if limit_text else "")
     if not chosen.port.serial:
         text += f"; it does not present itself, so any board on {chosen.port.device} is taken for it"
@@ -92,7 +105,8 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     save: the file of --save ("" for a new one, None without); also_extra: --extra. chosen: the board, when it is
     chosen already (pick.Target); pipeline: the name of the one this is a step of, which has asked before its first
     step; reconnect: when the board goes away, wait for it and go on: None: no, the monitor ends; a time ("10s"): at
-    most that long each time; "": [monitor] reconnect of the user configuration, or no limit."""
+    most that long each time; "": [monitor] reconnect of the user configuration, or no limit. Then it also gives the
+    port to another action of this view (ctx.ui.pause), and goes on after it."""
     if baud < 1:
         raise UsageError("--baud must be a positive number, e.g. 115200")
     limit_text = reconnect or ctx.reconnect
@@ -118,15 +132,18 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     try:
         with history.use(ctx, "monitor", chosen, pipeline=pipeline) as outcome:
             while True:
-                status = serial_monitor.run(opened, ctx.ui.output, save_file, left, ctx.ui.stop)
-                if status != "disconnected" or reconnect is None:
+                status = serial_monitor.run(opened, ctx.ui.output, save_file, left, ctx.ui.stop,
+                                            ctx.ui.pause if reconnect is not None else None)
+                if status not in ("disconnected", "paused") or reconnect is None:
                     break
                 opened.close()  # at once: else the board may get another port
                 ctx.ui.release_port(chosen.port.device)
-                gone = time.monotonic()
-                _mark_gap(save_file, "the board went away")
-                ctx.ui.waiting(True, _waiting_text(ctx, chosen, limit_text))
-                ctx.log.info("monitor: %s: disconnected, waiting for it", chosen.describe())
+                ctx.ui.pause.clear()  # after the release: nobody asks for the port any more
+                gone, other = time.monotonic(), ctx.ui.yielded_to()
+                _mark_gap(save_file, f"the port is given to {other}" if other else "the board went away")
+                ctx.ui.waiting(True, _waiting_text(ctx, chosen, limit_text, other))
+                ctx.log.info("monitor: %s: %s", chosen.describe(),
+                             f"waiting until {other} ends" if other else "disconnected, waiting for it")
                 status, found, again = _wait_for(ctx, chosen, baud, limit, ends)
                 if status is not None:
                     why = found

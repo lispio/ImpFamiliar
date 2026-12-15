@@ -46,7 +46,7 @@ PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "m
                  "remove_board", "next_panel", "board_history")
 SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
 
-TAKE_WAIT_S = 5  # how long an action waits for the monitor it stops to give the port back
+TAKE_WAIT_S = 5  # how long an action waits for a monitor to give its port up
 WAIT_S = 0.05
 
 
@@ -99,6 +99,7 @@ class FamiliarApp(App):
         self.dialog_lock = threading.Lock()  # one dialog of an action at a time
         self.port_lock = threading.Lock()
         self.taken = {}  # port -> the TuiUi of the action that uses it: ports.holders never names this process
+        self.wanted = {}  # port -> the TuiUi of the action that waits until the monitor on it gives it up
         self.outputs_made = 0
         self.tabs = [Tab(0, "Main")]  # in the order of their numbers
         self.tab = self.tabs[0]  # the one shown
@@ -684,13 +685,13 @@ class FamiliarApp(App):
 
         self.push_screen(MenuScreen(), chosen)
 
-    def work(self, name, action, done, here=None, stoppable=False):
-        """Run action(ctx) in a worker thread, with its own TuiUi (name; here and stoppable: see TuiUi); done(result)
+    def work(self, name, action, done, here=None, yields=False):
+        """Run action(ctx) in a worker thread, with its own TuiUi (name; here and yields: see TuiUi); done(result)
         on the app thread. Several actions at once, but not the same one twice."""
         if any(ui.name == name for ui in self.running):
             self.notify(f"{name} is running: wait until it ends", severity="warning")
             return
-        ui = TuiUi(self, name, here, stoppable)
+        ui = TuiUi(self, name, here, yields)
         ctx = dataclasses.replace(self.ctx, ui=ui)
         self.running.append(ui)
         self._show_state()
@@ -731,42 +732,53 @@ class FamiliarApp(App):
     # --- the ports of the actions of this TUI ----------------------------------------------------------------------
 
     def port_users(self, device, ui):
-        """[(name, stoppable)] of the action of this TUI that uses device, if it is not ui."""
+        """[(name, yields)] of the action of this TUI that uses device, if it is not ui."""
         with self.port_lock:
             other = self.taken.get(device)
-        return [] if other is None or other is ui else [(other.name, other.stoppable)]
+        return [] if other is None or other is ui else [(other.name, other.yields)]
 
-    def take_port(self, device, ui, stop):
-        """device is used by ui from now on; the action that uses it is stopped first if its name is in stop (the user
-        said yes), and waited for. Called from the worker of ui. The names stopped."""
-        stopped, deadline = [], time.monotonic() + TAKE_WAIT_S
+    def take_port(self, device, ui, yielding):
+        """device is used by ui from now on. The monitor that uses it gives it up first if its name is in yielding (the
+        user said yes), and goes on when ui ends. Called from the worker of ui. The names of those that gave it up."""
+        asked, deadline = [], time.monotonic() + TAKE_WAIT_S
         while True:
             with self.port_lock:
                 other = self.taken.get(device)
                 if other is None or other is ui:
                     self.taken[device] = ui
                     break
-                if other.name not in stop:
+                if other.name not in yielding:
                     raise FamiliarError(f"port {device} is in use here by {other.name}: wait until it ends")
-                other.stop.set()
-                if other.name not in stopped:
-                    stopped.append(other.name)
-            if time.monotonic() > deadline:
-                raise FamiliarError(f"port {device}: {other.name} did not stop: nothing was done")
+                if time.monotonic() > deadline:
+                    self.wanted.pop(device, None)
+                    raise FamiliarError(f"port {device}: {other.name} did not give it up: nothing was done")
+                self.wanted[device] = ui
+                other.pause.set()
+                if other.name not in asked:
+                    asked.append(other.name)
             time.sleep(WAIT_S)
         self.from_thread(self.refresh_boards)
-        return stopped
+        return asked
 
     def release_port(self, device, ui):
-        """device is free again before the action of ui ends: its board went away."""
+        """device is not used by ui any more, before its end: it goes straight to the action that wants it (its TuiUi
+        is returned), so nothing takes it in between, or it is free (None)."""
         with self.port_lock:
-            if self.taken.get(device) is ui:
-                del self.taken[device]
+            if self.taken.get(device) is not ui:
+                return None
+            del self.taken[device]
+            other = self.wanted.pop(device, None)
+            if other is not None:
+                self.taken[device] = other
+            return other
 
     def _release(self, ui):
+        """The action of ui has ended: its ports are free, and who waits for its end goes on."""
         with self.port_lock:
             for device in [d for d, user in self.taken.items() if user is ui]:
                 del self.taken[device]
+                self.wanted.pop(device, None)
+        ui.ended.set()
 
     def action_about(self):
         self.push_screen(InfoScreen("familiar", (
@@ -975,7 +987,7 @@ class FamiliarApp(App):
     def action_outputs(self):
         """familiar output list and output remove: the outputs that exist, to tick; the core asks before it removes
         them. Not while a command runs (a build may write there now); a monitor does not matter."""
-        runs = ", ".join(ui.name for ui in self.running if not ui.stoppable)
+        runs = ", ".join(ui.name for ui in self.running if not ui.yields)
         if runs:
             self.notify(f"{runs} is running: see the outputs when it ends", severity="warning")
             return
@@ -1313,7 +1325,7 @@ class FamiliarApp(App):
 
     def _monitor(self, reset, save=None, duration=None, duration_text=None):
         """The monitor of the highlighted board; save, duration: as --save and --duration. It always connects again
-        when the board comes back ([monitor] reconnect: how long it waits)."""
+        when the board comes back ([monitor] reconnect: how long it waits), and after another action on the board."""
         key = self.query_one("#boards", Panel).current()
         if key is None:
             self.notify("no board to monitor", severity="warning")
@@ -1339,7 +1351,7 @@ class FamiliarApp(App):
             out, state = result
             self.mark_output(out.output, state)
 
-        self.work(f"monitor {key}", action, done, here="monitor", stoppable=True)
+        self.work(f"monitor {key}", action, done, here="monitor", yields=True)
 
     def action_monitor(self):
         self._monitor(reset=False)

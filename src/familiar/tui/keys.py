@@ -35,7 +35,8 @@ KEYS = (  # a tab for each
           ("s", "stop the action of the tile chosen")),
     _keys("Boards",
           ("m", "the monitor of the highlighted board, in a new tile (it never restarts the board); when the board "
-                "goes away, it waits (↻) and goes on when it is back ([monitor] reconnect: at most how long)"),
+                "goes away, it waits (↻) and goes on when it is back ([monitor] reconnect: at most how long); a "
+                "flash of the board: it waits too, and goes on after it"),
           ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
           ("o", "the monitor with options: save the output, stop after a time, a restart first"),
           ("a", "add the highlighted unknown board to your collection, with a role"),

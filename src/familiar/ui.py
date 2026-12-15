@@ -14,6 +14,7 @@ from . import ask
 
 class Ui(Protocol):
     stop: threading.Event  # set by the view to stop a running program or monitor (as Ctrl+C does)
+    pause: threading.Event  # set by the view: a monitor that can wait gives its port to another action
     direct: bool  # programs may write to the terminal themselves when nothing is saved (False: always to output)
     stop_key: str  # how the user stops a run in this view, for messages: "Ctrl+C", or the key of the TUI
 
@@ -34,21 +35,26 @@ class Ui(Protocol):
         """The action waits for its board, which went away (on), or goes on with it again; text: for the user."""
 
     def port_users(self, device: str) -> list:
-        """The other actions of this view that use the port now: [(name, stoppable)]; stoppable: a monitor."""
+        """The other actions of this view that use the port now: [(name, yields)]; yields: a monitor, which
+        gives the port up for another action and goes on when that ends."""
 
-    def take_port(self, device: str, stop: list) -> list:
-        """The port is this action's until it ends; the actions named in stop (told and agreed to) are stopped
-        first. The names of those stopped; FamiliarError if another action has taken the port meanwhile."""
+    def take_port(self, device: str, yielding: list) -> list:
+        """The port is this action's until it ends; the actions named in yielding (told and agreed to)
+        give it up first. The names of those that did; FamiliarError if another action has taken the port meanwhile."""
 
     def release_port(self, device: str) -> None:
-        """The port is not this action's any more, before its end: the board went away."""
+        """The port is not this action's any more, before its end: the board went away, or another action wants it
+        (pause) and has it from now on."""
+
+    def yielded_to(self) -> str | None:
+        """The action this one gave its port to, until that ends; then None."""
 
 
 class TerminalUi:
     """The terminal: questions only with a terminal (else --yes or the option in the hint), notices on stderr."""
 
     def __init__(self):
-        self.stop = threading.Event()
+        self.stop, self.pause = threading.Event(), threading.Event()
         self.direct = True  # colours and questions of the programs work as in the terminal
         self.stop_key = "Ctrl+C"
         self._out = None  # None: stdout
@@ -78,8 +84,11 @@ class TerminalUi:
     def port_users(self, device):
         return []  # one command per process: another familiar on the port is found by ports.holders
 
-    def take_port(self, device, stop):
+    def take_port(self, device, yielding):
         return []
 
     def release_port(self, device):
         pass
+
+    def yielded_to(self):
+        return None

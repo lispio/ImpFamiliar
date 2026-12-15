@@ -107,12 +107,15 @@ class ChooseScreen(Window):
 
 class TuiUi:
     """The view of the TUI for one action: name (e.g. "run flash small"), here: what the Boards panel says of a port
-    it uses ("monitor", "flash"), stoppable: another action may stop it to take its port (a monitor, after a yes).
+    it uses ("monitor", "flash"), yields: it gives its port to another action that needs it (a monitor, after a yes)
+    and goes on when that ends.
     Asked from the worker thread of the action, never from the app thread."""
 
-    def __init__(self, app, name, here=None, stoppable=False):
-        self.app, self.name, self.here, self.stoppable = app, name, here or name, stoppable
-        self.stop = threading.Event()
+    def __init__(self, app, name, here=None, yields=False):
+        self.app, self.name, self.here, self.yields = app, name, here or name, yields
+        self.stop, self.pause = threading.Event(), threading.Event()
+        self.ended = threading.Event()  # set by the app when the action has ended
+        self.other = None  # the TuiUi of the action it gave its port to
         self.direct = False  # no terminal for the programs: their output always comes to output
         self.stop_key = "s"
         self.output = None  # the TabOutput of the action, once it has one
@@ -164,8 +167,11 @@ class TuiUi:
     def port_users(self, device):
         return self.app.port_users(device, self)
 
-    def take_port(self, device, stop):
-        return self.app.take_port(device, self, stop)
+    def take_port(self, device, yielding):
+        return self.app.take_port(device, self, yielding)
 
     def release_port(self, device):
-        self.app.release_port(device, self)
+        self.other = self.app.release_port(device, self) or self.other
+
+    def yielded_to(self):
+        return None if self.other is None or self.other.ended.is_set() else self.other.name
