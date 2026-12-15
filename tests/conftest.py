@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from familiar import context, log
+from familiar.ui import PartUi
 
 
 @pytest.fixture(autouse=True)
@@ -62,6 +63,9 @@ class FakeUi:
 
     def yielded_to(self):
         return self.others.pop(0) if self.others else None
+
+    def part(self, name, lock, width=0):
+        return PartUi(self, name, lock, width)
 
 
 @pytest.fixture

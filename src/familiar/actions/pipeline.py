@@ -6,7 +6,7 @@ A run asks once, before its first step: with the whole list, the boards that are
 that are not. Then the steps go one after another; the first that does not end well ends the pipeline.
 
 What is parallel in a step (its boards, the steps of its group) works at once, each in a thread with a Ui of its own
-(ui.PartUi). One that fails does not stop the others: a flash that is cut off may leave a board without its program."""
+(Ui.part). One that fails does not stop the others: a flash that is cut off may leave a board without its program."""
 
 import threading
 import time
@@ -19,7 +19,6 @@ from .. import boards, pick, pipeline, profiles, project, runner
 from ..errors import ConfigError, FamiliarError, UsageError
 from ..journal import now
 from ..template import expand
-from ..ui import PartUi
 from . import board, config, monitor, pipeline_history, running, script
 from . import run as command_run
 from .pipeline_history import seconds_text
@@ -456,16 +455,19 @@ def _do(ctx, run, name, run_id, total, job, saved, yes):
 def _do_at_once(ctx, jobs, do):
     """do(ctx, job) for all the jobs at once, each with a Ui of its own; Ctrl+C stops them all, as a stop of the view
     does. Returns when all of them have ended."""
-    names = [job.board or (job.step.name if job.p.inner else job.step.label()) for job in jobs]
-    lock = threading.Lock()
-    width = max(map(len, names))
+    names = []
+    for job in jobs:
+        name = job.board or (job.step.name if job.p.inner else job.step.label())
+        same = sum(job_name.split(" #")[0] == name for job_name in names)
+        names.append(f"{name} #{same + 1}" if same else name)  # e.g. a command twice, with other arguments
+    lock, width = threading.Lock(), max(map(len, names))
 
     def work(job, name):
-        ui = PartUi(ctx.ui, f"{name:<{width}}", lock)
+        ui = ctx.ui.part(name, lock, width)
         try:
             do(replace(ctx, ui=ui), job)
         finally:
-            ui.output.close()
+            ui.end(job.row["status"])
 
     with ThreadPoolExecutor(len(jobs)) as pool:
         working = [pool.submit(work, job, name) for job, name in zip(jobs, names)]

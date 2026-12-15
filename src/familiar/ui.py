@@ -50,6 +50,10 @@ class Ui(Protocol):
     def yielded_to(self) -> str | None:
         """The action this one gave its port to, until that ends; then None."""
 
+    def part(self, name: str, lock: threading.Lock, width: int = 0):
+        """The Ui of one of several things that work at once in this action (a PartUi, or one like it): name: e.g. the
+        board; lock: the same one for all of them; width: of the longest of their names."""
+
 
 class TerminalUi:
     """The terminal: questions only with a terminal (else --yes or the option in the hint), notices on stderr."""
@@ -94,6 +98,9 @@ class TerminalUi:
     def yielded_to(self):
         return None
 
+    def part(self, name, lock, width=0):
+        return PartUi(self, name, lock, width)
+
 
 class _NamedLines:
     """A stream that writes whole lines to out, each with a name in front: "desk | Hello"."""
@@ -124,11 +131,11 @@ class PartUi:
     """The Ui of one of several things that work at once in one action (a step of a pipeline on several boards): its
     lines go to those of ui with its name in front, a stop of ui stops them all. lock: the same one for all of them."""
 
-    def __init__(self, ui, name, lock):
-        self.ui, self.name, self.lock = ui, name, lock
+    def __init__(self, ui, name, lock, width=0):
+        self.ui, self.name, self.lock = ui, f"{name:<{width}}", lock
         self.stop, self.pause, self.stop_key = ui.stop, threading.Event(), ui.stop_key
         self.direct = False  # through the pipe: else no name could be put in front
-        self.output = _NamedLines(ui.output, name, lock)
+        self.output = _NamedLines(ui.output, self.name, lock)
 
     def confirm(self, question, details=(), yes=False):
         if not yes:
@@ -158,3 +165,10 @@ class PartUi:
 
     def yielded_to(self):
         return self.ui.yielded_to()
+
+    def part(self, name, lock, width=0):
+        return PartUi(self, name, lock, width)
+
+    def end(self, status):
+        """It has ended; status: how, e.g. "ok" (the summary tells it here)."""
+        self.output.close()

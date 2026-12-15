@@ -32,7 +32,8 @@ KEYS = (  # a tab for each
           ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
                 "time; then Run or Dry run (not a pipeline: its options are in its file)"),
           ("d", "dry run: what would run, in a new tile; nothing runs"),
-          ("s", "stop the action of the tile chosen")),
+          ("s", "stop the action of the tile chosen (a pipeline on several boards at once has a tile for "
+                "each: any of them that runs stops it all)")),
     _keys("Boards",
           ("m", "the monitor of the highlighted board, in a new tile (it never restarts the board); when the board "
                 "goes away, it waits (↻) and goes on when it is back ([monitor] reconnect: at most how long); a "

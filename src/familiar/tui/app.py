@@ -1121,6 +1121,22 @@ class FamiliarApp(App):
         self._show_tabs()
         return ui.output
 
+    async def part_output(self, part):
+        """The TabOutput of a TuiPart: in the tile its name had in an earlier step of the action, or in a new one in the
+        tab where the output of the action is now. The tile chosen stays chosen."""
+        action = part.parent.output.output
+        output = part.parent.parts.get(part.part_name)
+        if output is None or output not in self.outputs:  # the first step, or closed since
+            self.outputs_made += 1
+            output = part.parent.parts[part.part_name] = Output(
+                self.outputs_made, f"{part.part_name} · {action.title_text}", part)
+            tab = next((tab for tab in self.tabs if action in tab.outputs), self.tabs[0])
+            tab.outputs.append(output)
+            if tab is self.tab:
+                await self._show_tab(tab)
+        self.mark_output(output, "running")
+        return TabOutput(self, output)
+
     def _new_tab(self, name, made_for=None):
         """A new tab with the first free number, or None when there is none left."""
         number = next((n for n in range(MAX_TABS) if n not in [tab.number for tab in self.tabs]), None)

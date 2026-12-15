@@ -2747,6 +2747,103 @@ def test_a_monitor_waits_until_the_whole_pipeline_ends(open_ctx, pipelines, boar
     drive(open_ctx(), scenario)
 
 
+@pytest.fixture
+def two_boards(pipelines, lab):
+    """The pipelines "both" (a command, then another one, on desk and on shelf at once), "lanes" and "wait"."""
+    lab.append(ESP2)
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
+                 "shelf": boards.Board("shelf", "esp32c6-usb", ESP2.serial)})
+    profiles.set_role("default", "shelf", "nexus")
+    path = pipelines / "familiar.toml"
+    path.write_text(path.read_text() + """
+[[commands]]
+name = "whoami"
+board = true
+run = ["echo", "I am", "{board}"]
+
+[[commands]]
+name = "only-desk"
+board = true
+run = ["sh", "-c", "sleep 0.5; test $0 = desk", "{board}"]
+
+[[commands]]
+name = "hold"
+board = true
+run = ["sleep", "30"]
+""")
+    file = pipelines / "pipelines.toml"
+    file.write_text(PIPELINES + """
+[[pipelines]]
+name = "both"
+steps = [{ run = "whoami", role = "nexus", parallel = true }, { run = "only-desk", role = "nexus", parallel = true }]
+
+[[pipelines]]
+name = "lanes"
+steps = [{ parallel = [{ pipeline = "good" }, { pipeline = "speak" }] }]
+
+[[pipelines]]
+name = "speak"
+steps = [{ run = "whoami", role = "nexus", parallel = true }]
+
+[[pipelines]]
+name = "wait"
+steps = [{ run = "hold", role = "nexus", parallel = true }]
+""")
+    trust.trust("default", path)
+    trust.trust("default", file)
+
+
+async def start_pipeline(app, pilot, name):
+    await to_pipelines(app, pilot, name)
+    await pilot.press("r")
+    await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+    await pilot.press("y")
+
+
+def test_boards_at_once_have_a_tile_each_for_all_the_steps(open_ctx, two_boards):
+    async def scenario(app, pilot):
+        await start_pipeline(app, pilot, "both")
+        await until(pilot, lambda: len(app.outputs) == 3 and not app.busy)
+        course, *parts = app.tab.outputs
+        desk, shelf = sorted(parts, key=lambda output: output.title_text)
+        assert [course.title_text, desk.title_text, shelf.title_text] == [
+            "pipeline both", "desk · pipeline both", "shelf · pipeline both"]
+        assert [course.state, desk.state, shelf.state] == ["failed", "ok", "failed"]
+        assert "I am desk" in desk.lines() and "I am shelf" in shelf.lines() and "I am desk" not in course.lines()
+        assert "familiar: [2/2] only-desk on desk" in desk.lines()  # the second step in the same tile
+        assert "familiar: desk | [2/2] only-desk on desk" in course.lines()
+        assert "familiar: desk | ok" in course.lines() and "familiar: shelf | failed" in course.lines()
+        assert app.selected is course and app.tab.title == "1: pipeline both"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_lane_has_one_tile_also_for_its_boards(open_ctx, two_boards):
+    async def scenario(app, pilot):
+        await start_pipeline(app, pilot, "lanes")
+        await until(pilot, lambda: len(app.outputs) == 3 and not app.busy)
+        lanes = {output.title_text: output for output in app.tab.outputs[1:]}
+        assert set(lanes) == {"good · pipeline lanes", "speak · pipeline lanes"}
+        lines = lanes["speak · pipeline lanes"].lines()
+        assert "desk  | I am desk" in lines and "shelf | I am shelf" in lines
+
+    drive(open_ctx(), scenario)
+
+
+def test_s_on_the_tile_of_a_board_stops_the_whole_pipeline(open_ctx, two_boards):
+    async def scenario(app, pilot):
+        await start_pipeline(app, pilot, "wait")
+        await until(pilot, lambda: len(app.outputs) == 3 and all(o.state == "running" for o in app.outputs))
+        app.select_output(app.tab.outputs[1])
+        await pilot.press("s")
+        await until(pilot, lambda: not app.busy)
+        assert [output.state for output in app.tab.outputs] == ["interrupted"] * 3
+        await pilot.press("X")
+        await until(pilot, lambda: not app.outputs)
+
+    drive(open_ctx(), scenario)
+
+
 def tabs(app):
     """(number, name, dot, how many outputs) of every tab."""
     return [(tab.number, tab.name, tab.dot, len(tab.outputs)) for tab in app.tabs]
