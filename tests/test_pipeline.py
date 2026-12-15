@@ -9,10 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from familiar import actions, boards, history, ports, profiles, project, ui
+from familiar import actions, boards, history, ports, profiles, project, trust, ui
 from familiar import monitor as serial_monitor
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError
+from familiar.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError,
+                             FamiliarError, UsageError)
 
 ESP = {"vid": "303a", "pid": "1001", "manufacturer": "Espressif"}
 DESK = boards.Port("/dev/ttyACM0", serial="AA:00:00:00:00:01", **ESP)
@@ -839,3 +840,84 @@ def test_lines_at_once_are_whole_and_a_progress_is_its_last_state():
     part.output.write(b"line\nno end")
     part.output.close()
     assert out.getvalue() == b"desk | 100%\ndesk | half a line\ndesk | no end\n"
+
+
+# --- a new pipeline ---------------------------------------------------------------------------------------------------
+
+NEW_BUILD = '{ run = "build", variant = "small" }'
+NEW_GROUP = """{ delay = "5s", parallel = [
+    { run = "flash", variant = "small", extra = true }, { monitor = true, role = "hub", duration = "20s" } ] }"""
+
+
+def test_a_new_pipeline_is_added_and_the_rest_of_the_file_stays(capfd, lab, home):
+    path = home / "work" / "pipelines.toml"
+    path.write_text(FULL + "# the end, without a new line")
+    before = path.read_text()
+    code, out, err = cli(capfd, "pipeline", "create", "both", "--about", 'a "quoted" [help]', "--step", NEW_BUILD,
+                         "--step", NEW_GROUP, "--step", '{ run = "test", args = ["{builds}/a b", "ż\\\\"] }')
+    assert code == EXIT_OK and "pipeline 'both' added" in out
+    assert path.read_text().startswith(before + "\n")
+    found = project.load(home / "work" / "familiar.toml").pipelines.by_name
+    assert list(found) == ["check", "both"] and found["both"].help == 'a "quoted" [help]'
+    steps = found["both"].steps
+    assert [(s.label(), s.number, s.parallel, s.delay) for s in steps] == [
+        ("build small", 1, False, None), ("flash small", 2, True, "5s"), ("monitor", 2, True, "5s"),
+        ("test", 3, False, None)]
+    assert steps[1].extra and steps[2].duration == "20s" and steps[3].args == ("{builds}/a b", "ż\\")
+
+
+@pytest.mark.parametrize("name, step, message", [
+    ("check", NEW_BUILD, "this name is used twice"),
+    ("a b", NEW_BUILD, "name is required: letters, digits, - and _"),
+    ("new", '{ run = "build" }', "command 'build' needs a variant"),
+    ("new", '{ run = "build", variant = "small", duration = 5 }', "duration must be a time"),
+    ("new", '{ monitor = true, role = "xiao" }', "no role 'xiao'"),
+    ("new", '{ pipeline = "new" }', "runs other pipelines itself"),
+    ("new", "run = build", "not a step: run = build"),
+    ("new", NEW_BUILD + '\nother = 1', "not a step: "),
+])
+def test_a_wrong_pipeline_is_not_written(capfd, lab, home, name, step, message):
+    code, out, err = cli(capfd, "pipeline", "create", name, "--step", step)
+    assert code == EXIT_USAGE and message in err and out == ""
+    assert (home / "work" / "pipelines.toml").read_text() == FULL
+
+
+def test_a_dry_run_shows_what_would_be_written(capfd, lab, home):
+    code, out, err = cli(capfd, "pipeline", "create", "new", "--step", NEW_BUILD, "--dry-run")
+    assert code == EXIT_OK and f"steps = [\n    {NEW_BUILD},\n]" in out
+    data = json.loads(cli(capfd, "--json", "pipeline", "create", "new", "--step", NEW_BUILD, "--dry-run")[1])
+    assert data["text"].startswith("\n[[pipelines]]") and not data["written"] and not data["new_file"]
+    assert (home / "work" / "pipelines.toml").read_text() == FULL
+
+
+def test_pipelines_written_in_another_way_are_left_alone(capfd, lab, home):
+    path = home / "work" / "pipelines.toml"
+    text = HEAD.replace("[familiar]", f"pipelines = [{{ name = \"one\", steps = [{NEW_BUILD}] }}]\n[familiar]")
+    path.write_text(text)
+    code, out, err = cli(capfd, "pipeline", "create", "new", "--step", NEW_BUILD)
+    assert code == EXIT_CONFIG and "add this yourself" in err and path.read_text() == text
+
+
+def test_the_first_pipeline_makes_the_file_after_a_yes(open_ctx, lab, home):
+    own, path = home / "work" / "familiar.toml", home / "work" / "pipelines.toml"
+    without = LAB.replace('pipelines = "pipelines.toml"\n', "# a comment\n")
+    own.write_text(without)
+    steps = [{"run": "build", "variant": "small"}]
+    with pytest.raises(UsageError, match="does not name it"):  # it is there: whose it is, familiar does not know
+        actions.pipeline.create(open_ctx(), "new", steps)
+    path.unlink()
+    with pytest.raises(FamiliarError, match="nothing was written"):
+        actions.pipeline.create(open_ctx(False), "new", steps)
+    assert not path.exists() and own.read_text() == without
+    ctx = open_ctx(True)
+    assert actions.pipeline.create(ctx, "new", steps)["new_file"]
+    proj = project.load(own)
+    assert list(proj.pipelines.by_name) == ["new"] and proj.pipelines.project == "Lab"
+    assert "# a comment" in own.read_text()
+
+
+def test_familiar_asks_about_the_file_changed_by_a_new_pipeline(open_ctx, lab):
+    ctx = trusted(open_ctx)
+    assert trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
+    actions.pipeline.create(ctx, "new", [{"run": "test"}])
+    assert not trust.is_trusted(ctx.profile, ctx.project.pipelines.path)

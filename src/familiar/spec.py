@@ -20,7 +20,7 @@ class Param:
     default: object = None
     required: bool = False  # options only
     optional: bool = False  # positional: may be left out; option: its value may be left out (then "")
-    many: bool = False  # positional: any number of values, also none (a list)
+    many: bool = False  # positional: any number of values, also none (a list); option: may be repeated (a list)
     metavar: str | None = None
 
 

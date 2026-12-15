@@ -7,7 +7,7 @@ person, or JSON with --json; and it chooses the exit code. Everything else is in
 
 import dataclasses
 
-from . import actions, boards, project, runner
+from . import actions, boards, pipeline, project, runner
 from .spec import Command, Param
 from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 
@@ -208,6 +208,12 @@ def pipeline_list(ctx, args):
             f"; last run: {last['result']}, {actions.history.time_text(last['time'])}" if last else "")
 
     ctx.emit(rows, _columns(rows, lambda r: r["help"], steps) or "no pipelines")
+
+
+def pipeline_create(ctx, args):
+    steps = [pipeline.read_step(text) for text in args.step]
+    data = actions.pipeline.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
+    ctx.emit(data, "\n".join(actions.pipeline.create_lines(data)))
 
 
 def pipeline_history(ctx, args):
@@ -496,6 +502,16 @@ COMMANDS = (
         *_OUTPUT_PARAMS,
     ), extra=True),
     Command("pipeline list", "the pipelines of the project: the steps of each, and how it ended last", pipeline_list),
+    Command("pipeline create", "add a pipeline to the file of the pipelines; what is there stays as it is",
+            pipeline_create, (
+                Param("name", "its name: letters, digits, - and _", metavar="NAME"),
+                Param("--step", "a step, written as in the file, in quotes: '{ run = \"build\", variant = \"small\" }' "
+                                "(repeat it for each step, in their order)", many=True, required=True, metavar="STEP"),
+                Param("--about", "what it does, in quotes", default="", metavar="HELP"),
+                Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
+                Param("--yes", "answer yes: make the file of the pipelines, when the project has none (for scripts)",
+                      type=bool),
+            )),
     Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
         Param("name", "the pipeline", metavar="NAME"),
         Param("--dry-run", "show what would run and on which boards, run nothing", type=bool),

@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The pipelines of the project configuration (familiar.pipeline): their list, what one would run on which boards, and
-running it.
+"""The pipelines of the project configuration (familiar.pipeline): their list, a new one, what one would run on which
+boards, and running it.
 
 A run asks once, before its first step: with the whole list, the boards that are missing, and what happens to the ones
 that are not. Then the steps go one after another; the first that does not end well ends the pipeline.
@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from .. import boards, pick, pipeline, profiles, project, runner
+from .. import boards, config as config_file, pick, pipeline, profiles, project, runner
 from ..errors import ConfigError, FamiliarError, UsageError
 from ..journal import now
 from ..template import expand
@@ -25,6 +25,7 @@ from .pipeline_history import seconds_text
 
 PORT_WAIT_S = 10  # how long a board may be away between two steps: after a flash it connects again
 POLL_S = 0.2
+FILE = "pipelines.toml"  # the file made with the first pipeline of a project
 
 
 @dataclass(frozen=True)
@@ -80,6 +81,53 @@ def list_all(ctx):
                      "steps": [" + ".join(s.label() for s in group) for group in pipeline.grouped(p.steps)],
                      "last_run": last and {key: last[key] for key in ("time", "result", "seconds")}})
     return rows
+
+
+def create(ctx, name, steps, about="", dry_run=False, yes=False):
+    """familiar pipeline create: a new pipeline at the end of the file of them; steps: entries (pipeline.read_step).
+    What is in the file stays as it is. A project without such a file gets one, named in its configuration, after a
+    question. The trust does not change: familiar asks about a changed file before the next run."""
+    proj = config.need_project(ctx)
+    values = project.BUILTINS + tuple(proj.paths)
+    new_file = proj.pipelines is None
+    path = proj.folder / FILE if new_file else proj.pipelines.path
+    try:
+        if new_file and (path.exists() or path.is_symlink()):
+            raise UsageError(f'{path} is there, but {proj.path.name} does not name it: add pipelines = "{FILE}" to its '
+                             "[project]; nothing was written")
+        head = pipeline.head_text(proj.card.name or proj.folder.name) if new_file else ""
+        text = pipeline.added(proj, path, head or path.read_bytes().decode(), values, name, about, steps)
+        data = {"name": name, "file": str(path), "new_file": new_file, "written": not dry_run, "text": text}
+        if dry_run:
+            return data
+        if new_file:
+            if not ctx.ui.confirm(f'Make {FILE} and name it in {proj.path.name} (pipelines = "{FILE}")?',
+                                  [f"{proj.path.name} names no file of pipelines yet"], yes):
+                raise FamiliarError("nothing was written")
+            with path.open("x", encoding="utf-8") as f:
+                f.write(head + text)
+            try:
+                config_file.set_value(proj.path, "project", "project", "pipelines", FILE)
+            except ConfigError:
+                path.unlink()  # made just now, and nothing names it
+                raise
+        else:
+            with path.open("a", encoding="utf-8") as f:  # at the end: the rest of the file is not written again
+                f.write(text)
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path}: not a text file (UTF-8)") from None
+    except OSError as e:
+        raise FamiliarError(f"{path}: cannot be written ({e.strerror})") from None
+    ctx.log.info("pipeline created: %s", name)
+    return data
+
+
+def create_lines(data):
+    """The result of create as lines to read (the command line and the TUI)."""
+    if not data["written"]:
+        return [f"{data['file']}{' (a new file)' if data['new_file'] else ''} would get:", *data["text"].splitlines()]
+    return [f"pipeline '{data['name']}' added to {data['file']}",
+            f"see what it would run: familiar pipeline run {data['name']} --dry-run"]
 
 
 def _find(ctx, proj, name):
