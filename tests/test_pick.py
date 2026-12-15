@@ -64,6 +64,8 @@ run = ["echo", "plain"]
 
 @pytest.fixture
 def lab(home, monkeypatch):
+    """The project; desk (nexus), shelf (il-th1) and old (nexus, it does not present itself) in the collection. The
+    list is what is connected, nothing at first: a test adds to it."""
     (home / "work" / "familiar.toml").write_text(LAB)
     profiles.ensure_default()
     boards.save({"desk": boards.Board("desk", "esp", ESP_ID),

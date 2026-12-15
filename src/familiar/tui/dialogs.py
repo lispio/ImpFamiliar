@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The dialogs with a form: what is common to all of them (Dialog), and the ones of a profile, of the outputs and of
-the options of a run. The others are in familiar.tui.board, familiar.tui.paths and familiar.tui.project."""
+"""The dialogs with a form: what is common to all of them (Dialog), and the ones of a profile, of the name of a tab, of
+the outputs and of the options of a run. The others are with what they are about: familiar.tui.board,
+familiar.tui.paths, familiar.tui.project and familiar.tui.new_pipeline."""
 
 import shlex
 
@@ -156,9 +157,9 @@ class OutputsScreen(Dialog):
 
 
 class OptionsScreen(Dialog):
-    """The options of a run (R) or of a monitor (o), as the command line has them: the arguments after -- (a run;
-    the field only for a command with args = true), --save [FILE], --duration TIME, a restart first (a monitor, as
-    M). last: the fields of the last time (args, save, file, duration, reset). Dismissed with a dict: how (the
+    """The options of a run (R) or of a monitor (o), as the command line has them: the arguments after -- (a run; the
+    field is disabled for a command without args = true), --save [FILE], --duration TIME, a restart first (a monitor,
+    as M). last: the fields of the last time (args, save, file, duration, reset). Dismissed with a dict: how (the
     button: run, dry or monitor), extra (None: no --; [] when the field is empty: no arguments, not default_args),
     save (None, "" for a new file, or the file), duration and duration_text, reset, fields (to keep for the next
     time); or with None (Esc, Cancel). A wrong value is told here and the dialog stays."""

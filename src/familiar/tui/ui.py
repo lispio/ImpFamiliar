@@ -155,7 +155,7 @@ class TuiUi:
         return index
 
     def notice(self, text):
-        """A notification, and a line in the tab of the run going on, if there is one."""
+        """A notification, and a line in the tile of the action, when it has one already."""
         if self.output is not None:
             self.output.note(f"familiar: {text}")
         self.app.from_thread(self.app.notify, text)
@@ -179,7 +179,7 @@ class TuiUi:
         return None if self.other is None or self.other.ended.is_set() else self.other.name
 
     def part(self, name, lock, width=0):
-        """One with a tile of its own."""
+        """The view of one of the things that work at once in this action, with a tile of its own (TuiPart)."""
         part = TuiPart(self, name, lock)
         return part if part.output is not None else PartUi(self, name, lock, width)  # None: the app closes
 

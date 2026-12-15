@@ -110,13 +110,13 @@ class Panel(Vertical):
             self.post_message(self.Opened(self, key))
 
     def rows(self):
-        """The rows in the table as text, without the headings."""
+        """The rows in the table as text, without the headings (for the tests)."""
         table = self.query_one(DataTable)
         return [[str(cell) for cell in table.get_row_at(i)] for i in range(table.row_count)
                 if not is_section(self.shown[i][0])]
 
     def headings(self):
-        """The headings in the table, as text, in their order."""
+        """The headings in the table, as text, in their order (for the tests)."""
         return [cells[0] for key, cells in self.shown if is_section(key)]
 
     def show(self, rows, note=""):

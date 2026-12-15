@@ -73,7 +73,7 @@ class OutputLog(RichLog):
 
 
 class Tile(Vertical):
-    """An Output on the screen: its mark and title on the border; a click chooses it (s and x work on it)."""
+    """An Output on the screen: its mark and title on the border; a click chooses it (s, x, t and z work on it)."""
 
     DEFAULT_CSS = """
     Tile { border: round $primary; height: 1fr; }

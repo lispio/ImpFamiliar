@@ -41,6 +41,7 @@ HEAD = '[familiar]\nformat = "v1"\n'
 
 @pytest.fixture
 def ports(monkeypatch):
+    """The list is what is connected, nothing at first: a test adds to it."""
     connected = []
     monkeypatch.setattr(boards, "scan", lambda: list(connected))
     return connected

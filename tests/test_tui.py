@@ -324,7 +324,8 @@ def test_one_action_at_a_time(open_ctx, home):
 
 @pytest.fixture
 def lab(monkeypatch, home):
-    """The project of the run tests; desk (role nexus) and an unknown board connected, old not; small is built."""
+    """The project of the run tests; desk (role nexus) and an unknown board connected, old not; small is built. The list
+    is what is connected: a test adds to it and takes from it, as a person plugs and unplugs."""
     (home / "work" / "familiar.toml").write_text(ROLES_PROJECT)
     found = [ESP, CH]
     monkeypatch.setattr(boards, "scan", lambda: list(found))
@@ -1228,6 +1229,8 @@ def test_dialogs_of_two_actions_come_one_after_the_other_and_say_who_asks(open_c
     drive(open_ctx(), scenario)
 
 
+# --- the tiles: a click, X, z ---------------------------------------------------------------------------------------
+
 def test_the_outputs_are_tiles_and_a_click_chooses_one(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "talk")
@@ -1326,6 +1329,8 @@ def test_z_hides_the_panels_and_their_keys_do_nothing_meanwhile(open_ctx, runs):
 
     drive(open_ctx(), scenario)
 
+
+# --- the monitor: a board that goes away, the options (o) -----------------------------------------------------------
 
 @pytest.fixture
 def desk_leaves(lab, monkeypatch):
@@ -2199,7 +2204,7 @@ def test_no_check_while_an_action_runs(open_ctx, runs):
 # --- the outputs of the commands --------------------------------------------------------------------------------------
 
 async def outputs_dialog(app, pilot):
-    """Commands, then Outputs: the dialog with the outputs."""
+    """The dialog with the outputs, from the menu Project."""
     await from_menu(app, pilot, "outputs")
     await until(pilot, lambda: isinstance(app.screen, OutputsScreen) and not app.busy)
     return app.screen
@@ -2308,7 +2313,7 @@ def script_keys(app):
 
 
 async def to_scripts(app, pilot, path):
-    """The panel Scripts shown (c), the row of the file path highlighted."""
+    """The panel Scripts shown, the row of the file path highlighted."""
     if app.side != "scripts":
         app.action_show_panel("scripts")
     await pilot.pause()
@@ -2659,6 +2664,7 @@ steps = [{ monitor = true, role = "nexus" }]
 
 @pytest.fixture
 def pipelines(runs):
+    """The project of runs with the pipelines of PIPELINES in a file of their own, both files trusted already."""
     path = runs / "familiar.toml"
     text = RUNS.replace('format = "v1"\n', 'format = "v1"\n\n[project]\npipelines = "pipelines.toml"\n', 1)
     assert text != RUNS
@@ -2751,7 +2757,8 @@ def test_a_monitor_waits_until_the_whole_pipeline_ends(open_ctx, pipelines, boar
 
 @pytest.fixture
 def two_boards(pipelines, lab):
-    """The pipelines "both" (a command, then another one, on desk and on shelf at once), "lanes" and "wait"."""
+    """desk and shelf connected, both with the role nexus, and pipelines that work on them at once: "both" (a command,
+    then another one), "lanes" (two other pipelines side by side) and "wait" (it lasts)."""
     lab.append(ESP2)
     boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
                  "shelf": boards.Board("shelf", "esp32c6-usb", ESP2.serial)})
@@ -2845,6 +2852,8 @@ def test_s_on_the_tile_of_a_board_stops_the_whole_pipeline(open_ctx, two_boards)
 
     drive(open_ctx(), scenario)
 
+
+# --- the tabs: 0 to 9, t, their dots and names ----------------------------------------------------------------------
 
 def tabs(app):
     """(number, name, dot, how many outputs) of every tab."""
@@ -3049,6 +3058,8 @@ def test_with_every_number_taken_there_is_no_new_tab(open_ctx, pipelines):
     drive(open_ctx(), scenario)
 
 
+# --- the pipelines: d, R, the question, the details -----------------------------------------------------------------
+
 def test_d_shows_what_a_pipeline_would_run_and_its_problems(open_ctx, pipelines, monkeypatch):
     async def scenario(app, pilot):
         await to_pipelines(app, pilot, "watch")
@@ -3156,6 +3167,7 @@ wiring = "headless.txt"
 
 @pytest.fixture
 def library(home):
+    """A project with one device and its modules, and three boards; only desk has a role."""
     (home / "work" / "familiar.toml").write_text(LIBRARY_PROJECT)
     boards.save({name: boards.Board(name, "xiao-esp32c6", f"SECRET-{name}") for name in ("xiao-1", "xiao-2", "desk")})
     profiles.ensure_default()

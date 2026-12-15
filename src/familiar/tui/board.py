@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
-write its note, rename it, add a role or change what it means."""
+write its note, rename it, add a role or change what it means; and the window of the history."""
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content  # a text as it is: it may hold [ ]

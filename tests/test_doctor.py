@@ -62,6 +62,7 @@ run = "ls | wc -l"
 
 @pytest.fixture
 def lab(home, monkeypatch):
+    """The project. The list is what is connected, nothing at first: a test adds to it."""
     (home / "work" / "familiar.toml").write_text(LAB)
     connected = []
     monkeypatch.setattr(boards, "scan", lambda: list(connected))

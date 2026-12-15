@@ -31,6 +31,8 @@ class Drawing(NamedTuple):
 
 
 class Section(NamedTuple):
+    """Rows under a title; in a window with tabs the title is the one of the tab."""
+
     title: str
     rows: tuple  # of Row, of Drawing, or of str: text as it is
 
@@ -47,7 +49,8 @@ class InfoScreen(Window):
     """A title and lines of text, or Sections; end: (text, kind), the result, always in sight under them. tabs: each
     section in a tab (Left, Right, a click). Closed with Close, Esc or Enter; what does not fit scrolls (Left, Right
     for a Drawing in a window without tabs).
-    A window with buttons of its own: button_rows and pressed (BoardScreen)."""
+    For a window made from it: button_rows and pressed (buttons of its own, BoardScreen), FIRST and fit (another focus,
+    another height, LibraryScreen)."""
 
     BINDINGS = [("escape", "dismiss", "Close"), ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"),
                 ("pageup", "scroll(-10)", "Page up"), ("pagedown", "scroll(10)", "Page down"),

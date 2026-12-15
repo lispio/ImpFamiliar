@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The TUI application: the top bar, the panels (boards, commands, variants), the tabs with the output of the runs,
-and the actions it runs. The menus, the keys and the dialogs are in modules of their own.
+"""The TUI application: the top bar, the panels (the boards; the commands, the scripts or the pipelines), the tabs with
+the output of the runs, and the actions it runs. The menus, the keys and the dialogs are in modules of their own.
 
 Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
 Every action runs in its own worker thread, several at once (not the same one twice): its questions come as dialogs
 (TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
 monitor gives its port to another action after a yes.
-A run works on what is highlighted: the command, its variant, and the board (for a command with board = true).
-The outputs are tiles in tabs (familiar.tui.tabs): 0 to 9 show a tab; s and x work on the tile chosen; z gives it the
-window.
+A run works on what is highlighted in the panel shown: a command, its variant, and the board (for a command with
+board = true); a script; or a pipeline.
+The outputs are tiles in tabs (familiar.tui.tabs): 0 to 9 show a tab; s, x and t work on the tile chosen; z gives it
+the window.
 """
 
 import dataclasses
@@ -43,7 +44,7 @@ from .project import NewProjectScreen, ProjectScreen, device_sections, project_s
 from .tabs import FAILED, MAX_TABS, Tab
 from .ui import ChooseScreen, ConfirmScreen, TuiUi
 
-# the actions on the highlighted rows of the panels: not while the panels are hidden (zoom)
+# the actions on the highlighted rows of the panels: not while the panels are hidden (a zoom, another tab)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
                  "remove_board", "next_panel", "board_history")
 SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
@@ -159,6 +160,8 @@ class FamiliarApp(App):
     def _show_state(self):
         self.query_one(TopBar).show(self.ctx.profile, actions.history.project_name(self.ctx), self.connected,
                                     len(self.running))
+
+    # --- the panels --------------------------------------------------------------------------------------------------
 
     def refresh_boards(self):
         """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
@@ -304,7 +307,7 @@ class FamiliarApp(App):
     def action_refresh(self):
         self.refresh_panels()
 
-    # --- the details of a board, its note --------------------------------------------------------------------------
+    # --- the details of what is highlighted: Enter, a double click; the history --------------------------------------
 
     def on_panel_opened(self, event):
         if event.panel.id == "boards":
@@ -345,8 +348,8 @@ class FamiliarApp(App):
         self.push_screen(InfoScreen(f"command {name}", command_sections(data)))
 
     def show_board(self, key):
-        """The details of the board key (a name, or the port of an unknown board): Set role, Edit note, Rename
-        and Remove for a board of the collection, Add board for an unknown one that presents itself."""
+        """The details of the board key (a name, or the port of an unknown board), with the buttons of what can be done
+        with it: more for a board of the collection, Add board for an unknown one that presents itself."""
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
@@ -415,6 +418,8 @@ class FamiliarApp(App):
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
         return actions.board.allowed_roles(self.ctx)
+
+    # --- the boards: add, remove, rename, their roles ----------------------------------------------------------------
 
     def action_add_board(self):
         key = self.query_one("#boards", Panel).current()
@@ -565,6 +570,8 @@ class FamiliarApp(App):
             shown.append(Row(row["name"], meaning or None, "\n".join(parts), "name" if row["allowed"] else "warning"))
         return shown
 
+    # --- the project, the library, a new configuration, a new pipeline -----------------------------------------------
+
     def action_project(self):
         """familiar project: the card of the project, a tab for each part of it."""
         def opened(name):
@@ -667,6 +674,8 @@ class FamiliarApp(App):
         screen = PipelineScreen(choices, save)
         self.push_screen(screen)
 
+    # --- the roles of the profile, the note of a board ---------------------------------------------------------------
+
     def action_role_add(self):
         def add(name, meaning):
             self.work("role add", lambda ctx: actions.board.add_role(ctx, name, meaning),
@@ -721,6 +730,8 @@ class FamiliarApp(App):
 
         self.work("board note", lambda ctx: actions.board.set_note(ctx, name, text or None, clear=not text), done)
 
+    # --- the top bar, the menu ---------------------------------------------------------------------------------------
+
     def on_button_pressed(self, event):
         """The buttons of the top bar (those of a dialog come here too, and do nothing)."""
         if event.button.id == "bar-menu":
@@ -738,6 +749,8 @@ class FamiliarApp(App):
                 self.call_later(self.run_action, action)
 
         self.push_screen(MenuScreen(), chosen)
+
+    # --- the actions in their worker threads -------------------------------------------------------------------------
 
     def work(self, name, action, done, here=None, yields=False):
         """Run action(ctx) in a worker thread, with its own TuiUi (name; here and yields: see TuiUi); done(result)
@@ -833,6 +846,8 @@ class FamiliarApp(App):
                 del self.taken[device]
                 self.wanted.pop(device, None)
         ui.ended.set()
+
+    # --- the profile, the paths, the configuration -------------------------------------------------------------------
 
     def action_about(self):
         self.push_screen(InfoScreen("familiar", (
@@ -1038,6 +1053,8 @@ class FamiliarApp(App):
         self._use(new)
         self.notify(f"profile {name}" + ("" if new.project_path else ": no project configuration found"))
 
+    # --- the outputs of the commands (what the builds left) ----------------------------------------------------------
+
     def action_outputs(self):
         """familiar output list and output remove: the outputs that exist, to tick; the core asks before it removes
         them. Not while a command runs (a build may write there now); a monitor does not matter."""
@@ -1070,6 +1087,8 @@ class FamiliarApp(App):
             self.notify(f"removed {len(removed)} folder(s), {actions.output.mib(sum(r['size'] for r in removed))}")
 
         self.work("output remove", action, done)
+
+    # --- runs of a script and of a pipeline --------------------------------------------------------------------------
 
     def _script(self):
         """The row of the highlighted script, or None (and it is told)."""
@@ -1110,7 +1129,8 @@ class FamiliarApp(App):
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
     def _run_pipeline(self, dry):
-        """Run (or dry run) the highlighted pipeline: every step in one output, in a tab of the pipeline."""
+        """Run the highlighted pipeline in a tab of its own: a tile with the course of it all, and one more for each
+        board or lane that works at once with others (part_output). A dry run is a tile in Main, as of a command."""
         name = self.query_one("#pipelines", Panel).current()
         if name is None:
             self.notify("no pipeline to run", severity="warning")
@@ -1135,6 +1155,8 @@ class FamiliarApp(App):
             return self._run_output(ctx, title, title, run, title)
 
         self.work(f"{'dry run ' if dry else ''}{title}", action, self._run_ended, here="pipeline")
+
+    # --- the trust, the keys -----------------------------------------------------------------------------------------
 
     def action_trust(self):
         def done(result):
@@ -1253,7 +1275,7 @@ class FamiliarApp(App):
         self._show_tabs()
 
     def select_output(self, output):
-        """The tile of output is the one chosen in the tab shown: s, x and z work on it."""
+        """The tile of output is the one chosen in the tab shown: s, x, t and z work on it."""
         if output not in self.tab.outputs:  # a focus that comes late, of one closed or of another tab
             return
         self.tab.selected = output
@@ -1280,7 +1302,7 @@ class FamiliarApp(App):
         self.zoomed = not self.zoomed
         self._arrange()
 
-    # --- runs ------------------------------------------------------------------------------------------------------
+    # --- runs of a command, the monitor, what the keys do with a tile and a tab --------------------------------------
 
     def _highlighted(self):
         """(command, variant, board, port) as highlighted; the board only for a command that works on one."""
@@ -1368,7 +1390,8 @@ class FamiliarApp(App):
         return "~" + folder[len(home):] if folder.startswith(home + "/") else folder
 
     def action_run_options(self):
-        """R: the options of a run in a dialog (with those of the last time of the command), then Run or Dry run."""
+        """R: the options of a run in a dialog (with those of the last time of the command or the script), then Run or
+        Dry run."""
         if self.side == "pipelines":
             self.notify("a pipeline has no options here: they are in its file", severity="warning")
             return

@@ -213,6 +213,7 @@ scripts = "{project}/scripts"
 
 @pytest.fixture
 def scripts(home):
+    """The folder of the scripts: one that works, one that fails, and a file that cannot be run."""
     (home / "work" / "familiar.toml").write_text(SCRIPTS)
     folder = home / "work" / "scripts"
     folder.mkdir()
