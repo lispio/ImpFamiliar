@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
 """The pipelines: what may be in one, and what it would run on which boards."""
 
+import io
 import json
+import threading
+import time
+from pathlib import Path
 
 import pytest
 
-from familiar import actions, boards, history, ports, profiles, project
+from familiar import actions, boards, history, ports, profiles, project, ui
 from familiar import monitor as serial_monitor
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError
@@ -116,6 +120,14 @@ def lab(home, monkeypatch):
     profiles.set_role("default", "desk", "node")
     profiles.set_role("default", "shelf", "node")
     return connected
+
+
+@pytest.fixture
+def two(lab):
+    """desk (node) and shelf (hub), both connected."""
+    lab.append(SHELF)
+    profiles.set_role("default", "shelf", "hub")
+    return lab
 
 
 def write(home, *steps):
@@ -366,6 +378,62 @@ def test_pipelines_in_the_project_configuration_say_where_they_belong(capfd, hom
     assert code == EXIT_CONFIG and 'a file of their own, named in [project]: pipelines = "pipelines.toml"' in err
 
 
+GROUP = 'parallel = [{ run = "flash", variant = "small" }, { run = "flash", variant = "plain", role = "hub" }]'
+MONITORS = ('parallel = [{ monitor = true, role = "node", duration = "20s", save = true }, '
+            '{ monitor = true, role = "hub", duration = "20s", save = true }]')
+
+
+@pytest.mark.parametrize("step, message", [
+    ('parallel = []', "parallel is true, or a list of steps"),
+    ('parallel = "yes"', "parallel is true, or a list of steps"),
+    ('parallel = [{ run = "test" }], run = "test"', "unknown key 'run'"),
+    ('parallel = [{ run = "deploy" }]', "parallel 1: no command 'deploy'"),
+    ('parallel = [{ parallel = [{ run = "test" }] }]', "give one of: run"),
+    ('parallel = [{ run = "flash", variant = "small", parallel = true }]', "there are no groups in a group"),
+    ('run = "test", parallel = true', "parallel = true is for a step on boards"),
+    ('run = "test", delay = 5', "delay must be a time"),
+    ('parallel = [{ run = "test" }], delay = "5"', "delay must be a time"),
+    ('parallel = [{ run = "test", save = true }, { run = "test", args = ["{saved}"] }]', "{saved} needs a step before"),
+])
+def test_a_wrong_group_is_an_error_when_the_file_is_read(home, step, message):
+    write(home, step)
+    with pytest.raises(ConfigError) as e:
+        project.load(home / "work" / "familiar.toml")
+    assert "pipeline 'check' step 1" in str(e.value) and message in str(e.value)
+
+
+def test_a_monitor_in_a_group_needs_a_duration_unless_the_group_is_the_last_step(home):
+    group = 'parallel = [{ run = "test" }, { monitor = true, role = "node" }]'
+    write(home, 'run = "test"', group)
+    project.load(home / "work" / "familiar.toml")
+    write(home, group, 'run = "test"')
+    with pytest.raises(ConfigError, match="step 1, parallel 2: duration is required"):
+        project.load(home / "work" / "familiar.toml")
+
+
+def test_a_delay_of_a_group_comes_before_those_of_its_steps(home):
+    write(home, 'run = "test", delay = "2m"',
+          'delay = "5s", parallel = [{ run = "test" }, { run = "test", delay = "1m" }]')
+    steps = project.load(home / "work" / "familiar.toml").pipelines.by_name["check"].steps
+    assert [(step.number, step.delay) for step in steps] == [(1, "2m"), (2, "5s"), (2, "65s")]
+
+
+def test_the_list_and_the_dry_run_say_what_is_at_once(capfd, two, home):
+    write(home, GROUP, 'run = "flash", variant = "small", parallel = true, delay = "3s"', 'run = "test"')
+    assert "(flash small + flash plain, flash small, test)" in cli(capfd, "pipeline", "list")[1]
+    out = cli(capfd, "pipeline", "run", "check", "--dry-run")[1].splitlines()
+    assert out[0].startswith("pipeline check, 3 steps, ")
+    assert [line for line in out if line[0].isdigit()] == [
+        "1. flash small, at once  on role node", "1. flash plain, at once  on role hub",
+        "2. flash small, at once, after 3s  on role node", "3. test"]
+
+
+def test_a_board_is_in_one_step_of_a_group_only(open_ctx, two, home):
+    write(home, 'parallel = [{ run = "flash", variant = "small" }, { monitor = true, role = "node", duration = "5s" }]')
+    assert plan(open_ctx())["problems"] == [
+        "step 1, monitor: board desk is also in flash small of the same parallel group"]
+
+
 def test_saved_is_an_argument_of_its_own(home):
     write(home, 'run = "test", save = true', 'script = "report", args = ["--log={saved}"]')
     with pytest.raises(ConfigError, match="step 2: args: {saved} must be an argument of its own"):
@@ -553,3 +621,121 @@ def test_json_has_stdout_for_itself(capfd, lab, home):
     data = json.loads(out)
     assert code == EXIT_OK and data["status"] == "ok" and [s["name"] for s in data["steps"]] == ["test", "build"]
     assert "build small" in err
+
+
+# --- at once ----------------------------------------------------------------------------------------------------
+
+MEET = LAB + """
+[[commands]]
+name = "meet"
+board = true
+run = ["sh", "-c", "touch here-$0; while [ $(ls here-* | wc -l) -lt 2 ]; do sleep 0.05; done; echo met", "{board}"]
+
+[[commands]]
+name = "one-fails"
+board = true
+run = ["sh", "-c", "test $0 = shelf || exit 3; sleep 0.5; echo finished", "{board}"]
+
+[[commands]]
+name = "hold"
+board = true
+run = ["sh", "-c", "echo holds; sleep 30"]
+"""
+
+
+def write_meet(home, *steps):
+    """Commands that show whether they work at once: each "meet" waits until the other one is there."""
+    write(home, *steps)
+    (home / "work" / "familiar.toml").write_text(MEET)
+
+
+def output(ctx):
+    return ctx.ui.output.getvalue().decode().splitlines()
+
+
+def test_a_parallel_step_works_on_all_its_boards_at_once(open_ctx, lab, home):
+    lab.append(SHELF)
+    write_meet(home, 'run = "meet", role = "node", parallel = true, duration = "20s"', 'run = "test"')
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    assert ends(result) == [(1, "desk", "ok"), (1, "shelf", "ok"), (2, None, "ok")] and len(ctx.ui.asked) == 1
+    assert sorted(output(ctx)[:2]) == ["desk  | met", "shelf | met"] and output(ctx)[2:] == ["test"]
+    assert "desk  | [1/2] meet on desk" in ctx.ui.notices and "[2/2] test" in ctx.ui.notices
+
+
+def test_the_steps_of_a_group_work_at_once_and_the_next_one_after_them(open_ctx, two, home, serial):
+    write(home, GROUP, MONITORS, 'script = "report", args = ["{saved}"]')
+    result = run_it(trusted(open_ctx, True))
+    assert ends(result) == [(1, "desk", "ok"), (1, "shelf", "ok"), (2, "desk", "ok"), (2, "shelf", "ok"),
+                            (3, None, "ok")]
+    saved = [row["saved"] for row in result["steps"] if row["kind"] == "monitor"]
+    assert (home / "work" / "report.txt").read_text().splitlines() == saved and len(set(saved)) == 2
+    [run] = actions.pipeline_history.show(open_ctx())
+    assert [step["number"] for step in run["steps"]] == [1, 1, 2, 2, 3]
+
+
+def test_a_board_alone_in_its_step_needs_no_name_before_its_lines(open_ctx, lab, home):
+    write(home, 'run = "flash", variant = "small", parallel = true')
+    ctx = trusted(open_ctx, True)
+    run_it(ctx)
+    assert output(ctx) == ["flash small /dev/ttyACM0"]
+
+
+def test_one_that_fails_does_not_stop_the_others_and_ends_the_pipeline(open_ctx, lab, home):
+    lab.append(SHELF)
+    write_meet(home, 'run = "one-fails", role = "node", parallel = true', 'run = "test"')
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    assert result["status"] == "failed" and output(ctx) == ["shelf | finished"]
+    assert ends(result) == [(1, "desk", "failed"), (1, "shelf", "ok"), (2, None, "not run")]
+
+
+def test_a_stop_ends_all_of_them(open_ctx, lab, home):
+    lab.append(SHELF)
+    write_meet(home, 'run = "hold", role = "node", parallel = true', 'run = "test"')
+    ctx = trusted(open_ctx, True)
+    threading.Timer(0.5, ctx.ui.stop.set).start()
+    result = run_it(ctx)
+    assert result["status"] == "interrupted"
+    assert ends(result) == [(1, "desk", "interrupted"), (1, "shelf", "interrupted"), (2, None, "not run")]
+
+
+def test_two_steps_of_a_group_with_the_same_name_have_files_of_their_own(open_ctx, lab, home):
+    write(home, 'parallel = [{ run = "test", args = ["a"], save = true }, { run = "test", args = ["b"], save = true }]')
+    result = run_it(trusted(open_ctx))
+    texts = [Path(row["saved"]).read_text().split()[-1] for row in result["steps"]]
+    assert result["status"] == "ok" and texts == ["a", "b"]
+
+
+def test_the_user_ends_the_last_monitors_of_several_boards(open_ctx, lab, home, serial):
+    serial.status = "interrupted"
+    lab.append(SHELF)
+    write(home, 'monitor = true, role = "node", parallel = true')
+    assert run_it(trusted(open_ctx, True))["status"] == "ok"
+
+
+def test_a_delay_is_told_and_waited_for_once(open_ctx, lab, home):
+    lab.append(SHELF)
+    write(home, 'run = "flash", variant = "small", delay = "1s"')
+    ctx, started = trusted(open_ctx, True), time.monotonic()
+    assert run_it(ctx)["status"] == "ok" and 1 <= time.monotonic() - started < 2
+    assert ctx.ui.notices[:2] == ["waiting 1s before flash small on desk", "[1/1] flash small on desk"]
+    assert len([notice for notice in ctx.ui.notices if notice.startswith("waiting")]) == 1
+
+
+def test_a_stop_ends_a_delay(open_ctx, lab, home):
+    write(home, 'run = "test", delay = "1m"', 'run = "test"')
+    ctx = trusted(open_ctx)
+    threading.Timer(0.3, ctx.ui.stop.set).start()
+    result = run_it(ctx)
+    assert result["status"] == "interrupted" and output(ctx) == []
+
+
+def test_lines_at_once_are_whole_and_a_progress_is_its_last_state():
+    out = io.BytesIO()
+    part = ui.PartUi(type("View", (), {"output": out, "stop": None, "stop_key": "s"})(), "desk", threading.Lock())
+    part.output.write(b"10%\r50%\r100%\r\nhalf a ")
+    assert out.getvalue() == b"desk | 100%\n"
+    part.output.write(b"line\nno end")
+    part.output.close()
+    assert out.getvalue() == b"desk | 100%\ndesk | half a line\ndesk | no end\n"

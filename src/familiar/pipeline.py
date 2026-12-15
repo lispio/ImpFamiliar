@@ -38,6 +38,22 @@ role: a step on a board (a command with board = true, the monitor) is done on ev
 role as its main one, a board after another; extra = true: also on those that have it as an extra role. Without
 role: the role of the variant, when it has one.
 
+parallel: what is in it starts at once, and the next step starts when all of it has ended:
+
+    { run = "flash", variant = "node", role = "node", parallel = true }      on all its boards at once
+
+    { parallel = [                                                           these steps at once, each on all its boards
+        { run = "flash", variant = "nexus-web", role = "nexus" },
+        { run = "flash", variant = "node", role = "node", delay = "10s" },
+    ] }
+
+There are no groups in a group, and a board is in one step of a group only. When one of them fails, the others go on to
+their end; then the pipeline ends. familiar does not know whether a command may run several times at once (e.g. two that
+write to the same build folder): who writes the pipeline does.
+
+delay: wait this long before the step starts (once, not before each of its boards), e.g. "10s"; in a group from the
+start of the group; next to parallel = [...]: the whole group waits. It is only a time: nothing is checked after it.
+
 duration and save: as --duration and --save. What never ends by itself (the monitor, a command with endless = true)
 needs a duration, unless it is the last step: then the user ends it. For any other step duration is a limit: one that
 takes longer is stopped, and the pipeline with it.
@@ -47,6 +63,7 @@ steps before: whether a script is there, and the needs of a command.
 """
 
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 from . import card, config, runner
@@ -56,9 +73,9 @@ from .template import placeholders
 
 SAVED = "{saved}"  # in args: the files saved by the last step before that saves
 _KINDS = {  # what a step may say, by what it is
-    "run": ("run", "variant", "args", "role", "extra", "duration", "save"),
-    "script": ("script", "args", "duration", "save"),
-    "monitor": ("monitor", "role", "extra", "reset", "duration", "save"),
+    "run": ("run", "variant", "args", "role", "extra", "duration", "save", "parallel", "delay"),
+    "script": ("script", "args", "duration", "save", "parallel", "delay"),
+    "monitor": ("monitor", "role", "extra", "reset", "duration", "save", "parallel", "delay"),
 }
 
 
@@ -78,6 +95,9 @@ class Step:
     reset: bool = False
     duration: str | None = None  # as written, e.g. "20s"
     save: bool = False
+    number: int = 1  # from 1; the steps of a group (parallel = [...]) have the same one
+    parallel: bool = False  # on all its boards at once, and at once with the other steps of its number
+    delay: str | None = None  # as duration; with the one of its group
 
     def label(self):
         return label(self.kind, self.name, self.variant)
@@ -87,7 +107,17 @@ class Step:
 class Pipeline:
     name: str
     help: str
-    steps: tuple  # of Step
+    steps: tuple  # of Step, in their order
+
+    @property
+    def count(self):
+        """How many steps it has; a group is one."""
+        return self.steps[-1].number
+
+
+def grouped(steps, step_of=lambda step: step):
+    """The steps with the same number together: [[step, ...], ...]; step_of: the Step of what is in steps."""
+    return [list(found) for _, found in groupby(steps, key=lambda item: step_of(item).number)]
 
 
 @dataclass(frozen=True)
@@ -142,8 +172,19 @@ def _role(path, where, entry, variant, roles):
     return role
 
 
-def _step(path, where, entry, last, saved, project, values):
-    """last: no step after it; saved: a step before it saves its output."""
+def _time(path, where, entry, key):
+    """The seconds of duration or delay; 0 without it."""
+    if key not in entry:
+        return 0
+    try:
+        return runner.parse_duration(entry[key] if isinstance(entry[key], str) else "")
+    except UsageError:
+        fail(path, where, f'{key} must be a time: a whole number with s, m, h or d, e.g. "30s"')
+
+
+def _step(path, where, entry, number, last, saved, project, values, group=None):
+    """number, last: its place, and no step after it; saved: a step before it saves its output; group: the group it is
+    in (its entry), or None."""
     kinds = [kind for kind in _KINDS if kind in entry]
     if len(kinds) != 1:
         fail(path, where, 'give one of: run = "COMMAND", script = "SCRIPT", monitor = true')
@@ -151,7 +192,9 @@ def _step(path, where, entry, last, saved, project, values):
     for key, value in entry.items():
         if key not in _KINDS[kind]:
             fail(path, where, f"unknown key '{key}' for a step with {kind} (allowed: {', '.join(_KINDS[kind])})")
-        if key in ("extra", "reset", "save") and not isinstance(value, bool):
+        if key == "parallel" and group is not None:
+            fail(path, where, "parallel: the steps of a group start at once already; there are no groups in a group")
+        if key in ("extra", "reset", "save", "parallel") and not isinstance(value, bool):
             fail(path, where, f"{key} must be true or false")
         if key in ("run", "script", "variant", "role") and not (isinstance(value, str) and value.strip()):
             fail(path, where, f"{key} must be a name")
@@ -167,15 +210,38 @@ def _step(path, where, entry, last, saved, project, values):
     if not on_board and ("role" in entry or "extra" in entry):
         fail(path, where, f"role and extra are for a command with board = true, '{entry['run']}' is not one")
     role = _role(path, where, entry, variant, project.roles) if on_board else None
-    if "duration" in entry:
-        try:
-            runner.parse_duration(entry["duration"] if isinstance(entry["duration"], str) else "")
-        except UsageError:
-            fail(path, where, 'duration must be a time: a whole number with s, m, h or d, e.g. "30s"')
-    elif not ends and not last:
+    if entry.get("parallel") and not on_board:
+        fail(path, where, "parallel = true is for a step on boards: all of them at once; "
+             "several steps at once: { parallel = [{ ... }, { ... }] }")
+    if not _time(path, where, entry, "duration") and not ends and not last:
         fail(path, where, "duration is required: the step never ends by itself, and there are steps after it")
+    delays = [e["delay"] for e in (group or {}, entry) if _time(path, where, e, "delay")]
+    delay = delays[0] if len(delays) == 1 else f"{sum(map(runner.parse_duration, delays))}s" if delays else None
     return Step(kind, None if kind == "monitor" else entry[kind], entry.get("variant"), args, role,
-                entry.get("extra", False), entry.get("reset", False), entry.get("duration"), entry.get("save", False))
+                entry.get("extra", False), entry.get("reset", False), entry.get("duration"), entry.get("save", False),
+                number, group is not None or entry.get("parallel", False), delay)
+
+
+def _is_steps(steps):
+    return isinstance(steps, list) and bool(steps) and all(isinstance(s, dict) for s in steps)
+
+
+def _steps(path, where, entries, project, values):
+    """The Steps of a pipeline, those of its groups one after another."""
+    found, saved = [], False
+    for number, entry in enumerate(entries, 1):
+        here, last = f"{where} step {number}", number == len(entries)
+        if isinstance(entry.get("parallel", False), bool):
+            steps = [_step(path, here, entry, number, last, saved, project, values)]
+        else:
+            known(path, here, entry, ("parallel", "delay"))
+            if not _is_steps(entry["parallel"]):
+                fail(path, here, 'parallel is true, or a list of steps, e.g. [{ run = "build" }, { run = "test" }]')
+            steps = [_step(path, f"{here}, parallel {n}", step, number, last, saved, project, values, entry)
+                     for n, step in enumerate(entry["parallel"], 1)]
+        found += steps
+        saved = saved or any(step.save for step in steps)
+    return tuple(found)
 
 
 def _parse(path, data, project, values):
@@ -186,12 +252,9 @@ def _parse(path, data, project, values):
         if not isinstance(entry.get("help", ""), str):
             fail(path, where, "help must be a string")
         steps = entry.get("steps")
-        if not isinstance(steps, list) or not steps or not all(isinstance(s, dict) for s in steps):
+        if not _is_steps(steps):
             fail(path, where, 'steps is a list of steps, e.g. [{ run = "build" }, { run = "test" }]')
-        found[name] = Pipeline(name, entry.get("help", ""), tuple(
-            _step(path, f"{where} step {n}", step, n == len(steps), any(s.get("save") for s in steps[:n - 1]),
-                  project, values)
-            for n, step in enumerate(steps, 1)))
+        found[name] = Pipeline(name, entry.get("help", ""), _steps(path, where, steps, project, values))
     return found
 
 

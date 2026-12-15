@@ -181,6 +181,9 @@ def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, o
             reader.start()
         try:
             code = _wait(proc, deadline, stop)
+            # Ctrl+C reaches the program first: a stop that comes right after its end is why it has failed.
+            if code not in (0, "stopped", "interrupted") and stop is not None and stop.wait(POLL_S):
+                code = "interrupted"
         except KeyboardInterrupt:
             code = "interrupted"
         if code in ("stopped", "interrupted"):

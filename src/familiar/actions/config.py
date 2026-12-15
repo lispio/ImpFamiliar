@@ -143,7 +143,7 @@ def pipeline_lines(pipelines):
     for pipeline in pipelines.by_name.values():
         lines.append(f"  {pipeline.name}:")
         lines.extend(f"    {step.label()}{' -- ' + shlex.join(step.args) if step.args else ''}"
-                     for step in pipeline.steps)
+                     + (" (at once)" if step.parallel else "") for step in pipeline.steps)
     if not pipelines.by_name:
         lines.append("  (none)")
     return lines

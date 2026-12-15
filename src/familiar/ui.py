@@ -10,6 +10,7 @@ import threading
 from typing import BinaryIO, Protocol
 
 from . import ask
+from .errors import FamiliarError
 
 
 class Ui(Protocol):
@@ -92,3 +93,68 @@ class TerminalUi:
 
     def yielded_to(self):
         return None
+
+
+class _NamedLines:
+    """A stream that writes whole lines to out, each with a name in front: "desk | Hello"."""
+
+    def __init__(self, out, name, lock):
+        self.out, self.name, self.lock, self.pending = out, f"{name} | ".encode(), lock, b""
+
+    def write(self, data):
+        *lines, self.pending = (self.pending + data).split(b"\n")
+        if lines:
+            with self.lock:
+                for line in lines:
+                    # A progress that rewrites its line (with \r) would erase the name: only its last state.
+                    self.out.write(self.name + line.rstrip(b"\r").rpartition(b"\r")[2] + b"\n")
+                self.out.flush()
+        return len(data)
+
+    def flush(self):
+        pass
+
+    def close(self):
+        """The end: a line without its end is shown as it is."""
+        if self.pending:
+            self.write(b"\n")
+
+
+class PartUi:
+    """The Ui of one of several things that work at once in one action (a step of a pipeline on several boards): its
+    lines go to those of ui with its name in front, a stop of ui stops them all. lock: the same one for all of them."""
+
+    def __init__(self, ui, name, lock):
+        self.ui, self.name, self.lock = ui, name, lock
+        self.stop, self.pause, self.stop_key = ui.stop, threading.Event(), ui.stop_key
+        self.direct = False  # through the pipe: else no name could be put in front
+        self.output = _NamedLines(ui.output, name, lock)
+
+    def confirm(self, question, details=(), yes=False):
+        if not yes:
+            raise FamiliarError(f"{question} It cannot be asked while other boards work: "
+                                + " ".join(details).removeprefix("familiar: "))
+        with self.lock:
+            return self.ui.confirm(question, details, yes)
+
+    def choose(self, question, options, hint):
+        raise FamiliarError(f"{question} It cannot be asked while other boards work: {hint}")
+
+    def notice(self, text):
+        with self.lock:
+            self.ui.notice(f"{self.name} | {text}")
+
+    def waiting(self, on, text):
+        self.notice(text)
+
+    def port_users(self, device):
+        return self.ui.port_users(device)
+
+    def take_port(self, device, yielding):
+        return self.ui.take_port(device, yielding)
+
+    def release_port(self, device):
+        self.ui.release_port(device)
+
+    def yielded_to(self):
+        return self.ui.yielded_to()
