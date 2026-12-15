@@ -60,6 +60,8 @@ KEYS = (  # a tab for each
     _keys("Windows",
           ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
           ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),
+          ("Enter, Delete", "on a step of a new pipeline (the menu Project, New pipeline): change it, remove it; "
+                            "when you add one: Left, Right: the kinds of steps"),
           ("Typing", "in the library (the menu Library): searches its boards and modules; Up, Down: choose one, Left, "
                      "Right: the other tab, Enter: where it is used"),
           ("Enter", "close it; on a device of the project: its parts and its wiring"),

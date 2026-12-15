@@ -83,6 +83,35 @@ def list_all(ctx):
     return rows
 
 
+def _script_rows(ctx):
+    """The scripts a step may run, by the name it gives them: with the folder when two have the same one."""
+    try:
+        rows, _ = script.list_all(ctx)
+    except (FamiliarError, OSError):  # no scripts folder: no scripts
+        return []
+    names = [row["name"] for row in rows]
+    return [{"name": row["name"] if names.count(row["name"]) == 1 else f"{row['folder']}/{row['name']}",
+             "help": row["help"] or None} for row in rows]
+
+
+def choices(ctx):
+    """What the steps of a new pipeline may be made of, for a form: the commands with their variants, the scripts, the
+    pipelines another one can run, and the boards of the collection with their roles in this profile."""
+    proj = config.need_project(ctx)
+    commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args,
+                 "variants": [{"name": v.name, "role": v.values.get("role")} for v in proj.variants[c.variant].values()]
+                 if c.variant else []} for c in proj.commands.values()]
+    found = proj.pipelines.by_name.values() if proj.pipelines else ()
+    collection = boards.load()
+    connected = {b.name for b in (boards.board_of(port, collection) for port in boards.scan()) if b}
+    return {"commands": commands, "scripts": _script_rows(ctx),
+            "pipelines": [{"name": p.name, "help": p.help or None} for p in found
+                          if not any(step.kind == "pipeline" for step in p.steps)],
+            "boards": [{"name": b.name, "type": b.type, "role": board.role_of(ctx, b.name),
+                        "extra_roles": board.extra_roles_of(ctx, b.name), "connected": b.name in connected}
+                       for b in collection.values()]}
+
+
 def create(ctx, name, steps, about="", dry_run=False, yes=False):
     """familiar pipeline create: a new pipeline at the end of the file of them; steps: entries (pipeline.read_step).
     What is in the file stays as it is. A project without such a file gets one, named in its configuration, after a

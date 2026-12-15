@@ -921,3 +921,16 @@ def test_familiar_asks_about_the_file_changed_by_a_new_pipeline(open_ctx, lab):
     assert trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
     actions.pipeline.create(ctx, "new", [{"run": "test"}])
     assert not trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
+
+
+def test_the_choices_for_a_step(open_ctx, lab):
+    profiles.set_extra_roles("default", "desk", ["hub"])
+    found = actions.pipeline.choices(open_ctx())
+    commands = {c["name"]: c for c in found["commands"]}
+    assert commands["flash"]["board"] and not commands["build"]["board"] and commands["test"]["args"]
+    assert commands["flash"]["variants"] == [{"name": "small", "role": "node"}, {"name": "plain", "role": None}]
+    assert [s["name"] for s in found["scripts"]] == ["report.py"]
+    assert [p["name"] for p in found["pipelines"]] == ["check"]
+    assert [(b["name"], b["role"], b["extra_roles"], b["connected"]) for b in found["boards"]] == [
+        ("desk", "node", ["hub"], True), ("shelf", "node", [], False), ("old", None, [], False)]
+    assert DESK.serial not in json.dumps(found)

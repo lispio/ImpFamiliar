@@ -34,6 +34,7 @@ from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
 from .menu import MenuScreen, TopBar
+from .new_pipeline import PipelineScreen
 from .output import Output, TabOutput, Tile
 from .panels import (Panel, board_rows, command_rows, command_sections, is_port, script_details, script_path,
                      script_rows, variant_rows)
@@ -248,8 +249,8 @@ class FamiliarApp(App):
             rows, note = [], str(e)
         else:
             none = self.ctx.project.pipelines is None
-            note = 'no pipelines: pipelines = "pipelines.toml" in [project] of familiar.toml' if none else (
-                "" if rows else "no pipelines")
+            note = "" if rows else "no pipelines: the menu Project, New pipeline" + (
+                ', or pipelines = "pipelines.toml" in [project] of familiar.toml' if none else "")
         self.pipelines = {row["name"]: row for row in rows}
         panel.show(pipeline_rows(rows), note)
         self.show_steps()
@@ -628,6 +629,43 @@ class FamiliarApp(App):
                 lambda yes: self._ask_profile((name, tilde(path.parent), tilde(path))) if yes else None)
 
         self.push_screen(NewProjectScreen(typed), answered)
+
+    def action_pipeline_create(self):
+        """familiar pipeline create: the steps chosen in a window, then what would be written, then a yes."""
+        try:
+            choices = actions.pipeline.choices(self.ctx)
+        except FamiliarError as e:
+            self._tell("pipeline create", e)
+            return
+
+        def save(name, about, steps, written):
+            def create(yes):
+                if not yes:
+                    return
+                try:
+                    data = actions.pipeline.create(self.ctx, name, steps, about, yes=True)
+                except FamiliarError as e:
+                    self._failed("pipeline create", e)
+                    screen.error(str(e))
+                    return
+                written()
+                self.notify(f"pipeline '{name}' added to {tilde(data['file'])}")
+                self._reload_project()
+                self.action_show_panel("pipelines")
+                self.query_one("#pipelines", Panel).choose(name)
+
+            try:
+                data = actions.pipeline.create(self.ctx, name, steps, about, dry_run=True)
+            except FamiliarError as e:
+                screen.error(str(e))
+                return
+            question = f"Write it to {Path(data['file']).name}?"
+            if data["new_file"]:
+                question = f"Make {Path(data['file']).name} with it, and name the file in {self.ctx.project.path.name}?"
+            self.push_screen(ConfirmScreen(question, map(tilde, actions.pipeline.create_lines(data))), create)
+
+        screen = PipelineScreen(choices, save)
+        self.push_screen(screen)
 
     def action_role_add(self):
         def add(name, meaning):
