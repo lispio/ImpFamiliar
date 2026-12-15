@@ -9,7 +9,7 @@ konfiguracja.
 ![TUI ImpFamiliar: dwie płytki zajęte przez swoje monitory, polecenia projektu w ich grupach i cztery kafle:
 skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
-<video src="doc/media/ImpFamiliar_showcase.mp4" controls width="100%"></video>
+<video src="https://github.com/user-attachments/assets/cd0bf772-e081-45fa-b0c1-0f43f092dfbe" controls width="100%"></video>
 
 <div align="center">
 
