@@ -1533,7 +1533,7 @@ it needs `--yes`, or it is refused. `--dry-run` shows the board and the steps, a
 
 ### The monitor
 
-`familiar board monitor` shows what a board writes to its serial port, for any board:
+`familiar board monitor` shows what a board writes to its serial port:
 
 ```sh
 familiar board monitor --role nexus
@@ -1902,6 +1902,9 @@ shows up in the log of another.
 - **The TUI** writes what it starts (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), a switch of
   the profile (`tui: profile switched to lab`, in the log of both profiles), and `board id shown on screen: NAME`
   without the identifier.
+- **A pipeline** writes its start, every step with how it ended (`pipeline check: step 2 of 3, test: ok`), and its end.
+  **A script** writes its name and how many arguments it got, never the arguments: `script: hi.py (0 arguments)`.
+- **A monitor** that waits for its board writes when the board went away and came back.
 - **Notes** of boards never: only `board note changed: NAME`. What a role means neither: only
   `role added: NAME`.
 - Rotation by size: `[log] max_kib` and `backups` in the user configuration.
@@ -1911,10 +1914,10 @@ shows up in the log of another.
 | Code | Meaning |
 |---|---|
 | 0 | done |
-| 1 | the command failed: e.g. a step of `familiar run` ended with an error, or the file was not trusted |
+| 1 | the command failed: e.g. a step of `familiar run` or of a pipeline ended with an error, the file was not trusted, or the board of a monitor went away |
 | 2 | wrong arguments, an unknown profile, command or board, or an answer needed without a terminal (`--yes`) |
 | 3 | a configuration file is missing, invalid or of a newer format |
-| 4 | stopped after the time of `--duration` |
+| 4 | stopped after the time of `--duration`; a step of a pipeline took longer than its `duration` |
 | 130 | stopped with Ctrl+C (as in a shell) |
 
 Error messages go to stderr as one line starting with `familiar:`.
@@ -1927,14 +1930,31 @@ Error messages go to stderr as one line starting with `familiar:`.
   "chosen_by": "project folder",
   "profile_file": "/home/you/.config/familiar/profiles/lab.toml",
   "user_config": null,
+  "mode": "cli",
   "project_config": "/home/you/src/my-project/familiar.toml",
   "project_trusted": true,
+  "pipelines_config": "/home/you/src/my-project/pipelines.toml",
+  "pipelines_trusted": true,
   "paths": {
     "builds": {"path": "/home/you/src/my-project/build", "from": "default"},
     "scripts": {"path": "/home/you/src/my-project/scripts", "from": "project"}
+  },
+  "user_paths": {
+    "save": {"path": "/home/you/.local/share/familiar", "from": "default"},
+    "history": {"path": "/home/you/.local/share/familiar", "from": "default"}
   }
 }
 ```
+
+- `null` means that there is nothing, e.g. no file, or a project without pipelines (`pipelines_config`).
+- With `--json` the output of the programs goes to stderr, so stdout has only the result. Error messages are not JSON:
+  look at the exit code.
+- The times in the results are in UTC (`2026-12-15T12:50:41+00:00`); the lists for people show the time of the computer.
+- `pipeline run` gives a row for every step and board: `status` is `ok`, `failed`, `stopped`, `interrupted`,
+  `disconnected` or `not run`, `saved` is the file of its output. The steps of a group have the same `number`. `inner`
+  has the steps of a pipeline that a step has run, else it is `null`.
+- In `pipeline list` a group is one text: `flash hub + flash node`.
+- In `pipeline history` every run has its `run`, and `parent` is the run it was a step of.
 
 ## 13. Common problems
 
@@ -1948,7 +1968,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `format N is newer than this familiar knows` | The file was written for a newer familiar: update familiar. |
 | `unrecognized arguments: --profile` | Global options go before the command ([global options](#4-global-options)). |
 | `... needs your answer: run it in a terminal, or add --yes` | Run it in a terminal, or add `--yes` if you trust the file ([trust](#trust)). |
-| `familiar.toml is not trusted: nothing was run` | You answered no. Check the file; run again to be asked again. |
+| `... is not trusted: nothing was run` | You answered no. Check the file; run again to be asked again. |
 | `unknown value {x}` | The command uses a value familiar does not know, or a key of another set ([values](#8-running-commands)). |
 | `step N: program not found: X` | The program is not installed, or not in `PATH` (e.g. the virtual environment is not active). |
 | `the file exists already` (`--save FILE`) | Give another name; familiar never overwrites a file. |
@@ -1983,7 +2003,24 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `... is running: wait until it ends` | The same action runs already in this TUI: one at a time. |
 | `group must be a name` | Letters, digits, `-` and `_`, e.g. `group = "checks"` ([groups](#groups)). |
 | `a note is one line of text` / `a note has at most 200 characters` | One line, without tabs or new lines, at most 200 characters ([notes](#notes)). |
-| `... no such folder` (`profile path`) | Make the folder first, or give the right one. |
+| `... no such folder` (`profile path`, `config path`) | Make the folder first, or give the right one. |
+| `no project configuration: familiar.toml here or above, ...` | Go to the folder of the project, or make a file: `familiar config init` ([quick start](#1-quick-start)). |
+| `... is there already: nothing was changed` (`config init`) | The folder has a `familiar.toml`: familiar never writes over it. |
+| `... names no file of pipelines` | Add `pipelines = "pipelines.toml"` to `[project]`, or make the first one with `familiar pipeline create` ([pipelines](#pipelines)). |
+| `... is there, but familiar.toml does not name it` | Add `pipelines = "pipelines.toml"` to `[project]`. |
+| `pipeline x did not start: ...` | The reason follows, with its step. The whole list: `familiar pipeline run x --dry-run`. |
+| `no connected board with the role x` | Connect a board with this role, or give it one: `familiar board role NAME x`. A board with it as an extra role counts only with `extra = true` in the step. |
+| `duration is required: the step never ends by itself` | Give the step a `duration`, or put it last. |
+| `unknown key 'x' for a step with ...` | This kind of step does not take the key; the message lists the ones it takes ([pipelines](#pipelines)). |
+| `not a step: ...` (`pipeline create`) | Write the step as in the file, in single quotes: `--step '{ run = "build" }'`. |
+| `board x is not connected any more` | The board did not come back within 10 seconds after the step before: check the cable, and run again. |
+| `... cannot be asked while other boards work` | Something took a port while steps worked at once: close it, and run the pipeline again. |
+| `monitor: ... did not come back within 10s` | The board was away longer than the time of `--reconnect`, or of `[monitor] reconnect`. |
+| `[monitor] reconnect must be a time like 10s or 5m` | Fix it in `~/.config/familiar/config.toml`; for no limit take the line away. |
+| `[save] folder must be a full path or start with ~` | The same for `[history] folder`: e.g. `folder = "~/logs/familiar"`. |
+| `written in a way familiar does not change` | The line in the file is written in an unusual way: write there yourself what the message says. |
+| `several scripts are named 'x': ...; give the whole name` | Two folders have it: `familiar script run FOLDER/x` ([scripts](#scripts)). |
+| `step N: cannot be started: ...` | The program is there but cannot run, e.g. it has no right to (`chmod +x`), or a script has no `#!` line. |
 
 ## 14. Tests
 

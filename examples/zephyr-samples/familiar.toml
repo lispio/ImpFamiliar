@@ -29,7 +29,7 @@ format = "v1"
 name = "Zephyr samples"
 help = "samples of Zephyr on a XIAO ESP32-C6: a check of the tools and of the board"
 notes = "notes.txt"
-pipelines = "pipelines.toml"
+pipelines = "pipelines.toml"   # these commands one after another: familiar pipeline list
 
 [[docs]]
 name = "ImpFamiliar"

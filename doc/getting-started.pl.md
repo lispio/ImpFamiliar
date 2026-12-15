@@ -1538,7 +1538,7 @@ awarię. W skrypcie wymaga `--yes`, inaczej jest odrzucane. `--dry-run` pokazuje
 
 ### Monitor
 
-`familiar board monitor` pokazuje, co płytka wypisuje na swój port szeregowy, dla dowolnej płytki:
+`familiar board monitor` pokazuje, co płytka wypisuje na swój port szeregowy:
 
 ```sh
 familiar board monitor --role nexus
@@ -1904,6 +1904,9 @@ pojawia się w logu innego.
 - **TUI** zapisuje to, co uruchamia (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), przełączenie
   profilu (`tui: profile switched to lab`, w logu obu profili) i `board id shown on screen: NAZWA` bez
   identyfikatora.
+- **Pipeline** zapisuje swój start, każdy krok z tym, jak się skończył (`pipeline check: step 2 of 3, test: ok`), i
+  koniec. **Skrypt** zapisuje nazwę i liczbę argumentów, nigdy same argumenty: `script: hi.py (0 arguments)`.
+- **Monitor**, który czeka na swoją płytkę, zapisuje, kiedy zniknęła i kiedy wróciła.
 - **Notatki** płytek nigdy: tylko `board note changed: NAZWA`. Opisy ról też nie: tylko `role added: NAZWA`.
 - Rotacja według rozmiaru: `[log] max_kib` i `backups` w konfiguracji użytkownika.
 
@@ -1912,10 +1915,10 @@ pojawia się w logu innego.
 | Kod | Znaczenie |
 |---|---|
 | 0 | zrobione |
-| 1 | polecenie się nie udało: np. krok `familiar run` zakończył się błędem albo plik nie dostał zaufania |
+| 1 | polecenie się nie udało: np. krok `familiar run` albo pipeline'u zakończył się błędem, plik nie dostał zaufania albo zniknęła płytka monitora |
 | 2 | złe argumenty, nieznany profil, polecenie albo płytka, albo potrzebna odpowiedź bez terminala (`--yes`) |
 | 3 | brakuje pliku konfiguracji albo jest on błędny lub ma nowszy format |
-| 4 | zatrzymane po czasie z `--duration` |
+| 4 | zatrzymane po czasie z `--duration`; krok pipeline'u trwał dłużej niż jego `duration` |
 | 130 | zatrzymane przez Ctrl+C (jak w powłoce) |
 
 Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `familiar:`.
@@ -1928,14 +1931,31 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
   "chosen_by": "project folder",
   "profile_file": "/home/ty/.config/familiar/profiles/lab.toml",
   "user_config": null,
+  "mode": "cli",
   "project_config": "/home/ty/src/moj-projekt/familiar.toml",
   "project_trusted": true,
+  "pipelines_config": "/home/ty/src/moj-projekt/pipelines.toml",
+  "pipelines_trusted": true,
   "paths": {
     "builds": {"path": "/home/ty/src/moj-projekt/build", "from": "default"},
     "scripts": {"path": "/home/ty/src/moj-projekt/scripts", "from": "project"}
+  },
+  "user_paths": {
+    "save": {"path": "/home/ty/.local/share/familiar", "from": "default"},
+    "history": {"path": "/home/ty/.local/share/familiar", "from": "default"}
   }
 }
 ```
+
+- `null` oznacza, że czegoś nie ma, np. pliku, albo że projekt nie ma pipeline'ów (`pipelines_config`).
+- Z `--json` wyjście programów trafia na stderr, więc na stdout jest tylko wynik. Komunikaty błędów nie są w JSON:
+  sprawdzaj kod wyjścia.
+- Czasy w wynikach są w UTC (`2026-12-15T12:50:41+00:00`); listy dla ludzi pokazują czas komputera.
+- `pipeline run` daje wiersz na każdy krok i płytkę: `status` to `ok`, `failed`, `stopped`, `interrupted`,
+  `disconnected` albo `not run`, a `saved` to plik z jego wyjściem. Kroki jednej grupy mają ten sam `number`. `inner` to
+  kroki pipeline'u, który krok uruchomił, inaczej `null`.
+- W `pipeline list` grupa to jeden tekst: `flash hub + flash node`.
+- W `pipeline history` każde uruchomienie ma swoje `run`, a `parent` to uruchomienie, którego było krokiem.
 
 ## 13. Typowe problemy
 
@@ -1949,7 +1969,7 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `format N is newer than this familiar knows` | Plik powstał dla nowszego familiar: zaktualizuj familiar. |
 | `unrecognized arguments: --profile` | Opcje globalne podaje się przed poleceniem ([opcje globalne](#4-opcje-globalne)). |
 | `... needs your answer: run it in a terminal, or add --yes` | Uruchom w terminalu albo dodaj `--yes`, jeśli ufasz plikowi ([zaufanie](#zaufanie)). |
-| `familiar.toml is not trusted: nothing was run` | Odpowiedziałeś nie. Sprawdź plik; uruchom ponownie, żeby znów dostać pytanie. |
+| `... is not trusted: nothing was run` | Odpowiedź brzmiała „nie”. Sprawdź plik; uruchom ponownie, żeby znów dostać pytanie. |
 | `unknown value {x}` | Polecenie używa wartości, której familiar nie zna, albo klucza innego zestawu ([wartości](#8-uruchamianie-poleceń)). |
 | `step N: program not found: X` | Program nie jest zainstalowany albo nie ma go w `PATH` (np. środowisko wirtualne nie jest aktywne). |
 | `the file exists already` (`--save PLIK`) | Podaj inną nazwę; familiar nigdy nie nadpisuje pliku. |
@@ -1984,7 +2004,24 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `... is running: wait until it ends` | Ta sama akcja już działa w tym TUI: jedna naraz. |
 | `group must be a name` | Litery, cyfry, `-` i `_`, np. `group = "checks"` ([grupy](#grupy)). |
 | `a note is one line of text` / `a note has at most 200 characters` | Jedna linia, bez tabulatorów i nowych linii, najwyżej 200 znaków ([notatki](#notatki)). |
-| `... no such folder` (`profile path`) | Najpierw utwórz katalog albo podaj właściwy. |
+| `... no such folder` (`profile path`, `config path`) | Najpierw utwórz katalog albo podaj właściwy. |
+| `no project configuration: familiar.toml here or above, ...` | Przejdź do katalogu projektu albo utwórz plik: `familiar config init` ([szybki start](#1-szybki-start)). |
+| `... is there already: nothing was changed` (`config init`) | W katalogu jest już `familiar.toml`: familiar nigdy go nie nadpisuje. |
+| `... names no file of pipelines` | Dodaj `pipelines = "pipelines.toml"` do `[project]` albo utwórz pierwszy przez `familiar pipeline create` ([pipeline'y](#pipeliney)). |
+| `... is there, but familiar.toml does not name it` | Dodaj `pipelines = "pipelines.toml"` do `[project]`. |
+| `pipeline x did not start: ...` | Dalej jest powód razem z krokiem. Cała lista: `familiar pipeline run x --dry-run`. |
+| `no connected board with the role x` | Podłącz płytkę z tą rolą albo ją nadaj: `familiar board role NAZWA x`. Płytka z nią jako rolą dodatkową liczy się tylko z `extra = true` w kroku. |
+| `duration is required: the step never ends by itself` | Podaj `duration` w kroku albo daj go na koniec. |
+| `unknown key 'x' for a step with ...` | Ten rodzaj kroku nie przyjmuje tego klucza; komunikat wymienia dozwolone ([pipeline'y](#pipeliney)). |
+| `not a step: ...` (`pipeline create`) | Zapisz krok jak w pliku, w pojedynczych cudzysłowach: `--step '{ run = "build" }'`. |
+| `board x is not connected any more` | Płytka nie wróciła w ciągu 10 sekund po poprzednim kroku: sprawdź kabel i uruchom ponownie. |
+| `... cannot be asked while other boards work` | Coś zajęło port, gdy kroki działały naraz: zamknij to i uruchom pipeline ponownie. |
+| `monitor: ... did not come back within 10s` | Płytki nie było dłużej niż czas z `--reconnect` albo z `[monitor] reconnect`. |
+| `[monitor] reconnect must be a time like 10s or 5m` | Popraw w `~/.config/familiar/config.toml`; żeby nie było limitu, usuń tę linię. |
+| `[save] folder must be a full path or start with ~` | Tak samo dla `[history] folder`: np. `folder = "~/logs/familiar"`. |
+| `written in a way familiar does not change` | Linia w pliku jest zapisana w nietypowy sposób: wpisz tam ręcznie to, co mówi komunikat. |
+| `several scripts are named 'x': ...; give the whole name` | Mają go dwa katalogi: `familiar script run KATALOG/x` ([skrypty](#skrypty)). |
+| `step N: cannot be started: ...` | Program jest, ale nie da się go uruchomić, np. nie ma prawa wykonania (`chmod +x`) albo skrypt nie ma linii `#!`. |
 
 ## 14. Testy
 
