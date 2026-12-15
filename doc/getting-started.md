@@ -177,22 +177,51 @@ familiar profile path scripts --clear
 ```
 
 The folder must be there; it is stored as an absolute path. The name follows the rules of [paths](#paths). The
-log gets the name (`profile path set: scripts`), the folder only with `--debug`. In the TUI: Profile → Set a
-folder.
+log gets the name (`profile path set: scripts`), the folder only with `--debug`. In the TUI:
+Settings → Paths.
 
 ### `familiar config check`
 
-Checks every configuration file this run uses and shows which ones they are: the profile and why it was chosen, the
-profile file, the user configuration, the project configuration, whether you trust it ([trust](#trust)) and every
-path with where it was set ([paths](#paths)):
+Checks every configuration file this run uses and shows which ones they are, whether you trust those of the project
+([trust](#trust)), and every folder with where it was set ([paths](#paths)):
 
 ```text
-path builds:   /home/you/src/build (from default)
+profile:        lab (chosen by project folder)
+profile file:   /home/you/.config/familiar/profiles/lab.toml
+user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
+project config: /home/you/src/my-project/familiar.toml
+trusted:        yes
+path builds:   /home/you/src/my-project/build (from default)
 path scripts:  /home/you/src/my-project/scripts (from project)
 path logs:     /media/card (from --path)
+save folder:    /home/you/.local/share/familiar (from default)
+history folder: /home/you/.local/share/familiar (from default)
+configuration OK
 ```
 
-Exit code 0: all valid.
+Exit code 0: all valid. In the TUI: Settings → Check the configuration.
+
+### `familiar config path save|history [FOLDER] [--clear]`
+
+Where the outputs saved without a file name go (`save`), or where the histories of the boards and of the pipelines are
+(`history`). It is for every profile, so it is kept in the user configuration
+([config.toml](#the-user-configuration-configfamiliarconfigtoml)):
+
+```sh
+familiar config path save ~/logs/familiar
+#  save folder: /home/you/logs/familiar (from user config), for every profile
+familiar config path save --clear
+#  save folder: /home/you/.local/share/familiar (from default), for every profile
+```
+
+- The folder must be there. The change works from the next run.
+- Only one line of `config.toml` changes; the rest, your comments too, stays. A line written in an unusual way is not
+  changed: familiar says what to write there yourself.
+- No file is moved. After a change of `history` the history until now stays in its old folder and is not shown any
+  more; familiar says which files these are. To go on with it, move them to the new folder.
+
+In the TUI: Settings → Paths; the TUI uses the new folder at once.
 
 ### `familiar config trust [--yes]`
 
@@ -319,7 +348,7 @@ format = "v1"
 project = "/home/you/src/my-project"           # optional
 config = "/home/you/configs/my-project.toml"   # optional
 
-[paths]                                        # optional: your own paths, over the project ([paths](#paths))
+[paths]                                        # optional: your own paths, over the project
 builds = "/mnt/ssd/my-project-builds"
 logs = "/home/you/card-copies"
 
@@ -354,6 +383,216 @@ characters are refused.
 
 ## 7. Configuration files
 
+### Which file is for what
+
+Three files you choose between, and one question: **who is it for?**
+
+| File | What it says | For whom |
+|---|---|---|
+| `~/.config/familiar/config.toml` | How familiar works on this computer, in every project: e.g. the folder of the saved outputs, the TUI as the default. | You |
+| `~/.config/familiar/profiles/<name>.toml`, a profile | How you work with one project on this computer: the roles of your boards, your own folders. | You, in one project |
+| `familiar.toml` in the project | What the project can do: commands, variants, board types, the roles there are. The same for everyone, kept in the repository. | Everyone in the project |
+
+Next to them:
+
+| File | What is in it | Who writes it |
+|---|---|---|
+| `pipelines.toml` in the project | The pipelines: commands one after another. `familiar.toml` names it: `pipelines = "pipelines.toml"` in `[project]`. | The project |
+| `~/.config/familiar/boards.toml` | Your boards: name, type, identifier, note. One list for all the projects. | familiar |
+| `~/.config/familiar/board-types.toml` | How your boards are recognised ([board types](#board-types)). | You |
+| `~/.config/familiar/trust/<profile>.json` | Which files you let run their commands ([trust](#trust)). | familiar, after your yes |
+
+How they go together, with two projects:
+
+```text
+~/.config/familiar/  (yours)                     the projects  (in their repositories)
+
+config.toml         one for all the projects
+boards.toml         one for all the projects
+board-types.toml    one for all the projects
+
+profiles/weather.toml  ----------------------->  ~/src/weather/familiar.toml
+profiles/garden.toml   ----------------------->  ~/src/garden/familiar.toml
+```
+
+### An example: one person, two projects
+
+The same board, `desk`, is a station in one project and a pump in the other. All the files:
+
+`~/.config/familiar/config.toml`, written by hand:
+
+```toml
+[familiar]
+format = "v1"
+default_profile = "weather"     # used outside the folders of both projects
+
+[save]
+folder = "~/logs/familiar"      # the saved outputs of every project, each profile in a folder of its own
+```
+
+`~/.config/familiar/boards.toml`, written by `familiar board add desk`:
+
+```toml
+[familiar]
+format = "v1"
+
+[[boards]]
+name = "desk"
+type = "esp32c6-usb"
+id = "AA:BB:CC:00:00:01"
+```
+
+`~/.config/familiar/board-types.toml`, written by hand:
+
+```toml
+[familiar]
+format = "v1"
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+```
+
+`~/src/weather/familiar.toml`, in the repository of the first project:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Weather"
+
+[paths]
+builds = "build"
+
+[[roles]]
+name = "station"
+help = "measures outside"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/src/garden/familiar.toml`, in the repository of the second one:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Garden"
+
+[[roles]]
+name = "pump"
+help = "waters the plants"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/.config/familiar/profiles/weather.toml`, written by `familiar profile create weather --project ~/src/weather`, then
+`familiar profile path builds /mnt/ssd/weather-builds` and `familiar board role desk station`:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/you/src/weather"
+
+[paths]
+builds = "/mnt/ssd/weather-builds"
+
+[roles]
+desk = "station"
+```
+
+`~/.config/familiar/profiles/garden.toml`, made the same way, without a path of its own:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/you/src/garden"
+
+[roles]
+desk = "pump"
+```
+
+What comes of it:
+
+| Where you are | Profile | The role of `desk` | `{builds}` |
+|---|---|---|---|
+| `~/src/weather` | `weather` | `station` | `/mnt/ssd/weather-builds`, from the profile |
+| `~/src/garden` | `garden` | `pump` | `/home/you/src/garden/build`, the default |
+| your home folder | `weather`, by `default_profile` | `station` | none: no project configuration is found there ([why](#the-project-configuration)) |
+
+### I want to change…
+
+| What | Where | How |
+|---|---|---|
+| The TUI opened by a bare `familiar` | `config.toml`, `[familiar] mode` | by hand |
+| The folder of the saved outputs, or of the histories | `config.toml`, `[save] folder`, `[history] folder` | `familiar config path save FOLDER`, `config path history FOLDER`; in the TUI Settings, Paths |
+| The role of a board | the profile, `[roles]` | `familiar board role NAME ROLE`; in the TUI Set role |
+| My own folder for the builds, the scripts, … | the profile, `[paths]` | `familiar profile path builds FOLDER`; in the TUI Settings, Paths |
+| A folder for this run only | nothing is written | `familiar --path builds=FOLDER run ...` |
+| A role only I use | the profile, `[defined_roles]` | `familiar role add NAME`; in the TUI Roles, Add a role |
+| A role, a command or a folder for everyone | `familiar.toml` of the project | by hand |
+| A new type of board | `board-types.toml`; `familiar.toml` when everyone in the project has such boards | by hand |
+| The name or the note of a board | `boards.toml` | `familiar board rename`, `familiar board note`; in the TUI the details of the board |
+
+After a change by hand: `familiar config check`.
+
+### What not to change by hand
+
+| File | Leave alone | Why |
+|---|---|---|
+| `trust/<profile>.json` | all of it | An entry here skips the question before commands run. Use `familiar config trust`. |
+| `boards.toml` | `name` | The roles in the profiles and the history know the board by its name. Use `familiar board rename`. |
+| `boards.toml` | `id` | The board would not be recognised any more. |
+| a profile | nothing is forbidden, but your comments go | familiar writes the whole file again at the next change. The commands are safer. |
+| `familiar.toml` of a project you share | your own folders, the roles of your boards | They would be there for everyone. Put them in your profile. |
+| every file | `format` | It says which version of the format the file has; it does not change the file. |
+
+Often taken for one another:
+
+- The role of a board is in the **profile**, not in `boards.toml`: there it would be the same in every project.
+- The folder of the saved outputs is in **`config.toml`**, not in the profile.
+- `project` in a profile says in which folder the profile is chosen. It does not name the configuration file: that is
+  `config` ([below](#the-project-configuration)).
+
+### The project configuration
+
+What a project defines: its commands and their variants ([running commands](#8-running-commands)), board types and the
+roles of its boards ([boards](#9-boards)). familiar takes the first of these:
+
+1. `--config FILE`;
+2. `config` in the profile;
+3. the nearest `familiar.toml` in the current folder or in a folder above it (the way git finds `.git`).
+
+Without any of them the run works without a project configuration. `familiar config check` shows which file is used.
+
+**With `config` in the profile the current folder does not matter.** The profile brings the same project everywhere,
+also in `/tmp`, and also in the folder of another project with a `familiar.toml` of its own:
+
+```sh
+familiar profile create samples --project-config ~/src/samples/familiar.toml
+cd ~/src/garden
+familiar --profile samples config check
+#  project config: /home/you/src/samples/familiar.toml
+```
+
+So a profile with `config` is for a project you want at hand wherever you are. For work in the folder of the project,
+`--project` alone is enough: the profile is chosen there, and the file is found there.
+
+### What every file starts with
+
 Every configuration file is TOML and starts with:
 
 ```toml
@@ -367,7 +606,7 @@ format = "v1"
 - A format newer than this version of familiar knows is refused: the file stays as it is, familiar has to be
   updated.
 - An unknown table or key, or a value of the wrong type, is an error with the file and the line, e.g.
-  `familiar.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
+  `config.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
 
 ### The user configuration: `~/.config/familiar/config.toml`
 
@@ -379,20 +618,11 @@ Optional; without it the defaults are used.
 | `[familiar] mode` | `"cli"` | What a bare `familiar` opens: `"cli"` (the help of the command line) or `"tui"` ([the TUI](#10-the-tui)). |
 | `[log] max_kib` | `1024` | Size of the log of a profile, in KiB, before it is rotated. At least 1. |
 | `[log] backups` | `3` | How many rotated logs are kept (`.1`, `.2`, …). |
+| `[save] folder` | `~/.local/share/familiar` | Where the saved outputs go, in a folder for each profile ([saving](#saving-the-output)). A full path, or one that starts with `~`. |
 | `[save] warn_after` | `"24h"` | A save (`--save`) that may run longer gets a warning ([saving](#saving-the-output)). A time like `12h` or `2d`, or `"off"`. |
+| `[history] folder` | `~/.local/share/familiar` | Where the histories of the boards and of the pipelines are. A full path, or one that starts with `~`. |
+| `[monitor] reconnect` | no limit | How long a monitor waits for a board that went away: a time like `10s` or `5m`. In the TUI every monitor waits; in the command line only with `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
-
-### The project configuration
-
-What a project defines: its commands and their variants ([running commands](#8-running-commands)), board types
-and the roles of its boards ([boards](#9-boards)). Which file:
-
-1. `--config FILE`;
-2. `config` in the profile;
-3. the nearest `familiar.toml` in the current folder or in a folder above it (the way git finds `.git`).
-
-Without any of them the run works without a project configuration. `familiar config check` shows which file is
-used.
 
 ### Where the files are
 
@@ -401,11 +631,44 @@ used.
 | User configuration, profiles | `$XDG_CONFIG_HOME/familiar/` (default `~/.config/familiar/`) |
 | Board types, the collection of boards | `$XDG_CONFIG_HOME/familiar/board-types.toml`, `boards.toml` |
 | Trust | `$XDG_CONFIG_HOME/familiar/trust/<profile>.json` |
-| Logs | `$XDG_STATE_HOME/familiar/` (default `~/.local/state/familiar/`) |
-| Saved output | `$XDG_DATA_HOME/familiar/<profile>/` (default `~/.local/share/familiar/<profile>/`) |
+| Logs, the list of the scripts used last | `$XDG_STATE_HOME/familiar/` (default `~/.local/state/familiar/`) |
+| Saved output | `<profile>/` in `[save] folder`, or in `$XDG_DATA_HOME/familiar/` (default `~/.local/share/familiar/`) |
+| Histories of the boards and of the pipelines | `board-history.jsonl`, `pipeline-history.jsonl` in `[history] folder`, or in `$XDG_DATA_HOME/familiar/` |
 
 Folders made by familiar are readable only by you (`700`); profile files, the collection of boards, trust files,
-logs and saved output too (`600`).
+logs, histories and saved output too (`600`).
+
+### Several people, another computer
+
+**Several people in one project** share only what is in its repository: `familiar.toml`, and `pipelines.toml` when there
+is one. So in these files write paths relative to the project, and put there the board types and the roles that
+everyone needs. A type with the same name in your own `board-types.toml` is an error: take one of them away.
+
+Each person then does this once:
+
+```sh
+git clone <the address of the project> ~/src/weather
+familiar profile create weather --project ~/src/weather
+cd ~/src/weather
+familiar config check                # which files are used
+familiar board add my-board          # a connected board goes into the collection
+familiar board role my-board station # its role in this project
+familiar run build                   # shows the commands of the file and asks whether you trust it
+```
+
+**The same person, another computer.** The projects come from their repositories. From `~/.config/familiar/` copy
+`config.toml`, `boards.toml`, `board-types.toml` and the folder `profiles/`, those that are there, to the same folder on
+the new computer. Then:
+
+1. Correct the full paths, when the folders are elsewhere: `project`, `config` and `[paths]` in every profile,
+   `[save] folder` and `[history] folder` in `config.toml`.
+2. `familiar config check` in each project, then `familiar doctor`: what is missing on this computer.
+
+What to leave out, and what to watch:
+
+- **Do not copy `trust/`.** On a new computer familiar asks again, once for each file.
+- `boards.toml` holds the identifiers of your boards: copy it privately, never put it in a repository.
+- Logs, saved outputs and histories only if you need them ([where they are](#where-the-files-are)).
 
 ## 8. Running commands
 
@@ -418,7 +681,7 @@ format = "v1"
 [project]
 workdir = ".."        # where the commands run, relative to this file; default: the folder of this file
 
-[paths]               # folders the commands use, relative to workdir ([paths](#paths))
+[paths]               # folders the commands use, relative to workdir
 builds = "build"      # where builds go; default: "build"
 scripts = "{project}/scripts"
 
@@ -536,8 +799,8 @@ Each path comes from the last place that gives it:
 1. the default: `builds` is `build` in `workdir` (the only path with a default);
 2. `[paths]` of the project configuration, relative to `workdir`;
 3. `[paths]` of the profile: your own places, e.g. builds on another disk, your own scripts, or the logs copied
-   from a card to your computer (absolute, or relative to `workdir`); `familiar profile path` writes them, or Set a
-   folder in the TUI;
+   from a card to your computer (absolute, or relative to `workdir`); `familiar profile path` writes them, or
+   Settings → Paths in the TUI;
 4. `--path NAME=DIR` for one run, relative to the current folder, e.g. `familiar --path logs=/media/card run
    check-card`.
 

@@ -178,21 +178,50 @@ familiar profile path scripts --clear
 ```
 
 Katalog musi istnieć; jest zapisywany jako ścieżka bezwzględna. Nazwa podlega zasadom [ścieżek](#ścieżki). Log
-dostaje nazwę (`profile path set: scripts`), katalog tylko z `--debug`. W TUI: Profile → Set a folder.
+dostaje nazwę (`profile path set: scripts`), katalog tylko z `--debug`. W TUI: Settings → Paths.
 
 ### `familiar config check`
 
-Sprawdza każdy plik konfiguracji, którego używa uruchomienie, i pokazuje, które to pliki: profil i dlaczego został
-wybrany, plik profilu, konfigurację użytkownika, konfigurację projektu, to, czy jej ufasz ([zaufanie](#zaufanie)),
-i każdą ścieżkę razem z tym, skąd się wzięła ([ścieżki](#ścieżki)):
+Sprawdza każdy plik konfiguracji, którego używa uruchomienie, i pokazuje, które to pliki, czy ufasz plikom projektu
+([zaufanie](#zaufanie)), i każdy katalog razem z tym, skąd się wziął ([ścieżki](#ścieżki)):
 
 ```text
-path builds:   /home/ty/src/build (from default)
+profile:        lab (chosen by project folder)
+profile file:   /home/ty/.config/familiar/profiles/lab.toml
+user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
+project config: /home/ty/src/moj-projekt/familiar.toml
+trusted:        yes
+path builds:   /home/ty/src/moj-projekt/build (from default)
 path scripts:  /home/ty/src/moj-projekt/scripts (from project)
 path logs:     /media/card (from --path)
+save folder:    /home/ty/.local/share/familiar (from default)
+history folder: /home/ty/.local/share/familiar (from default)
+configuration OK
 ```
 
-Kod 0: wszystkie poprawne.
+Kod 0: wszystkie poprawne. W TUI: Settings → Check the configuration.
+
+### `familiar config path save|history [KATALOG] [--clear]`
+
+Gdzie trafiają wyjścia zapisane bez nazwy pliku (`save`) albo gdzie są historie płytek i pipeline'ów (`history`).
+Dotyczy każdego profilu, więc jest trzymane w konfiguracji użytkownika
+([config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml)):
+
+```sh
+familiar config path save ~/logs/familiar
+#  save folder: /home/ty/logs/familiar (from user config), for every profile
+familiar config path save --clear
+#  save folder: /home/ty/.local/share/familiar (from default), for every profile
+```
+
+- Katalog musi istnieć. Zmiana działa od następnego uruchomienia.
+- Zmienia się tylko jedna linia `config.toml`; reszta, także twoje komentarze, zostaje. Linia zapisana w nietypowy sposób
+  zostaje bez zmian: familiar mówi, co wpisać tam ręcznie.
+- Żaden plik nie jest przenoszony. Po zmianie `history` dotychczasowa historia zostaje w starym katalogu i nie jest już
+  pokazywana; familiar mówi, które to pliki. Żeby ją kontynuować, przenieś je do nowego katalogu.
+
+W TUI: Settings → Paths; TUI używa nowego katalogu od razu.
 
 ### `familiar config trust [--yes]`
 
@@ -319,7 +348,7 @@ format = "v1"
 project = "/home/ty/src/moj-projekt"           # opcjonalnie
 config = "/home/ty/konf/moj-projekt.toml"      # opcjonalnie
 
-[paths]                                        # opcjonalnie: twoje ścieżki, ważniejsze od projektu ([ścieżki](#ścieżki))
+[paths]                                        # opcjonalnie: twoje ścieżki, ważniejsze od projektu
 builds = "/mnt/ssd/moj-projekt-buildy"
 logs = "/home/ty/kopie-karty"
 
@@ -354,6 +383,217 @@ odrzucane.
 
 ## 7. Pliki konfiguracji
 
+### Który plik jest do czego
+
+Trzy pliki, między którymi wybierasz, i jedno pytanie: **dla kogo to jest?**
+
+| Plik | Co mówi | Dla kogo |
+|---|---|---|
+| `~/.config/familiar/config.toml` | Jak familiar działa na tym komputerze, w każdym projekcie: np. katalog zapisanych wyjść, domyślne TUI. | Dla ciebie |
+| `~/.config/familiar/profiles/<nazwa>.toml`, czyli profil | Jak pracujesz z jednym projektem na tym komputerze: role twoich płytek, twoje własne katalogi. | Dla ciebie, w jednym projekcie |
+| `familiar.toml` w projekcie | Co projekt potrafi: polecenia, warianty, typy płytek, role, jakie są. Taki sam dla każdego, trzymany w repozytorium. | Dla wszystkich w projekcie |
+
+Obok nich:
+
+| Plik | Co w nim jest | Kto go pisze |
+|---|---|---|
+| `pipelines.toml` w projekcie | Pipeline'y: polecenia jedno po drugim. Wskazuje go `familiar.toml`: `pipelines = "pipelines.toml"` w `[project]`. | Projekt |
+| `~/.config/familiar/boards.toml` | Twoje płytki: nazwa, typ, identyfikator, notatka. Jedna lista dla wszystkich projektów. | familiar |
+| `~/.config/familiar/board-types.toml` | Po czym rozpoznać twoje płytki ([typy płytek](#typy-płytek)). | Ty |
+| `~/.config/familiar/trust/<profil>.json` | Którym plikom pozwalasz uruchamiać ich polecenia ([zaufanie](#zaufanie)). | familiar, po twoim „tak” |
+
+Jak się łączą, przy dwóch projektach:
+
+```text
+~/.config/familiar/  (twoje)                     projekty  (w swoich repozytoriach)
+
+config.toml         jeden dla wszystkich projektów
+boards.toml         jeden dla wszystkich projektów
+board-types.toml    jeden dla wszystkich projektów
+
+profiles/weather.toml  ----------------------->  ~/src/weather/familiar.toml
+profiles/garden.toml   ----------------------->  ~/src/garden/familiar.toml
+```
+
+### Przykład: jedna osoba, dwa projekty
+
+Ta sama płytka, `desk`, jest stacją w jednym projekcie, a pompą w drugim. Wszystkie pliki:
+
+`~/.config/familiar/config.toml`, pisany ręcznie:
+
+```toml
+[familiar]
+format = "v1"
+default_profile = "weather"     # używany poza katalogami obu projektów
+
+[save]
+folder = "~/logs/familiar"      # zapisane wyjścia każdego projektu, każdy profil we własnym katalogu
+```
+
+`~/.config/familiar/boards.toml`, zapisany przez `familiar board add desk`:
+
+```toml
+[familiar]
+format = "v1"
+
+[[boards]]
+name = "desk"
+type = "esp32c6-usb"
+id = "AA:BB:CC:00:00:01"
+```
+
+`~/.config/familiar/board-types.toml`, pisany ręcznie:
+
+```toml
+[familiar]
+format = "v1"
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+```
+
+`~/src/weather/familiar.toml`, w repozytorium pierwszego projektu:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Weather"
+
+[paths]
+builds = "build"
+
+[[roles]]
+name = "station"
+help = "measures outside"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/src/garden/familiar.toml`, w repozytorium drugiego:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Garden"
+
+[[roles]]
+name = "pump"
+help = "waters the plants"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/.config/familiar/profiles/weather.toml`, zapisany przez `familiar profile create weather --project ~/src/weather`, a
+potem `familiar profile path builds /mnt/ssd/weather-builds` i `familiar board role desk station`:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/ty/src/weather"
+
+[paths]
+builds = "/mnt/ssd/weather-builds"
+
+[roles]
+desk = "station"
+```
+
+`~/.config/familiar/profiles/garden.toml`, zrobiony tak samo, bez własnej ścieżki:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/ty/src/garden"
+
+[roles]
+desk = "pump"
+```
+
+Co z tego wynika:
+
+| Gdzie jesteś | Profil | Rola `desk` | `{builds}` |
+|---|---|---|---|
+| `~/src/weather` | `weather` | `station` | `/mnt/ssd/weather-builds`, z profilu |
+| `~/src/garden` | `garden` | `pump` | `/home/ty/src/garden/build`, domyślnie |
+| twój katalog domowy | `weather`, przez `default_profile` | `station` | brak: nie ma tam konfiguracji projektu ([dlaczego](#konfiguracja-projektu)) |
+
+### Chcę zmienić…
+
+| Co | Gdzie | Jak |
+|---|---|---|
+| Samo `familiar` ma otwierać TUI | `config.toml`, `[familiar] mode` | ręcznie |
+| Katalog zapisanych wyjść albo historii | `config.toml`, `[save] folder`, `[history] folder` | `familiar config path save KATALOG`, `config path history KATALOG`; w TUI Settings, Paths |
+| Rolę płytki | profil, `[roles]` | `familiar board role NAZWA ROLA`; w TUI Set role |
+| Mój własny katalog na buildy, skrypty, … | profil, `[paths]` | `familiar profile path builds KATALOG`; w TUI Settings, Paths |
+| Katalog tylko na to uruchomienie | nic nie jest zapisywane | `familiar --path builds=KATALOG run ...` |
+| Rolę, której używam tylko ja | profil, `[defined_roles]` | `familiar role add NAZWA`; w TUI Roles, Add a role |
+| Rolę, polecenie albo katalog dla wszystkich | `familiar.toml` projektu | ręcznie |
+| Nowy typ płytki | `board-types.toml`; `familiar.toml`, gdy takie płytki mają wszyscy w projekcie | ręcznie |
+| Nazwę albo notatkę płytki | `boards.toml` | `familiar board rename`, `familiar board note`; w TUI szczegóły płytki |
+
+Po ręcznej zmianie: `familiar config check`.
+
+### Czego nie zmieniać ręcznie
+
+| Plik | Zostaw | Dlaczego |
+|---|---|---|
+| `trust/<profil>.json` | cały | Wpis tutaj omija pytanie przed uruchomieniem poleceń. Użyj `familiar config trust`. |
+| `boards.toml` | `name` | Role w profilach i historia znają płytkę po nazwie. Użyj `familiar board rename`. |
+| `boards.toml` | `id` | Płytka przestałaby być rozpoznawana. |
+| profil | nic nie jest zabronione, ale znikną twoje komentarze | familiar przy następnej zmianie zapisuje cały plik od nowa. Polecenia są bezpieczniejsze. |
+| `familiar.toml` wspólnego projektu | twoje własne katalogi, role twoich płytek | Byłyby tam dla wszystkich. Wpisz je w swoim profilu. |
+| każdy plik | `format` | Mówi, w jakiej wersji formatu jest plik; nie zmienia samego pliku. |
+
+Często mylone:
+
+- Rola płytki jest w **profilu**, a nie w `boards.toml`: tam byłaby taka sama w każdym projekcie.
+- Katalog zapisanych wyjść jest w **`config.toml`**, a nie w profilu.
+- `project` w profilu mówi, w którym katalogu ten profil jest wybierany. Nie wskazuje pliku konfiguracji: od tego jest
+  `config` ([niżej](#konfiguracja-projektu)).
+
+### Konfiguracja projektu
+
+To, co definiuje projekt: jego polecenia i ich warianty ([uruchamianie poleceń](#8-uruchamianie-poleceń)), typy płytek
+i role jego płytek ([płytki](#9-płytki)). familiar bierze pierwsze z tych:
+
+1. `--config PLIK`;
+2. `config` w profilu;
+3. najbliższy `familiar.toml` w bieżącym katalogu albo w katalogu wyżej (tak jak git szuka `.git`).
+
+Bez żadnego z nich uruchomienie działa bez konfiguracji projektu. `familiar config check` pokazuje, który plik jest
+używany.
+
+**Gdy profil ma `config`, bieżący katalog nie ma znaczenia.** Profil daje wszędzie ten sam projekt, także w `/tmp`
+i także w katalogu innego projektu z własnym `familiar.toml`:
+
+```sh
+familiar profile create samples --project-config ~/src/samples/familiar.toml
+cd ~/src/garden
+familiar --profile samples config check
+#  project config: /home/ty/src/samples/familiar.toml
+```
+
+Profil z `config` jest więc dla projektu, który ma być pod ręką wszędzie. Do pracy w katalogu projektu wystarczy samo
+`--project`: tam profil jest wybierany i tam jest znajdowany plik.
+
+### Od czego zaczyna się każdy plik
+
 Każdy plik konfiguracji to TOML i zaczyna się od:
 
 ```toml
@@ -367,7 +607,7 @@ format = "v1"
   nigdy nie zostanie przez pomyłkę wzięty za konfigurację.
 - Format nowszy, niż zna ta wersja familiar, jest odrzucany: plik zostaje bez zmian, trzeba zaktualizować familiar.
 - Nieznana tabela albo klucz albo wartość złego typu to błąd z plikiem i linią, np.
-  `familiar.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
+  `config.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
 
 ### Konfiguracja użytkownika: `~/.config/familiar/config.toml`
 
@@ -379,20 +619,11 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | `[familiar] mode` | `"cli"` | Co otwiera samo `familiar`: `"cli"` (pomoc wiersza poleceń) albo `"tui"` ([TUI](#10-tui)). |
 | `[log] max_kib` | `1024` | Rozmiar logu profilu w KiB, po którym następuje rotacja. Co najmniej 1. |
 | `[log] backups` | `3` | Ile logów po rotacji jest przechowywanych (`.1`, `.2`, …). |
+| `[save] folder` | `~/.local/share/familiar` | Gdzie trafiają zapisane wyjścia, w katalogu dla każdego profilu ([zapisywanie](#zapisywanie-wyjścia)). Pełna ścieżka albo zaczynająca się od `~`. |
 | `[save] warn_after` | `"24h"` | Zapis (`--save`), który może trwać dłużej, dostaje ostrzeżenie ([zapisywanie](#zapisywanie-wyjścia)). Czas, np. `12h` albo `2d`, albo `"off"`. |
+| `[history] folder` | `~/.local/share/familiar` | Gdzie są historie płytek i pipeline'ów. Pełna ścieżka albo zaczynająca się od `~`. |
+| `[monitor] reconnect` | bez limitu | Jak długo monitor czeka na płytkę, która zniknęła: czas, np. `10s` albo `5m`. W TUI czeka każdy monitor; w wierszu poleceń tylko z `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
-
-### Konfiguracja projektu
-
-To, co definiuje projekt: jego polecenia i ich warianty ([uruchamianie poleceń](#8-uruchamianie-poleceń)), typy
-płytek i role jego płytek ([płytki](#9-płytki)). Który plik:
-
-1. `--config PLIK`;
-2. `config` w profilu;
-3. najbliższy `familiar.toml` w bieżącym katalogu albo w katalogu wyżej (tak jak git szuka `.git`).
-
-Bez żadnego z nich uruchomienie działa bez konfiguracji projektu. `familiar config check` pokazuje, który plik jest
-używany.
 
 ### Gdzie są pliki
 
@@ -401,11 +632,44 @@ używany.
 | Konfiguracja użytkownika, profile | `$XDG_CONFIG_HOME/familiar/` (domyślnie `~/.config/familiar/`) |
 | Typy płytek, kolekcja płytek | `$XDG_CONFIG_HOME/familiar/board-types.toml`, `boards.toml` |
 | Zaufanie | `$XDG_CONFIG_HOME/familiar/trust/<profil>.json` |
-| Logi | `$XDG_STATE_HOME/familiar/` (domyślnie `~/.local/state/familiar/`) |
-| Zapisane wyjście | `$XDG_DATA_HOME/familiar/<profil>/` (domyślnie `~/.local/share/familiar/<profil>/`) |
+| Logi, lista ostatnio używanych skryptów | `$XDG_STATE_HOME/familiar/` (domyślnie `~/.local/state/familiar/`) |
+| Zapisane wyjście | `<profil>/` w `[save] folder` albo w `$XDG_DATA_HOME/familiar/` (domyślnie `~/.local/share/familiar/`) |
+| Historie płytek i pipeline'ów | `board-history.jsonl`, `pipeline-history.jsonl` w `[history] folder` albo w `$XDG_DATA_HOME/familiar/` |
 
 Katalogi tworzone przez familiar są dostępne tylko dla właściciela (`700`); pliki profili, kolekcja płytek, pliki
-zaufania, logi i zapisane wyjście także (`600`).
+zaufania, logi, historie i zapisane wyjście także (`600`).
+
+### Kilka osób, inny komputer
+
+**Kilka osób w jednym projekcie** ma wspólne tylko to, co jest w jego repozytorium: `familiar.toml` i `pipelines.toml`,
+gdy projekt go ma. Dlatego w tych plikach ścieżki pisze się względem projektu i tam trafiają typy płytek i role, których
+potrzebują wszyscy. Typ o tej samej nazwie w twoim `board-types.toml` to błąd: usuń jeden z nich.
+
+Każda osoba robi potem raz:
+
+```sh
+git clone <adres projektu> ~/src/weather
+familiar profile create weather --project ~/src/weather
+cd ~/src/weather
+familiar config check                 # które pliki są używane
+familiar board add moja-plytka        # podłączona płytka trafia do kolekcji
+familiar board role moja-plytka station   # jej rola w tym projekcie
+familiar run build                    # pokazuje polecenia pliku i pyta, czy mu ufasz
+```
+
+**Ta sama osoba, inny komputer.** Projekty są w swoich repozytoriach. Z `~/.config/familiar/` skopiuj `config.toml`,
+`boards.toml`, `board-types.toml` i katalog `profiles/`, te, które są, do tego samego katalogu na nowym komputerze.
+Potem:
+
+1. Popraw pełne ścieżki, jeśli katalogi są gdzie indziej: `project`, `config` i `[paths]` w każdym profilu,
+   `[save] folder` i `[history] folder` w `config.toml`.
+2. `familiar config check` w każdym projekcie, potem `familiar doctor`: czego brakuje na tym komputerze.
+
+Co pominąć i na co uważać:
+
+- **Nie kopiuj `trust/`.** Na nowym komputerze familiar pyta od nowa, raz o każdy plik.
+- `boards.toml` zawiera identyfikatory twoich płytek: kopiuj go prywatnie, nigdy nie wkładaj do repozytorium.
+- Logi, zapisane wyjścia i historie tylko wtedy, gdy ich potrzebujesz ([gdzie są](#gdzie-są-pliki)).
 
 ## 8. Uruchamianie poleceń
 
@@ -418,7 +682,7 @@ format = "v1"
 [project]
 workdir = ".."        # gdzie ruszają polecenia, względem tego pliku; domyślnie: katalog tego pliku
 
-[paths]               # katalogi, których używają polecenia, względem workdir ([ścieżki](#ścieżki))
+[paths]               # katalogi, których używają polecenia, względem workdir
 builds = "build"      # gdzie trafiają buildy; domyślnie: "build"
 scripts = "{project}/scripts"
 
@@ -539,7 +803,7 @@ Każda ścieżka pochodzi z ostatniego miejsca, które ją podaje:
 2. `[paths]` konfiguracji projektu, względem `workdir`;
 3. `[paths]` profilu: twoje własne miejsca, np. buildy na innym dysku, twoje własne skrypty albo logi
    skopiowane z karty na komputer (bezwzględnie albo względem `workdir`); zapisuje je `familiar profile path` albo
-   Set a folder w TUI;
+   Settings → Paths w TUI;
 4. `--path NAZWA=KATALOG` dla jednego uruchomienia, względem bieżącego katalogu, np. `familiar --path
    logs=/media/card run check-card`.
 
