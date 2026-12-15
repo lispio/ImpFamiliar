@@ -623,6 +623,106 @@ def test_json_has_stdout_for_itself(capfd, lab, home):
     assert "build small" in err
 
 
+# --- a pipeline that runs others ----------------------------------------------------------------------------------
+
+def entry(name, *steps):
+    return f'\n[[pipelines]]\nname = "{name}"\nsteps = [\n' + "".join(f"    {{ {s} }},\n" for s in steps) + "]\n"
+
+
+def write_all(home, *entries, lab=LAB):
+    """check, the first of entries, and the pipelines it runs."""
+    (home / "work" / "familiar.toml").write_text(lab)
+    (home / "work" / "pipelines.toml").write_text(HEAD + "".join(entries))
+
+
+LANES = 'parallel = [{ pipeline = "master" }, { pipeline = "sensor" }]'
+
+
+@pytest.mark.parametrize("entries, message", [
+    ([entry("check", 'pipeline = "gone"')], "step 1: no pipeline 'gone' (pipelines: check)"),
+    ([entry("check", 'pipeline = "check"')], "step 1: pipeline 'check' runs other pipelines itself"),
+    ([entry("check", 'pipeline = "a"'), entry("a", 'pipeline = "b"'), entry("b", 'run = "test"')],
+     "pipeline 'check' step 1: pipeline 'a' runs other pipelines itself"),
+    ([entry("check", 'pipeline = "a"', 'run = "test"'), entry("a", 'monitor = true, role = "node"')],
+     "step 1: pipeline 'a' never ends by itself"),
+    ([entry("check", 'pipeline = "a", save = true'), entry("a", 'run = "test"')], "unknown key 'save'"),
+    ([entry("check", 'pipeline = "a"', 'script = "report", args = ["{saved}"]'), entry("a", 'run = "test"')],
+     "step 2: args: {saved} needs a step before"),
+])
+def test_a_wrong_pipeline_in_a_pipeline_is_an_error_when_the_file_is_read(home, entries, message):
+    write_all(home, *entries)
+    with pytest.raises(ConfigError) as e:
+        project.load(home / "work" / "familiar.toml")
+    assert message in str(e.value)
+
+
+def test_each_lane_goes_on_its_own_after_one_question_and_the_next_step_gets_all_the_files(open_ctx, two, home, serial):
+    write_all(home, entry("check", LANES, 'script = "report", args = ["{saved}"]'),
+              entry("master", 'run = "flash", variant = "plain", role = "hub"',
+                    'monitor = true, role = "hub", duration = "20s", save = true'),
+              entry("sensor", 'run = "flash", variant = "small"',
+                    'monitor = true, role = "node", duration = "20s", save = true', 'run = "test"'))
+    ctx = trusted(open_ctx, True)
+    result = run_it(ctx)
+    assert ends(result) == [(1, None, "ok"), (1, None, "ok"), (2, None, "ok")]
+    lanes = [row["inner"] for row in result["steps"][:2]]
+    assert [[(row["number"], row["board"], row["status"]) for row in lane] for lane in lanes] == [
+        [(1, "shelf", "ok"), (2, "shelf", "ok")], [(1, "desk", "ok"), (2, "desk", "ok"), (3, None, "ok")]]
+    assert (home / "work" / "report.txt").read_text().splitlines() == [lane[1]["saved"] for lane in lanes]
+    (question, details), = ctx.ui.asked
+    assert "1. pipeline master, at once" in details and "   1.1. flash plain  on role hub" in details
+    assert "master | [1.1/2] flash plain on shelf" in ctx.ui.notices
+    assert "   1.3. test" in [line[2:14] for line in actions.pipeline.summary(result)]
+
+
+def test_a_lane_that_fails_does_not_stop_the_other_one(open_ctx, lab, home):
+    write_all(home, entry("check", LANES, 'run = "test"'), entry("master", 'run = "fail"', 'run = "test"'),
+              entry("sensor", 'run = "test", delay = "1s"', 'run = "test"'))
+    result = run_it(trusted(open_ctx))
+    assert result["status"] == "failed" and ends(result) == [(1, None, "failed"), (1, None, "ok"), (2, None, "not run")]
+    assert [row["status"] for row in result["steps"][0]["inner"]] == ["failed", "not run"]
+
+
+def test_two_lanes_never_save_to_the_same_file(open_ctx, lab, home):
+    write_all(home, entry("check", LANES), entry("master", 'run = "test", args = ["a"], save = true'),
+              entry("sensor", 'run = "test", args = ["b"], save = true'))
+    result = run_it(trusted(open_ctx))
+    files = [row["inner"][0]["saved"] for row in result["steps"]]
+    assert result["status"] == "ok" and [Path(f).read_text().split()[-1] for f in files] == ["a", "b"]
+
+
+def test_two_lanes_on_the_same_board_are_a_problem(capfd, lab, home):
+    write_all(home, entry("check", LANES), entry("master", 'run = "flash", variant = "small"'),
+              entry("sensor", 'run = "test"', 'monitor = true, role = "node", duration = "5s"'))
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--dry-run")
+    problem = "board desk is also in pipeline master of the same parallel group"
+    assert code == EXIT_FAILED and f"     problem: {problem}" in out.splitlines()
+    assert f"step 1, pipeline sensor: {problem}" in err
+
+
+def test_a_problem_in_a_pipeline_is_shown_at_its_step(capfd, lab, home):
+    write_all(home, entry("check", 'pipeline = "master"'), entry("master", 'run = "test"', 'script = "gone"'))
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--dry-run")
+    assert code == EXIT_FAILED and out.count("problem: ") == 1 and "        problem: no script 'gone'" in out
+    assert "step 1, pipeline master: step 2, script gone: no script 'gone'" in err
+
+
+def test_the_history_has_a_run_of_each_pipeline_and_joins_them(open_ctx, lab, home):
+    write_all(home, entry("check", 'pipeline = "master"', 'run = "test"'), entry("master", 'run = "test"'))
+    run_it(trusted(open_ctx))
+    check, master = actions.pipeline_history.show(open_ctx())
+    assert (check["pipeline"], master["pipeline"]) == ("check", "master")
+    assert check["parent"] is None and master["parent"] == check["run"]
+    assert [(step["kind"], step["name"]) for step in check["steps"]] == [("pipeline", "master"), ("run", "test")]
+
+
+def test_the_details_show_the_steps_of_the_pipelines_it_runs(open_ctx, lab, home):
+    write_all(home, entry("check", 'pipeline = "master"', 'run = "test"'), entry("master", 'run = "test"'))
+    steps = actions.pipeline.details(open_ctx(), "check")["steps"]
+    assert [(place, row["kind"]) for place, row in actions.pipeline.numbered(steps)] == [
+        ("1", "pipeline"), ("1.1", "run"), ("2", "run")]
+
+
 # --- at once ----------------------------------------------------------------------------------------------------
 
 MEET = LAB + """

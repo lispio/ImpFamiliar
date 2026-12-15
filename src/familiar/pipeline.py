@@ -29,10 +29,12 @@ A step is one of:
     run = "NAME"       a command of [[commands]]; variant = "..." when it needs one
     script = "NAME"    a script of the scripts folders, as familiar script run takes it: NAME or FOLDER/NAME
     monitor = true     what a board writes; reset = true restarts the board first
+    pipeline = "NAME"  another pipeline of this file, all its steps; one that runs others cannot be run by another
 
 args: the arguments after --, for a script and for a command with args = true. {project}, {builds} and the other
 values may be used in them, as in default_args. "{saved}", an argument of its own, is the file saved by the last step
-before with save = true: a file for each board, when there were several, as so many arguments.
+before with save = true: a file for each board, when there were several, as so many arguments. A pipeline that was
+run as a step gives the files it would have for a step after its last one; in it only its own files are known.
 
 role: a step on a board (a command with board = true, the monitor) is done on every connected board that has this
 role as its main one, a board after another; extra = true: also on those that have it as an extra role. Without
@@ -46,6 +48,8 @@ parallel: what is in it starts at once, and the next step starts when all of it 
         { run = "flash", variant = "nexus-web", role = "nexus" },
         { run = "flash", variant = "node", role = "node", delay = "10s" },
     ] }
+
+    { parallel = [ { pipeline = "master" }, { pipeline = "sensor" } ] }      each goes through its steps on its own
 
 There are no groups in a group, and a board is in one step of a group only. When one of them fails, the others go on to
 their end; then the pipeline ends. familiar does not know whether a command may run several times at once (e.g. two that
@@ -62,7 +66,7 @@ Everything named here is checked when the file is read. Two things are not, as t
 steps before: whether a script is there, and the needs of a command.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 
@@ -76,6 +80,7 @@ _KINDS = {  # what a step may say, by what it is
     "run": ("run", "variant", "args", "role", "extra", "duration", "save", "parallel", "delay"),
     "script": ("script", "args", "duration", "save", "parallel", "delay"),
     "monitor": ("monitor", "role", "extra", "reset", "duration", "save", "parallel", "delay"),
+    "pipeline": ("pipeline", "delay"),
 }
 
 
@@ -86,8 +91,8 @@ def label(kind, name, variant):
 
 @dataclass(frozen=True)
 class Step:
-    kind: str  # "run", "script" or "monitor"
-    name: str | None = None  # the command or the script
+    kind: str  # "run", "script", "monitor" or "pipeline"
+    name: str | None = None  # the command, the script or the pipeline
     variant: str | None = None
     args: tuple | None = None  # templates; None: not given
     role: str | None = None  # only a step on a board
@@ -98,6 +103,7 @@ class Step:
     number: int = 1  # from 1; the steps of a group (parallel = [...]) have the same one
     parallel: bool = False  # on all its boards at once, and at once with the other steps of its number
     delay: str | None = None  # as duration; with the one of its group
+    inner: object = None  # the Pipeline it runs, of a step with pipeline
 
     def label(self):
         return label(self.kind, self.name, self.variant)
@@ -118,6 +124,12 @@ class Pipeline:
 def grouped(steps, step_of=lambda step: step):
     """The steps with the same number together: [[step, ...], ...]; step_of: the Step of what is in steps."""
     return [list(found) for _, found in groupby(steps, key=lambda item: step_of(item).number)]
+
+
+def leaves(steps):
+    """The steps without those that run a pipeline, and with the steps of these in their places."""
+    for step in steps:
+        yield from leaves(step.inner.steps) if step.inner else [step]
 
 
 @dataclass(frozen=True)
@@ -187,7 +199,7 @@ def _step(path, where, entry, number, last, saved, project, values, group=None):
     in (its entry), or None."""
     kinds = [kind for kind in _KINDS if kind in entry]
     if len(kinds) != 1:
-        fail(path, where, 'give one of: run = "COMMAND", script = "SCRIPT", monitor = true')
+        fail(path, where, 'give one of: run = "COMMAND", script = "SCRIPT", monitor = true, pipeline = "PIPELINE"')
     kind = kinds[0]
     for key, value in entry.items():
         if key not in _KINDS[kind]:
@@ -196,14 +208,14 @@ def _step(path, where, entry, number, last, saved, project, values, group=None):
             fail(path, where, "parallel: the steps of a group start at once already; there are no groups in a group")
         if key in ("extra", "reset", "save", "parallel") and not isinstance(value, bool):
             fail(path, where, f"{key} must be true or false")
-        if key in ("run", "script", "variant", "role") and not (isinstance(value, str) and value.strip()):
+        if key in ("run", "script", "pipeline", "variant", "role") and not (isinstance(value, str) and value.strip()):
             fail(path, where, f"{key} must be a name")
     variant, args, on_board, ends = None, None, False, True
     if kind == "run":
         variant, args, on_board, ends = _run(path, where, entry, project, values, saved)
     elif kind == "script":
         args = _args(path, where, entry.get("args", []), values, saved)
-    else:
+    elif kind == "monitor":
         if entry["monitor"] is not True:
             fail(path, where, "monitor must be true")
         on_board, ends = True, False
@@ -226,8 +238,14 @@ def _is_steps(steps):
     return isinstance(steps, list) and bool(steps) and all(isinstance(s, dict) for s in steps)
 
 
-def _steps(path, where, entries, project, values):
-    """The Steps of a pipeline, those of its groups one after another."""
+def _all(entries):
+    """The entries of steps, those of the groups too; what is not a step is checked elsewhere."""
+    for entry in entries if _is_steps(entries) else ():
+        yield from _all(entry["parallel"]) if isinstance(entry.get("parallel"), list) else [entry]
+
+
+def _steps(path, where, entries, project, values, saving):
+    """The Steps of a pipeline, those of its groups one after another; saving: the pipelines with a step that saves."""
     found, saved = [], False
     for number, entry in enumerate(entries, 1):
         here, last = f"{where} step {number}", number == len(entries)
@@ -240,22 +258,47 @@ def _steps(path, where, entries, project, values):
             steps = [_step(path, f"{here}, parallel {n}", step, number, last, saved, project, values, entry)
                      for n, step in enumerate(entry["parallel"], 1)]
         found += steps
-        saved = saved or any(step.save for step in steps)
+        saved = saved or any(step.save or (step.kind == "pipeline" and step.name in saving) for step in steps)
     return tuple(found)
+
+
+def _with_inner(path, found, project):
+    """The pipelines with the ones their steps run, which may be anywhere in the file."""
+    def inner(where, step, last):
+        if step.kind != "pipeline":
+            return step
+        other = found.get(step.name)
+        if other is None:
+            fail(path, where, f"no pipeline '{step.name}' (pipelines: {', '.join(found)})")
+        if any(s.kind == "pipeline" for s in other.steps):
+            fail(path, where, f"pipeline '{step.name}' runs other pipelines itself, so no other can run it")
+        if not last and any(_never_ends(s, project) for s in other.steps):
+            fail(path, where, f"pipeline '{step.name}' never ends by itself (its last step has no duration), and there "
+                 "are steps after it")
+        return replace(step, inner=other)
+
+    return {name: replace(p, steps=tuple(inner(f"pipeline '{name}' step {s.number}", s, s.number == p.count)
+                                         for s in p.steps)) for name, p in found.items()}
+
+
+def _never_ends(step, project):
+    return step.duration is None and (
+        step.kind == "monitor" or (step.kind == "run" and project.commands[step.name].endless))
 
 
 def _parse(path, data, project, values):
     """{name: Pipeline} of [[pipelines]]."""
-    found = {}
-    for name, where, entry in named(path, "pipelines", data, "pipeline"):
+    found, entries = {}, list(named(path, "pipelines", data, "pipeline"))
+    saving = {name for name, _, entry in entries if any(s.get("save") is True for s in _all(entry.get("steps")))}
+    for name, where, entry in entries:
         known(path, where, entry, ("name", "help", "steps"))
         if not isinstance(entry.get("help", ""), str):
             fail(path, where, "help must be a string")
         steps = entry.get("steps")
         if not _is_steps(steps):
             fail(path, where, 'steps is a list of steps, e.g. [{ run = "build" }, { run = "test" }]')
-        found[name] = Pipeline(name, entry.get("help", ""), _steps(path, where, steps, project, values))
-    return found
+        found[name] = Pipeline(name, entry.get("help", ""), _steps(path, where, steps, project, values, saving))
+    return _with_inner(path, found, project)
 
 
 def load(project, name, values):

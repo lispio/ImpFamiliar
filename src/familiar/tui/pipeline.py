@@ -36,9 +36,9 @@ def run_rows(runs, with_name):
 def pipeline_sections(data, runs):
     """The details of a pipeline (actions.pipeline.details): its steps with what each runs, and its history."""
     steps = [Row("help", data["help"] or None), Row("file", data["file"])]
-    for step in data["steps"]:
+    for place, step in actions.pipeline.numbered(data["steps"]):
         what = actions.pipeline.heading(step)
         under = [project.show(command) for command in step["steps"]] + (
             [f"problem: {step['problem']}"] if step["problem"] else [])
-        steps.append(Row(f"{step['number']}.", what, "\n".join(under) or None, "problem" if step["problem"] else None))
+        steps.append(Row(f"{place}.", what, "\n".join(under) or None, "problem" if step["problem"] else None))
     return [Section("Steps", tuple(steps)), Section("History", run_rows(runs, with_name=False))]

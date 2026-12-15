@@ -10,8 +10,9 @@ What is parallel in a step (its boards, the steps of its group) works at once, e
 
 import threading
 import time
+import uuid
 from concurrent.futures import ThreadPoolExecutor, wait
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import boards, pick, pipeline, profiles, project, runner
@@ -37,6 +38,13 @@ class PlannedStep:
     missing: tuple = ()  # the names of the boards with its role that are not connected
     by_board: dict = None
     problem: str | None = None  # why it cannot run
+    inner: object = None  # Planned, of a step that runs a pipeline
+
+    @property
+    def boards(self):
+        """The names of the boards it works on, also those of the pipeline it runs."""
+        return [name for p in self.inner.steps for name in p.boards] if self.inner else [
+            t.board.name for t in self.targets]
 
 
 @dataclass(frozen=True)
@@ -47,6 +55,11 @@ class Planned:
     @property
     def problems(self):
         return [f"step {s.step.number}, {s.step.label()}: {s.problem}" for s in self.steps if s.problem]
+
+    @property
+    def leaves(self):
+        """The PlannedSteps without those that run a pipeline, and with the steps of these in their places."""
+        return [leaf for p in self.steps for leaf in (p.inner.leaves if p.inner else [p])]
 
 
 def _of(ctx, proj):
@@ -128,8 +141,8 @@ def _arguments(proj, step, saved=None):
 
 
 def _commands(ctx, proj, step, target=None, saved=None):
-    """What a step runs, every value filled in; [] for the monitor."""
-    if step.kind == "monitor":
+    """What a step runs, every value filled in; [] for the monitor and for a pipeline, which has steps of its own."""
+    if step.kind in ("monitor", "pipeline"):
         return []
     args = _arguments(proj, step, saved)
     if step.kind == "script":
@@ -172,22 +185,34 @@ def details(ctx, name):
     """A pipeline as it is written, with what each step runs; no board is looked for (that is plan)."""
     proj = config.need_project(ctx)
     found = _find(ctx, proj, name)
-    steps = []
-    for step in found.steps:
+
+    def row(step):
         try:
             commands, problem = _commands(ctx, proj, step), None
         except FamiliarError as e:  # a script that is not there
             commands, problem = [], str(e)
-        steps.append({**_step_data(step), "steps": commands, "problem": problem})
-    return {"name": found.name, "help": found.help, "file": str(proj.pipelines.path), "steps": steps}
+        return {**_step_data(step), "steps": commands, "problem": problem,
+                "inner": [row(s) for s in step.inner.steps] if step.inner else None}
+
+    return {"name": found.name, "help": found.help, "file": str(proj.pipelines.path),
+            "steps": [row(step) for step in found.steps]}
 
 
 def _step_data(step):
     """What a step says, as data."""
     return {"number": step.number, "kind": step.kind, "name": step.name, "variant": step.variant, "role": step.role,
-            "extra": step.extra,
-            "reset": step.reset, "duration": step.duration, "save": step.save, "parallel": step.parallel,
-            "delay": step.delay}
+            "extra": step.extra, "reset": step.reset, "duration": step.duration, "save": step.save,
+            "parallel": step.parallel, "delay": step.delay}
+
+
+def numbered(rows, before=""):
+    """[(its place, the row), ...] of the steps of details, dry_run or run, those of the pipelines they run under them:
+    ("2", ...), ("2.1", ...)."""
+    found = []
+    for row in rows:
+        place = f"{before}{row['number']}"
+        found += [(place, row)] + numbered(row["inner"] or [], f"{place}.")
+    return found
 
 
 def _same_board(steps):
@@ -197,10 +222,10 @@ def _same_board(steps):
     for group in pipeline.grouped(steps, lambda p: p.step):
         used = {}  # board: the step of this group that has it
         for p in group:
-            twice = next((t.board.name for t in p.targets if t.board.name in used), None)
+            twice = next((name for name in p.boards if name in used), None)
             if twice is not None and p.problem is None:
                 p = replace(p, problem=f"board {twice} is also in {used[twice]} of the same parallel group")
-            used.update((t.board.name, p.step.label()) for t in p.targets)
+            used.update((name, p.step.label()) for name in p.boards)
             checked.append(p)
     return tuple(checked)
 
@@ -211,19 +236,22 @@ def plan(ctx, name):
     proj = config.need_project(ctx)
     found = _find(ctx, proj, name)
     collection, roles, extra = boards.load(), profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
-    on_board = [s for s in found.steps if s.role]
+    on_board = [s for s in pipeline.leaves(found.steps) if s.role]
     wanted = {b for b in collection if any(_fits(b, s, roles, extra) for s in on_board)}
     connected = _connected(ctx, collection, wanted) if on_board else {}
-    steps = []
-    for step in found.steps:
+
+    def planned(step):
+        if step.inner:
+            inner = Planned(step.inner, _same_board([planned(s) for s in step.inner.steps]))
+            return PlannedStep(step, [], problem="; ".join(inner.problems) or None, inner=inner)
         if step.role:
-            steps.append(_plan_on_boards(ctx, proj, step, collection, connected, roles, extra))
-            continue
+            return _plan_on_boards(ctx, proj, step, collection, connected, roles, extra)
         try:
-            steps.append(PlannedStep(step, _commands(ctx, proj, step)))
+            return PlannedStep(step, _commands(ctx, proj, step))
         except FamiliarError as e:  # a script that is not there
-            steps.append(PlannedStep(step, [], problem=str(e)))
-    return Planned(found, _same_board(steps))
+            return PlannedStep(step, [], problem=str(e))
+
+    return Planned(found, _same_board([planned(step) for step in found.steps]))
 
 
 def dry_run(ctx, planned):
@@ -232,15 +260,16 @@ def dry_run(ctx, planned):
     return _data(ctx, planned)
 
 
+def _planned_rows(planned):
+    return [{**_step_data(p.step), "steps": p.commands,
+             "boards": [{"board": t.board.name, "port": t.port.device, "steps": p.by_board[t.board.name]}
+                        for t in p.targets],
+             "not_connected": list(p.missing), "problem": p.problem,
+             "inner": _planned_rows(p.inner) if p.inner else None} for p in planned.steps]
+
+
 def _data(ctx, planned):
-    steps = []
-    for p in planned.steps:
-        steps.append({
-            **_step_data(p.step), "steps": p.commands,
-            "boards": [{"board": t.board.name, "port": t.port.device, "steps": p.by_board[t.board.name]}
-                       for t in p.targets],
-            "not_connected": list(p.missing), "problem": p.problem})
-    return {"pipeline": planned.pipeline.name, "workdir": str(ctx.project.workdir), "steps": steps,
+    return {"pipeline": planned.pipeline.name, "workdir": str(ctx.project.workdir), "steps": _planned_rows(planned),
             "problems": planned.problems}
 
 
@@ -258,15 +287,16 @@ def lines(data):
     """The result of dry_run as lines to read."""
     count = data["steps"][-1]["number"]
     found = [f"pipeline {data['pipeline']}, {count} step{'' if count == 1 else 's'}, in {data['workdir']}:"]
-    for step in data["steps"]:
-        found.append(f"{step['number']}. {heading(step)}")
-        found += [f"     {project.show(command)}" for command in step["steps"]]
+    for place, step in numbered(data["steps"]):
+        indent = "   " * place.count(".")
+        found.append(f"{indent}{place}. {heading(step)}")
+        found += [f"{indent}     {project.show(command)}" for command in step["steps"]]
         for row in step["boards"]:
-            found.append(f"     {row['board']}  {row['port']}")
-            found += [f"       {project.show(command)}" for command in row["steps"]]
-        found += [f"     {name}  not connected: skipped" for name in step["not_connected"]]
-        if step["problem"]:
-            found.append(f"     problem: {step['problem']}")
+            found.append(f"{indent}     {row['board']}  {row['port']}")
+            found += [f"{indent}       {project.show(command)}" for command in row["steps"]]
+        found += [f"{indent}     {name}  not connected: skipped" for name in step["not_connected"]]
+        if step["problem"] and not any(row["problem"] for row in step["inner"] or []):  # else it is under that one
+            found.append(f"{indent}     problem: {step['problem']}")
     return found
 
 
@@ -276,7 +306,7 @@ def _warnings(ctx, proj, planned):
     """(lines about what happens to each board, the names of the boards whose port is used now by something that will
     be stopped); an error when a port is used by what familiar does not stop."""
     lines, in_use = [], set()
-    for p in planned.steps:
+    for p in planned.leaves:
         for target in p.targets:
             if p.step.kind == "monitor":
                 found = monitor.reset_warnings(board.reset_of(ctx, target) if p.step.reset else None)
@@ -338,14 +368,31 @@ def _save_path(ctx, step, target, taken):
 
 
 @dataclass
+class _Run:
+    """What the whole run shares, also the pipelines it runs: they may work at once."""
+
+    proj: object
+    yes: bool
+    in_use: set  # the boards whose port is used now by something that will be stopped: the user has agreed
+    files: list = field(default_factory=list)  # given to a step already, maybe not there yet
+    lock: object = field(default_factory=threading.Lock)
+
+
+@dataclass
 class _Job:
     """A step on one of its boards (target None: not on a board): what is run at a time."""
 
-    step: object  # pipeline.Step
+    p: PlannedStep
     target: object
     row: dict  # of the result
-    save: str | None = None
+    place: str  # of its step, e.g. "2", or "2.1" in a pipeline that is the step 2
     first: bool = True  # of its step: the one that waits for delay
+    save: str | None = None
+    saved: list = field(default_factory=list)  # the files there are after it
+
+    @property
+    def step(self):
+        return self.p.step
 
     @property
     def board(self):
@@ -356,28 +403,30 @@ class _Job:
         return self.step.label() + (f" on {self.board}" if self.board else "")
 
 
-def _jobs(group):
-    """The jobs of the planned steps of a group."""
+def _jobs(group, before):
+    """The jobs of the planned steps of a group; before: of their places."""
     jobs = []
     for p in group:
         for n, target in enumerate(p.targets or (None,)):
             row = {"number": p.step.number, "kind": p.step.kind, "name": p.step.name, "variant": p.step.variant,
-                   "board": target.board.name if target else None, "status": "not run", "seconds": None, "saved": None}
-            jobs.append(_Job(p.step, target, row, first=n == 0 or p.step.parallel))
+                   "board": target.board.name if target else None, "status": "not run", "seconds": None, "saved": None,
+                   "inner": None}
+            jobs.append(_Job(p, target, row, f"{before}{p.step.number}", first=n == 0 or p.step.parallel))
     return jobs
 
 
-def _give_files(ctx, jobs):
+def _give_files(ctx, run, jobs):
     """A file for each job that saves; just before they start, as the time is in its name."""
-    taken = []
-    for job in jobs:
-        if job.step.save:
-            job.save = _save_path(ctx, job.step, job.target, taken)
-            taken.append(job.save)
+    with run.lock:
+        for job in jobs:
+            if job.step.save:
+                job.save = _save_path(ctx, job.step, job.target, run.files)
+                run.files.append(job.save)
 
 
-def _do(ctx, proj, name, total, job, saved, yes):
-    """Wait for the delay of a job and run it; its row says how it ended. yes: its question was asked before."""
+def _do(ctx, run, name, run_id, total, job, saved, yes):
+    """Wait for the delay of a job and run it; its row says how it ended. name, run_id: of the pipeline it is in;
+    yes: its question was asked before."""
     clock = time.monotonic()
     try:
         if job.step.delay and job.first:
@@ -386,8 +435,12 @@ def _do(ctx, proj, name, total, job, saved, yes):
                 job.row["status"] = "interrupted"
                 return
             clock = time.monotonic()
-        ctx.ui.notice(f"[{job.step.number}/{total}] {job.what}")
-        ended = _run_step(ctx, proj, name, job.step, job.target, saved, job.save, yes)
+        ctx.ui.notice(f"[{job.place}/{total}] {job.what}")
+        if job.p.inner:
+            result, job.saved = _run(ctx, run, job.p.inner, f"{job.place}.", run_id)
+            ended, job.row["inner"] = result["status"], result["steps"]
+        else:
+            ended = _run_step(ctx, run.proj, name, job.step, job.target, saved, job.save, yes)
     except KeyboardInterrupt:  # between the programs: they have their own
         ended = "interrupted"
     except FamiliarError as e:
@@ -395,7 +448,7 @@ def _do(ctx, proj, name, total, job, saved, yes):
         ctx.log.debug("pipeline %s: step %d: %s", name, job.step.number, e)
         ended = "failed"
     if job.save and Path(job.save).is_file():  # also of a step that failed: the reason may be in it
-        job.row["saved"] = job.save
+        job.row["saved"], job.saved = job.save, [job.save]
     job.row.update(status=ended, seconds=round(time.monotonic() - clock))
     ctx.log.info("pipeline %s: step %d of %d, %s: %s", name, job.step.number, total, job.what, ended)
 
@@ -403,7 +456,8 @@ def _do(ctx, proj, name, total, job, saved, yes):
 def _do_at_once(ctx, jobs, do):
     """do(ctx, job) for all the jobs at once, each with a Ui of its own; Ctrl+C stops them all, as a stop of the view
     does. Returns when all of them have ended."""
-    names, lock = [job.board or job.step.label() for job in jobs], threading.Lock()
+    names = [job.board or (job.step.name if job.p.inner else job.step.label()) for job in jobs]
+    lock = threading.Lock()
     width = max(map(len, names))
 
     def work(job, name):
@@ -434,11 +488,45 @@ def _status(jobs):
     return "ok"
 
 
+def _run(ctx, run, planned, before="", parent=None):
+    """The steps of a pipeline that was asked about: (its result, the files {saved} stands for after it). before: of the
+    places of its steps, parent: the id of the run it is a step of, when another pipeline runs it."""
+    name, total, run_id = planned.pipeline.name, planned.pipeline.count, str(uuid.uuid4())
+    ctx.log.info("pipeline %s: started, %d step(s)", name, total)
+    rows, status, saved, began, at = [], "ok", None, time.monotonic(), now()
+    for group in pipeline.grouped(planned.steps, lambda p: p.step):
+        jobs = _jobs(group, before)
+        rows += [job.row for job in jobs]
+        if status != "ok":
+            continue
+        at_once = group[0].step.parallel and len(jobs) > 1
+        for part in [jobs] if at_once else [[job] for job in jobs]:
+            _give_files(ctx, run, part)
+            asked = {job.board for job in part if run.yes or job.board in run.in_use}
+            run.in_use -= asked  # asked about, stopped or waiting: a new one is a new question
+
+            def do(ctx, job):
+                _do(ctx, run, name, run_id, total, job, saved, job.board in asked)
+
+            if at_once:
+                _do_at_once(ctx, part, do)
+            else:
+                do(ctx, part[0])
+            status = _status(part)
+            if status != "ok":
+                break
+        saved = [file for job in jobs for file in job.saved] or saved
+    ctx.log.info("pipeline %s: %s", name, status)
+    result = {"pipeline": name, "status": status, "seconds": round(time.monotonic() - began), "steps": rows}
+    pipeline_history.add(ctx, result, at, run_id, parent)
+    return result, saved or []
+
+
 def run(ctx, planned, yes=False):
     """Run a planned pipeline, after the questions about trust and one about its boards (none without a board).
     {"pipeline", "status", "seconds", "steps"}; status: "ok", or how the step that ended it did ("failed", "stopped",
     "interrupted"); a step has a row for each of its boards, the ones after the end with the status "not run". The steps
-    of a group have the same number."""
+    of a group have the same number; inner: the rows of the pipeline a step has run."""
     proj, name = config.need_project(ctx), planned.pipeline.name
     if planned.problems:
         raise FamiliarError(f"pipeline {name} did not start: {'; '.join(planned.problems)} "
@@ -448,47 +536,19 @@ def run(ctx, planned, yes=False):
     config.ensure_trusted(ctx, proj, yes)
     config.ensure_pipelines_trusted(ctx, proj, yes)
     warnings, in_use = _warnings(ctx, proj, planned)
-    if any(p.targets for p in planned.steps):
+    if any(p.targets for p in planned.leaves):
         if not ctx.ui.confirm(f"Run pipeline {name}?", lines(_data(ctx, planned)) + warnings, yes):
             ctx.log.info("not done: pipeline %s (the user said no)", name)
             raise FamiliarError("nothing was done")
-    total = planned.pipeline.count
-    ctx.log.info("pipeline %s: started, %d step(s)", name, total)
-    rows, status, saved, began, at = [], "ok", None, time.monotonic(), now()
-    for group in pipeline.grouped(planned.steps, lambda p: p.step):
-        jobs = _jobs(group)
-        rows += [job.row for job in jobs]
-        if status != "ok":
-            continue
-        at_once = group[0].step.parallel and len(jobs) > 1
-        for part in [jobs] if at_once else [[job] for job in jobs]:
-            _give_files(ctx, part)
-            asked = {job.board for job in part if yes or job.board in in_use}
-            in_use -= asked  # asked about, stopped or waiting: a new one is a new question
-
-            def do(ctx, job):
-                _do(ctx, proj, name, total, job, saved, job.board in asked)
-
-            if at_once:
-                _do_at_once(ctx, part, do)
-            else:
-                do(ctx, part[0])
-            status = _status(part)
-            if status != "ok":
-                break
-        saved = [job.row["saved"] for job in jobs if job.row["saved"]] or saved
-    ctx.log.info("pipeline %s: %s", name, status)
-    result = {"pipeline": name, "status": status, "seconds": round(time.monotonic() - began), "steps": rows}
-    pipeline_history.add(ctx, result, at)
-    return result
+    return _run(ctx, _Run(proj, yes, in_use), planned)[0]
 
 
 def summary(result):
     """The result of run as lines to read: how it ended, then a line for each step and board."""
     table = []
-    for row in result["steps"]:
+    for place, row in numbered(result["steps"]):
         what = pipeline.label(row["kind"], row["name"], row["variant"])
-        table.append((f"{row['number']}. {what}", row["board"] or "", row["status"],
+        table.append((f"{'   ' * place.count('.')}{place}. {what}", row["board"] or "", row["status"],
                       "" if row["seconds"] is None else seconds_text(row["seconds"])))
     widths = [max(len(line[column]) for line in table) for column in range(4)]
     found = [f"pipeline {result['pipeline']}: {result['status']}, {seconds_text(result['seconds'])}"]
