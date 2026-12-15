@@ -96,6 +96,15 @@ def project_command(ctx, args):
         ctx.emit(data, "\n".join(actions.project.lines(data)))
 
 
+def library_command(ctx, args):
+    if args.name is not None:
+        data = actions.library.details(ctx, args.name)
+        ctx.emit(data, "\n".join(actions.library.details_lines(data)))
+    else:
+        data = actions.library.show(ctx)
+        ctx.emit(data, "\n".join(actions.library.lines(data)))
+
+
 _EXIT_CODES = {"failed": EXIT_FAILED, "disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED,
                "interrupted": EXIT_INTERRUPTED}
 
@@ -462,6 +471,11 @@ COMMANDS = (
             project_command, (
                 Param("device", "one device: its board, parts and wiring", optional=True, metavar="DEVICE"),
                 Param("--notes", "the notes of the project", type=bool),
+            )),
+    Command("library", "your boards and the modules of your projects: where each of them is used",
+            library_command, (
+                Param("name", "one board or module: its roles, or its devices and their documents", optional=True,
+                      metavar="NAME"),
             )),
     Command("run", "run a command of the project configuration", run, (
         Param("name", "the command; without it: the list of commands", optional=True, metavar="COMMAND"),

@@ -30,6 +30,12 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions.history
 ```
 
+## actions.library
+
+```{eval-rst}
+.. automodule:: familiar.actions.library
+```
+
 ## actions.monitor
 
 ```{eval-rst}
