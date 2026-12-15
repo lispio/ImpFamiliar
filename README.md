@@ -8,7 +8,6 @@ ImpFamiliar does not replace your tools (west, your scripts, …); it runs them,
 ![The TUI of ImpFamiliar: two boards busy with their monitors, the commands of the project in their groups, and
 four tiles: a finished flash and a running monitor for each board](doc/media/tui.svg)
 
-<video src="https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e" controls width="100%"></video>
 
 <div align="center">
 
