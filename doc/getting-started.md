@@ -249,8 +249,8 @@ In the TUI: Project → Create a configuration.
 
 ### `familiar config trust [--yes]`
 
-Shows every command of the project configuration and asks whether to trust the file
-([trust](#trust)). `--yes`: trust without asking, for scripts.
+Shows every command of the project configuration and asks whether to trust the file ([trust](#trust)); then the same for
+the file of its [pipelines](#pipelines), when there is one. `--yes`: trust without asking, for scripts.
 
 ### `familiar doctor`
 
@@ -333,6 +333,18 @@ The scripts of the project, in the folders of the paths `scripts` and `scripts_.
 
 `script run` takes `--dry-run`, `--save [FILE]` and `--duration TIME`, as `familiar run`.
 
+### `familiar pipeline ...`
+
+The pipelines of the project: its commands, scripts and the monitor, one after another, under one name
+([pipelines](#pipelines)).
+
+| Command | What it does |
+|---|---|
+| `pipeline list` | The pipelines: what each does, its steps, and how it ended last. |
+| `pipeline run NAME [--dry-run] [--yes]` | Runs the steps one after another, to the first that fails. Asks once, before the first step. `--dry-run`: shows what would run and on which boards, runs nothing; exit code 1 when the pipeline would not start. |
+| `pipeline create NAME --step STEP ... [--about HELP] [--dry-run] [--yes]` | Adds a pipeline to the file of the pipelines. `--step`, once for each step: the step as it is written in the file, in single quotes. `--dry-run`: checks it and shows what would be written. |
+| `pipeline history [NAME] [--last N] [--all]` | When the pipelines of this project ran and how they ended, the newest first. `--last N`: how many (default 20). `--all`: of every project. |
+
 ### `familiar output list [COMMAND]`, `familiar output remove ...`
 
 The folders the commands of the project make, e.g. builds ([builds](#builds-and-other-outputs)).
@@ -361,7 +373,7 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 | `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
 | `board history [NAME] [--last N] [--this-project]` | What was done with a board, or with all of them, the newest first ([the history](#the-history-of-the-boards)). `--last N`: how many (default 20). `--this-project`: only what was done in the project of this run. |
-| `board monitor [--board NAME \| --role ROLE [--extra] \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
+| `board monitor [--board NAME \| --role ROLE [--extra] \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reconnect [TIME]] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). `--reconnect`: when the board goes away, waits for it and goes on. Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
 | `board identify PORT [--type TYPE] [--yes]` | Runs `read_id` of the board type to read the identifier. **Interrupts the board:** shows what happens and asks first. |
 
 ### `familiar role ...`
@@ -1075,6 +1087,11 @@ The answer is kept per profile with the SHA-256 of the file. When the file chang
 familiar asks again. Without a terminal (a script, a pipe) it never decides for you: the run needs `--yes`, or it
 is refused. `--dry-run` needs no trust: it runs nothing.
 
+The file of the [pipelines](#pipelines) has a trust of its own: before the first run of a pipeline, and after every
+change of that file, familiar shows its pipelines and asks about it too.
+
+familiar does not watch what is in the scripts and programs the commands run: only these two files.
+
 ### Saving the output
 
 The output of the programs goes to the terminal as it comes. `--save` also saves it to a file, every line with the
@@ -1084,9 +1101,10 @@ time of the computer in front:
 2026-12-06T18:02:11.348+01:00 west build: making build/xiao
 ```
 
-Without `FILE`: a new file `<command>[-<variant>]-<date>T<time>.log` in `~/.local/share/familiar/<profile>/`.
-An existing file is never overwritten. With `--save` the programs write to a pipe, not to a terminal, so some
-of them drop their colours.
+Without `FILE`: a new file `<command>[-<variant>]-<date>T<time>.log` in `~/.local/share/familiar/<profile>/`, or in
+`<profile>/` of your own folder (`[save] folder`, `familiar config path save`). An existing file is never overwritten: a
+second one of the same second gets `-2` at the end of its name. With `--save` the programs write to a pipe, not to a
+terminal, so some of them drop their colours.
 
 `--duration TIME` stops the command after this time, e.g. to save 15 minutes of a monitor without filling the
 disk. The program is asked to stop (SIGTERM), and after 5 seconds stopped for good (SIGKILL). Ctrl+C stops it the
@@ -1099,6 +1117,169 @@ with the free space of the disk, and then runs (nothing is asked, nothing is sto
 - a command with `endless = true` without `--duration`: its file grows until you stop it.
 
 `warn_after = "off"` turns the warning off.
+
+### Pipelines
+
+A pipeline is a list of steps under one name, e.g. test, build, flash, watch the start. The pipelines are in a file of
+their own, in the folder of the project; `familiar.toml` names it:
+
+```toml
+[project]
+name = "Lab"
+pipelines = "pipelines.toml"
+```
+
+`pipelines.toml`:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Lab"          # whose pipelines these are: the name in familiar.toml; required
+
+[[pipelines]]
+name = "check"
+help = "test and build, flash the nodes, check their start"
+steps = [
+    { run = "test" },
+    { run = "build", variant = "node" },
+    { run = "flash", variant = "node", role = "node" },
+    { monitor = true, role = "node", duration = "20s", save = true },
+    { script = "check-log.py", args = ["{saved}"] },
+]
+```
+
+**Running one.** Look first at what it would do, and on which boards:
+
+```sh
+familiar pipeline run check --dry-run
+#  pipeline check, 5 steps, in /home/you/src/lab:
+#  1. test
+#       west twister -T /home/you/src/lab/tests
+#  2. build node
+#       west build -d /home/you/src/lab/build/node /home/you/src/lab/app/node
+#  3. flash node  on role node
+#       th1-balcony  /dev/ttyACM0
+#         west flash --no-rebuild -d /home/you/src/lab/build/node --esp-device /dev/ttyACM0
+#       th1-desk  /dev/ttyACM1
+#         west flash --no-rebuild -d /home/you/src/lab/build/node --esp-device /dev/ttyACM1
+#       th1-attic  not connected: skipped
+#  4. monitor, 20s, saved  on role node
+#  ...
+familiar pipeline run check
+```
+
+- familiar asks **once**, before the first step: it shows this list and what will happen to the boards. A pipeline
+  without a step on a board asks nothing. Before that comes the question about [trust](#trust), for a new or changed
+  file. In a script both need `--yes`.
+- The steps go one after another. The first that does not end well ends the pipeline; the steps after it do not run.
+- At the end there is a summary: every step, its board, how it ended and how long it took.
+- What can be checked is checked before the start: the names, the scripts, the boards. Whether the file a command
+  `needs` is there is checked at its step, because a step before may make it.
+- Ctrl+C ends the whole pipeline; in the TUI `s`.
+
+**A step** is one of four things:
+
+| Step | What it does | Other keys it takes |
+|---|---|---|
+| `run = "NAME"` | A command of the project. | `variant`, `args`, `role`, `extra`, `duration`, `save`, `parallel`, `delay` |
+| `script = "NAME"` | A script, named as for `familiar script run` ([scripts](#scripts)). | `args`, `duration`, `save`, `delay` |
+| `monitor = true` | Shows what a board writes ([the monitor](#the-monitor)). | `role`, `extra`, `reset`, `duration`, `save`, `parallel`, `delay` |
+| `pipeline = "NAME"` | Another pipeline of this file, all its steps. | `delay` |
+
+| Key | Meaning |
+|---|---|
+| `variant` | The variant, for a command that needs one. |
+| `args` | A list of arguments, for a script and for a command with `args = true`. The [values](#8-running-commands) such as `{project}` and `{builds}` may be used, and `"{saved}"` (below). |
+| `role` | The boards the step works on. Without it: the role of the variant. |
+| `extra` | `true`: also the boards that have this role as an extra one. |
+| `reset` | `true`: the monitor restarts the board first, as `--reset`. |
+| `duration` | Ends the step after this time, e.g. `"20s"`. |
+| `save` | `true`: saves the output to a new file, as `--save`. |
+| `parallel` | `true`: on all its boards at once. |
+| `delay` | Waits this long before the step, e.g. `"10s"`. |
+
+**Boards.** A step names a role, never a board, so the same file works for everyone in the project. It is done on
+**every** connected board that has this role as its main one, one board after another. A board that is not connected is
+skipped, and the list says so; with no board at all the pipeline does not start. After a flash a board may be away for a
+moment and come back on another port: the next step waits for it, at most 10 seconds.
+
+**`duration`** has two meanings:
+
+- The monitor and a command with `endless = true` never end by themselves: for them `duration` is how long they work,
+  and after it the pipeline goes on. They must have it, unless they are the last step: then you end them. On several
+  boards one after another the last step needs it too.
+- For any other step it is a limit: a step that takes longer is stopped, and the pipeline ends there.
+
+**Several things at once.** `parallel = true` does one step on all its boards at once. `parallel = [...]` is a group:
+its steps start together, and the next step of the pipeline starts when all of them have ended:
+
+```toml
+steps = [
+    { run = "flash", variant = "node", role = "node", parallel = true },
+    { parallel = [
+        { monitor = true, role = "hub", duration = "60s", save = true },
+        { monitor = true, role = "node", duration = "50s", save = true, delay = "10s" },
+    ] },
+]
+```
+
+- Every line of the output has the name of its board or command in front: `th1-desk | ...`.
+- When one fails, the others go on to their end; then the pipeline ends.
+- A board may be in one step of a group only, and there are no groups in a group.
+- While they work, familiar asks nothing: when another program takes a port in the meantime, that step fails.
+- **familiar does not know whether a command may run several times at once; you do.** An example: `west flash` may build
+  again before it flashes, and several at once in one build folder can break each other. Give it `--no-rebuild`.
+
+**`delay`** is only a time: nothing is checked after it. It counts once for a step, not for each of its boards; in a
+group from the start of the group. Next to `parallel = [...]` the whole group waits, and the `delay` of a step in it is
+added to that. The time of `duration` starts after it.
+
+**`{saved}`** stands for the files that the last step with `save = true` has saved, e.g. for a script that checks them.
+It is an argument of its own (`"{saved}"`, not `"--file={saved}"`), and it becomes as many arguments as there are files:
+one for each board; after a group, those of all its steps, in the order of the file.
+
+**A pipeline in a pipeline.** `{ pipeline = "check" }` runs all the steps of another one, also in a group: then each
+goes through its steps on its own and does not wait for the others.
+
+```toml
+[[pipelines]]
+name = "all"
+steps = [
+    { parallel = [{ pipeline = "hub" }, { pipeline = "nodes" }] },
+    { run = "report" },
+]
+```
+
+- The steps are numbered `1.1`, `1.2`, and so on.
+- A pipeline that runs others cannot be run by another one.
+- One whose last step never ends (a monitor without `duration`) can only be the last step.
+- `{saved}` inside it are only its own files; after it, the files of its last step that saves.
+
+**A new pipeline** can be written by hand, or with `familiar pipeline create`:
+
+```sh
+familiar pipeline create quick --about "test and build the hub" \
+    --step '{ run = "test" }' --step '{ run = "build", variant = "hub" }'
+#  pipeline 'quick' added to /home/you/src/lab/pipelines.toml
+#  see what it would run: familiar pipeline run quick --dry-run
+```
+
+It is checked first, and written at the end of the file; the rest of the file stays as it is. A project without such a
+file gets one after your yes: familiar makes `pipelines.toml` and names it in `familiar.toml`. The file has changed, so
+the next run asks about [trust](#trust). Change or remove a pipeline by hand, in the file.
+
+**The history.** `familiar pipeline history` shows how the pipelines ended, and at which step:
+
+```text
+2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk
+2026-12-15 13:20  builds  ok         41s
+```
+
+It is one file for all the profiles ([where the files are](#where-the-files-are)). It holds no arguments, folders or
+identifiers of boards. A pipeline run by another one has an entry of its own. What a pipeline did with a board is also
+in [the history of the boards](#the-history-of-the-boards).
 
 ## 9. Boards
 
@@ -1338,8 +1519,9 @@ asks, and gives the command `{port}`.
   familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
   checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
-  says which one and does nothing ("close it first"). A `familiar board monitor`, or a monitor in the TUI:
-  familiar offers to stop it, after your yes; its saved output stays.
+  says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers
+  to stop it, after your yes; its saved output stays. Within the TUI a monitor is not stopped: it gives the port to the
+  command and goes on after it ([the monitor](#the-monitor)).
 
 ### Actions that interrupt a board
 
@@ -1367,7 +1549,8 @@ familiar board monitor --board th1-balcony --save --duration 12h
 - `--save [FILE]`, `--duration TIME`: as in `familiar run` ([saving](#saving-the-output)); without `FILE` the
   file is `monitor-<board>-<date>T<time>.log`. Without `--duration`, `--save` gets a warning: a monitor never
   ends by itself.
-- When the board goes away (unplugged, or its USB restarts), the monitor ends with exit code 1.
+- When the board goes away (unplugged, or its USB restarts), the monitor ends with exit code 1, unless you give
+  `--reconnect` (below).
 
 **`--reset`: the board restarts.** To see the start of a board from its first line, give `--reset`. Then familiar
 **restarts the board**, and what runs on it stops. It is done only when you ask for it, the way the `reset` of the
@@ -1387,6 +1570,36 @@ familiar board monitor --role nexus --reset
 #  on the board stops, and the monitor shows its start from the first line.
 #  Monitor with a reset on nexus-desk (role nexus)? [y/N]
 ```
+
+**`--reconnect`: the monitor waits for the board.** Without it the monitor ends when the board goes away: a cable, or a
+reset of a board whose USB is in the processor itself. With it the monitor waits and goes on when the board is back, on
+any port:
+
+```sh
+familiar board monitor --board th1-balcony --reconnect --save     # waits as long as it takes
+familiar board monitor --board th1-balcony --reconnect 10s        # at most 10 seconds each time
+#  familiar: monitor: th1-balcony (role node) went away: waiting for it, at most 10s (Ctrl+C ends it)
+#  familiar: monitor: th1-balcony (role node) is connected again on /dev/ttyACM1, after 1.2 s
+```
+
+- **The time is the limit of one gap.** It is not how often familiar looks, nor how long the whole monitor works (that
+  is `--duration`, which also runs while it waits). After each gap it counts from the start again.
+- Without a time: `[monitor] reconnect` of [config.toml](#the-user-configuration-configfamiliarconfigtoml), or no limit.
+  That setting alone does not turn the waiting on in the command line: give `--reconnect`.
+- When the board does not come back in time, the exit code is 1; after `--duration` it is 4, as always.
+- Only the computer looks for the port, ten times a second; nothing is sent to the board. The port is free meanwhile, so
+  you can flash the board.
+- The output goes on in the same file. The gap is marked with two lines: `--- familiar: the board went away ---` and
+  `--- familiar: connected again after 1.2 s ---`.
+- **What the board writes before its port is open again is lost**, often the first lines of its start. To see the whole
+  start, use `--reset`. A board with a USB-serial chip of its own usually keeps its port during a reset, so there is no
+  gap.
+- A board is known again by its USB serial number. One that does not present itself is known only by its port: any board
+  on that port is taken for it.
+
+In the TUI every monitor waits like this. It also gives its port to another action there, e.g. a flash, and goes on when
+that has ended. A monitor that is a step of a [pipeline](#pipelines) does not wait: when the board goes away, the step
+fails.
 
 A monitor that decodes crashes (e.g. `west espressif monitor`) needs the build that runs on the board; it is a
 command of the project with `board = true` and `endless = true`. **`west espressif monitor` always restarts the

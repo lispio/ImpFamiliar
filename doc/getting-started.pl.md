@@ -249,8 +249,8 @@ W TUI: Project → Create a configuration.
 
 ### `familiar config trust [--yes]`
 
-Pokazuje każde polecenie konfiguracji projektu i pyta, czy ufasz plikowi ([zaufanie](#zaufanie)). `--yes`: ufa
-bez pytania, dla skryptów.
+Pokazuje każde polecenie konfiguracji projektu i pyta, czy ufasz plikowi ([zaufanie](#zaufanie)); potem to samo dla
+pliku [pipeline'ów](#pipeliney), jeśli jest. `--yes`: ufa bez pytania, dla skryptów.
 
 ### `familiar doctor`
 
@@ -332,6 +332,18 @@ Skrypty projektu, w katalogach ścieżek `scripts` i `scripts_...` ([skrypty](#s
 
 `script run` przyjmuje `--dry-run`, `--save [PLIK]` i `--duration CZAS`, jak `familiar run`.
 
+### `familiar pipeline ...`
+
+Pipeline'y projektu: jego polecenia, skrypty i monitor, jedno po drugim, pod jedną nazwą
+([pipeline'y](#pipeliney)).
+
+| Polecenie | Co robi |
+|---|---|
+| `pipeline list` | Pipeline'y: co robi każdy, jego kroki i jak się ostatnio skończył. |
+| `pipeline run NAZWA [--dry-run] [--yes]` | Uruchamia kroki jeden po drugim, do pierwszego, który się nie uda. Pyta raz, przed pierwszym krokiem. `--dry-run`: pokazuje, co ruszy i na których płytkach, nic nie uruchamia; kod 1, gdy pipeline by nie ruszył. |
+| `pipeline create NAZWA --step KROK ... [--about OPIS] [--dry-run] [--yes]` | Dopisuje pipeline do pliku pipeline'ów. `--step`, raz na każdy krok: krok zapisany tak jak w pliku, w pojedynczych cudzysłowach. `--dry-run`: sprawdza go i pokazuje, co zostałoby zapisane. |
+| `pipeline history [NAZWA] [--last N] [--all]` | Kiedy działały pipeline'y tego projektu i jak się skończyły, od najnowszych. `--last N`: ile wpisów (domyślnie 20). `--all`: ze wszystkich projektów. |
+
 ### `familiar output list [POLECENIE]`, `familiar output remove ...`
 
 Katalogi tworzone przez polecenia projektu, np. buildy ([buildy](#buildy-i-inne-wyniki)).
@@ -361,7 +373,7 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 | `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
 | `board history [NAZWA] [--last N] [--this-project]` | Co robiono z płytką albo ze wszystkimi, od najnowszych ([historia](#historia-płytek)). `--last N`: ile wpisów (domyślnie 20). `--this-project`: tylko to, co robiono w projekcie tego uruchomienia. |
-| `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
+| `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reconnect [CZAS]] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). `--reconnect`: gdy płytka zniknie, czeka na nią i działa dalej. Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
 
 ### `familiar role ...`
@@ -1080,6 +1092,11 @@ Odpowiedź jest zapisywana dla profilu razem z SHA-256 pliku. Gdy plik się zmie
 pyta znowu. Bez terminala (skrypt, potok) nigdy nie decyduje za ciebie: uruchomienie wymaga `--yes`, inaczej jest
 odrzucane. `--dry-run` nie wymaga zaufania: niczego nie uruchamia.
 
+Plik [pipeline'ów](#pipeliney) ma osobne zaufanie: przed pierwszym uruchomieniem pipeline'u i po każdej zmianie tego
+pliku familiar pokazuje jego pipeline'y i pyta także o niego.
+
+familiar nie pilnuje tego, co jest w skryptach i programach uruchamianych przez polecenia: tylko tych dwóch plików.
+
 ### Zapisywanie wyjścia
 
 Wyjście programów trafia do terminala na bieżąco. `--save` zapisuje je też do pliku, każdą linię z czasem komputera
@@ -1089,9 +1106,10 @@ na początku:
 2026-12-06T18:02:11.348+01:00 west build: making build/xiao
 ```
 
-Bez `PLIK`: nowy plik `<polecenie>[-<wariant>]-<data>T<czas>.log` w `~/.local/share/familiar/<profil>/`.
-Istniejący plik nigdy nie jest nadpisywany. Z `--save` programy piszą do potoku, nie do terminala, więc niektóre
-tracą kolory.
+Bez `PLIK`: nowy plik `<polecenie>[-<wariant>]-<data>T<czas>.log` w `~/.local/share/familiar/<profil>/` albo w
+`<profil>/` twojego własnego katalogu (`[save] folder`, `familiar config path save`). Istniejący plik nigdy nie jest
+nadpisywany: drugi z tej samej sekundy dostaje `-2` na końcu nazwy. Z `--save` programy piszą do potoku, nie do
+terminala, więc niektóre tracą kolory.
 
 `--duration CZAS` zatrzymuje polecenie po tym czasie, np. żeby zapisać 15 minut monitora bez zapełnienia dysku.
 Program dostaje prośbę o zakończenie (SIGTERM), a po 5 sekundach jest zatrzymywany na dobre (SIGKILL). Ctrl+C
@@ -1104,6 +1122,169 @@ ostrzeżenia z wolnym miejscem na dysku i rusza dalej (bez pytania, nic nie jest
 - polecenie z `endless = true` bez `--duration`: jego plik rośnie, dopóki go nie zatrzymasz.
 
 `warn_after = "off"` wyłącza ostrzeżenie.
+
+### Pipeline'y
+
+Pipeline to lista kroków pod jedną nazwą, np. testy, build, wgranie, podgląd startu. Pipeline'y są w osobnym pliku, w
+katalogu projektu; wskazuje go `familiar.toml`:
+
+```toml
+[project]
+name = "Lab"
+pipelines = "pipelines.toml"
+```
+
+`pipelines.toml`:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Lab"          # czyje to pipeline'y: nazwa z familiar.toml; wymagane
+
+[[pipelines]]
+name = "check"
+help = "test and build, flash the nodes, check their start"
+steps = [
+    { run = "test" },
+    { run = "build", variant = "node" },
+    { run = "flash", variant = "node", role = "node" },
+    { monitor = true, role = "node", duration = "20s", save = true },
+    { script = "check-log.py", args = ["{saved}"] },
+]
+```
+
+**Uruchamianie.** Najpierw zobacz, co pipeline zrobi i na których płytkach:
+
+```sh
+familiar pipeline run check --dry-run
+#  pipeline check, 5 steps, in /home/ty/src/lab:
+#  1. test
+#       west twister -T /home/ty/src/lab/tests
+#  2. build node
+#       west build -d /home/ty/src/lab/build/node /home/ty/src/lab/app/node
+#  3. flash node  on role node
+#       th1-balcony  /dev/ttyACM0
+#         west flash --no-rebuild -d /home/ty/src/lab/build/node --esp-device /dev/ttyACM0
+#       th1-desk  /dev/ttyACM1
+#         west flash --no-rebuild -d /home/ty/src/lab/build/node --esp-device /dev/ttyACM1
+#       th1-attic  not connected: skipped
+#  4. monitor, 20s, saved  on role node
+#  ...
+familiar pipeline run check
+```
+
+- familiar pyta **raz**, przed pierwszym krokiem: pokazuje tę listę i to, co stanie się z płytkami. Pipeline bez kroku
+  na płytce o nic nie pyta. Wcześniej jest pytanie o [zaufanie](#zaufanie), gdy plik jest nowy albo zmieniony. W
+  skrypcie oba wymagają `--yes`.
+- Kroki idą jeden po drugim. Pierwszy, który nie skończy się dobrze, kończy pipeline; następne już nie ruszają.
+- Na końcu jest podsumowanie: każdy krok, jego płytka, jak się skończył i ile trwał.
+- Co da się sprawdzić, jest sprawdzane przed startem: nazwy, skrypty, płytki. To, czy jest plik z `needs` polecenia,
+  familiar sprawdza dopiero przy jego kroku, bo może go zrobić wcześniejszy krok.
+- Ctrl+C kończy cały pipeline; w TUI `s`.
+
+**Krok** to jedna z czterech rzeczy:
+
+| Krok | Co robi | Jakie inne klucze przyjmuje |
+|---|---|---|
+| `run = "NAZWA"` | Polecenie projektu. | `variant`, `args`, `role`, `extra`, `duration`, `save`, `parallel`, `delay` |
+| `script = "NAZWA"` | Skrypt, nazwany jak w `familiar script run` ([skrypty](#skrypty)). | `args`, `duration`, `save`, `delay` |
+| `monitor = true` | Pokazuje, co wypisuje płytka ([monitor](#monitor)). | `role`, `extra`, `reset`, `duration`, `save`, `parallel`, `delay` |
+| `pipeline = "NAZWA"` | Inny pipeline z tego pliku, wszystkie jego kroki. | `delay` |
+
+| Klucz | Znaczenie |
+|---|---|
+| `variant` | Wariant, dla polecenia, które go wymaga. |
+| `args` | Lista argumentów, dla skryptu i dla polecenia z `args = true`. Można w niej użyć [wartości](#8-uruchamianie-poleceń), np. `{project}` i `{builds}`, oraz `"{saved}"` (niżej). |
+| `role` | Płytki, na których działa krok. Bez niego: rola wariantu. |
+| `extra` | `true`: także płytki, które mają tę rolę jako dodatkową. |
+| `reset` | `true`: monitor najpierw restartuje płytkę, jak `--reset`. |
+| `duration` | Kończy krok po tym czasie, np. `"20s"`. |
+| `save` | `true`: zapisuje wyjście do nowego pliku, jak `--save`. |
+| `parallel` | `true`: na wszystkich jego płytkach naraz. |
+| `delay` | Czeka tyle przed krokiem, np. `"10s"`. |
+
+**Płytki.** Krok wskazuje rolę, nigdy płytkę, więc ten sam plik działa u każdego w projekcie. Krok wykonuje się na
+**każdej** podłączonej płytce, która ma tę rolę jako główną, na jednej po drugiej. Niepodłączona płytka jest pomijana i
+lista to mówi; gdy nie ma żadnej, pipeline nie rusza. Po wgraniu płytka może na chwilę zniknąć i wrócić na innym porcie:
+następny krok na nią czeka, najwyżej 10 sekund.
+
+**`duration`** ma dwa znaczenia:
+
+- Monitor i polecenie z `endless = true` same się nie kończą: dla nich `duration` mówi, jak długo działają, a po tym
+  czasie pipeline idzie dalej. Muszą je mieć, chyba że są ostatnim krokiem: wtedy kończysz je ty. Na kilku
+  płytkach po kolei potrzebuje go też ostatni krok.
+- Dla każdego innego kroku to limit: krok, który trwa dłużej, jest zatrzymywany, a pipeline na nim się kończy.
+
+**Kilka rzeczy naraz.** `parallel = true` wykonuje jeden krok na wszystkich jego płytkach naraz. `parallel = [...]` to
+grupa: jej kroki ruszają razem, a następny krok pipeline'u rusza, gdy skończą się wszystkie:
+
+```toml
+steps = [
+    { run = "flash", variant = "node", role = "node", parallel = true },
+    { parallel = [
+        { monitor = true, role = "hub", duration = "60s", save = true },
+        { monitor = true, role = "node", duration = "50s", save = true, delay = "10s" },
+    ] },
+]
+```
+
+- Każda linia wyjścia ma z przodu nazwę swojej płytki albo polecenia: `th1-desk | ...`.
+- Gdy jeden się nie uda, pozostałe działają do swojego końca; potem pipeline się kończy.
+- Płytka może być tylko w jednym kroku grupy, a w grupie nie ma kolejnych grup.
+- W tym czasie familiar o nic nie pyta: gdy w trakcie inny program zajmie port, ten krok się nie uda.
+- **familiar nie wie, czy polecenie może działać kilka razy naraz; wiesz to ty.** Przykład: `west flash` może przed
+  wgraniem budować od nowa, a kilka naraz w jednym katalogu builda może sobie przeszkodzić. Dodaj mu `--no-rebuild`.
+
+**`delay`** to tylko czas: po nim nic nie jest sprawdzane. Liczy się raz dla kroku, a nie dla każdej jego płytki; w
+grupie od startu grupy. Obok `parallel = [...]` czeka cała grupa, a `delay` kroku w niej dodaje się do tego czasu. Czas
+`duration` zaczyna się po nim.
+
+**`{saved}`** oznacza pliki zapisane przez ostatni wcześniejszy krok z `save = true`, np. dla skryptu, który je
+sprawdza. To osobny argument (`"{saved}"`, a nie `"--file={saved}"`) i zamienia się w tyle argumentów, ile jest
+plików: po jednym na płytkę; po grupie są to pliki wszystkich jej kroków, w kolejności z pliku.
+
+**Pipeline w pipelinie.** `{ pipeline = "check" }` uruchamia wszystkie kroki innego pipeline'u, także w grupie: wtedy
+każdy przechodzi przez swoje kroki sam i nie czeka na pozostałe.
+
+```toml
+[[pipelines]]
+name = "all"
+steps = [
+    { parallel = [{ pipeline = "hub" }, { pipeline = "nodes" }] },
+    { run = "report" },
+]
+```
+
+- Kroki mają numery `1.1`, `1.2` i tak dalej.
+- Pipeline'u, który uruchamia inne, nie może uruchomić kolejny.
+- Pipeline, którego ostatni krok się nie kończy (monitor bez `duration`), może być tylko ostatnim krokiem.
+- `{saved}` w środku to tylko jego własne pliki; po nim: pliki z jego ostatniego kroku, który zapisuje.
+
+**Nowy pipeline** można napisać ręcznie albo przez `familiar pipeline create`:
+
+```sh
+familiar pipeline create quick --about "test and build the hub" \
+    --step '{ run = "test" }' --step '{ run = "build", variant = "hub" }'
+#  pipeline 'quick' added to /home/ty/src/lab/pipelines.toml
+#  see what it would run: familiar pipeline run quick --dry-run
+```
+
+Najpierw jest sprawdzany, a potem dopisywany na końcu pliku; reszta pliku zostaje bez zmian. Projekt bez takiego pliku
+dostaje go po twoim „tak”: familiar tworzy `pipelines.toml` i wskazuje go w `familiar.toml`. Plik się zmienił, więc
+następne uruchomienie pyta o [zaufanie](#zaufanie). Pipeline zmienia się i usuwa ręcznie, w pliku.
+
+**Historia.** `familiar pipeline history` pokazuje, jak skończyły się pipeline'y i na którym kroku:
+
+```text
+2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk
+2026-12-15 13:20  builds  ok         41s
+```
+
+To jeden plik dla wszystkich profili ([gdzie są pliki](#gdzie-są-pliki)). Nie ma w nim argumentów, katalogów ani
+identyfikatorów płytek. Pipeline uruchomiony przez inny ma swój osobny wpis. To, co pipeline robił z płytką, jest też w
+[historii płytek](#historia-płytek).
 
 ## 9. Płytki
 
@@ -1343,8 +1524,9 @@ podaje poleceniu `{port}`.
   familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
   familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
-  familiar mówi który i nic nie robi („close it first”). `familiar board monitor` albo monitor w TUI: familiar
-  proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje.
+  familiar mówi który i nic nie robi („close it first”). `familiar board monitor` w innym terminalu: familiar
+  proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje. W samym TUI monitor nie jest zatrzymywany:
+  oddaje port poleceniu i wraca po nim ([monitor](#monitor)).
 
 ### Akcje przerywające pracę płytki
 
@@ -1372,7 +1554,8 @@ familiar board monitor --board th1-balcony --save --duration 12h
 - `--save [PLIK]`, `--duration CZAS`: jak w `familiar run` ([zapisywanie](#zapisywanie-wyjścia)); bez `PLIK` plik
   to `monitor-<płytka>-<data>T<czas>.log`. Bez `--duration` `--save` dostaje ostrzeżenie: monitor sam się nie
   kończy.
-- Gdy płytka zniknie (odłączona albo jej USB się zrestartuje), monitor kończy się kodem 1.
+- Gdy płytka zniknie (odłączona albo jej USB się zrestartuje), monitor kończy się kodem 1, chyba że podasz
+  `--reconnect` (niżej).
 
 **`--reset`: płytka się restartuje.** Żeby zobaczyć start płytki od pierwszej linii, podaj `--reset`. Wtedy familiar
 **restartuje płytkę**, a to, co na niej działa, zatrzymuje się. Dzieje się to tylko na twoje żądanie, tak, jak mówi
@@ -1392,6 +1575,34 @@ familiar board monitor --role nexus --reset
 #  on the board stops, and the monitor shows its start from the first line.
 #  Monitor with a reset on nexus-desk (role nexus)? [y/N]
 ```
+
+**`--reconnect`: monitor czeka na płytkę.** Bez tej opcji monitor się kończy, gdy płytka zniknie: przez kabel albo reset
+płytki, której USB jest w samym procesorze. Z nią monitor czeka i działa dalej, gdy płytka wróci, na dowolnym porcie:
+
+```sh
+familiar board monitor --board th1-balcony --reconnect --save     # czeka, ile trzeba
+familiar board monitor --board th1-balcony --reconnect 10s        # za każdym razem najwyżej 10 sekund
+#  familiar: monitor: th1-balcony (role node) went away: waiting for it, at most 10s (Ctrl+C ends it)
+#  familiar: monitor: th1-balcony (role node) is connected again on /dev/ttyACM1, after 1.2 s
+```
+
+- **Czas to limit jednej przerwy.** Nie mówi, jak często familiar szuka płytki, ani jak długo działa cały monitor (to
+  `--duration`, który biegnie także w czasie czekania). Po każdej przerwie liczy się od nowa.
+- Bez czasu: `[monitor] reconnect` z [config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml) albo bez limitu.
+  Samo to ustawienie nie włącza czekania w wierszu poleceń: podaj `--reconnect`.
+- Gdy płytka nie wróci na czas, kod wyjścia to 1; po `--duration` 4, jak zawsze.
+- Portu szuka tylko komputer, dziesięć razy na sekundę; do płytki nic nie jest wysyłane. Port jest w tym czasie wolny,
+  więc można wgrać program na płytkę.
+- Wyjście trafia dalej do tego samego pliku. Przerwę oznaczają dwie linie: `--- familiar: the board went away ---` i
+  `--- familiar: connected again after 1.2 s ---`.
+- **To, co płytka wypisze, zanim jej port znów jest otwarty, przepada**, często pierwsze linie startu. Żeby zobaczyć
+  cały start, użyj `--reset`. Płytka z osobnym układem USB-UART zwykle nie traci portu przy resecie, więc przerwy
+  nie ma.
+- Płytka jest rozpoznawana po numerze seryjnym USB. Taka, która się nie przedstawia, tylko po porcie: każda płytka na
+  tym porcie jest brana za nią.
+
+W TUI czeka tak każdy monitor. Oddaje też swój port innej akcji w TUI, np. wgrywaniu, i wraca, gdy się skończy. Monitor,
+który jest krokiem [pipeline'u](#pipeliney), nie czeka: gdy płytka zniknie, krok się nie udaje.
 
 Monitor, który dekoduje awarie (np. `west espressif monitor`), potrzebuje builda, który działa na płytce; to
 polecenie projektu z `board = true` i `endless = true`. **`west espressif monitor` zawsze restartuje płytkę przy
