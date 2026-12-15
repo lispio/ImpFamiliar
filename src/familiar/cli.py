@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """The command line, built from the descriptions of the commands (familiar.spec).
 
-    familiar [--config FILE] [--profile NAME] [--json] [--debug] COMMAND ...
+    familiar [--config FILE] [--profile NAME] [--path NAME=DIR] [--json] [--debug] COMMAND ...
+
+Without a COMMAND: the help, or the TUI with mode = "tui" in config.toml.
 """
 
 import argparse
@@ -56,6 +58,7 @@ def build_parser(commands, groups):
 
 
 def main(argv=None):
+    """Run one command: its exit code (familiar.errors). An error is one line on stderr, its kind goes to the log."""
     from . import commands
 
     parser = build_parser(commands.COMMANDS, commands.GROUPS)

@@ -21,6 +21,8 @@ from .errors import UsageError
 
 @dataclass(frozen=True)
 class Target:
+    """The board a run works on: the port it is on now, and what is known of it."""
+
     port: boards.Port
     board: boards.Board | None  # None: not in the collection
     role: str | None  # the role it works in: the one of --role, else its own role

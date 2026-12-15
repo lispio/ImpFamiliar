@@ -7,12 +7,12 @@ analysed later against the real time. Without a save file the programs write to 
 and interactive questions work as usual); with one they write to a pipe, so some programs drop their colours.
 
 A time limit (--duration) stops the running program: first politely (SIGTERM), after 5 s for good (SIGKILL).
-Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. a button of the TUI). None of them is
+Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. the key s of the TUI). None of them is
 a failure of the program, so they have their own results. The programs it has started (west starts esptool) are
 stopped with it: they would go on without it and keep the port of the board.
 
-A view without a terminal (the TUI) asks for the output always through the pipe (direct=False): then programs that
-ask questions themselves cannot be answered, and some drop their colours.
+The TUI, and what works at once in a pipeline, take the output always through the pipe (direct=False): then programs
+that ask questions themselves cannot be answered, and some drop their colours.
 """
 
 import os
@@ -37,7 +37,7 @@ POLL_S = 0.1  # how often a running program is checked for a stop from the view
 
 @dataclass(frozen=True)
 class Result:
-    status: str  # "ok", "failed", "stopped" (--duration) or "interrupted" (Ctrl+C)
+    status: str  # "ok", "failed", "stopped" (--duration) or "interrupted" (Ctrl+C, a stop from the view)
     step: int = 0  # the step (from 1) that failed or was stopped
     code: int | None = 0  # its exit code
 
@@ -67,6 +67,7 @@ def stamp():
 
 
 def _copy(stream, out, save):
+    """The output of a program, line by line as it comes, to out and to the save file; in a thread of its own."""
     for line in iter(stream.readline, b""):
         out.write(line)
         out.flush()
@@ -129,6 +130,7 @@ def _stop(proc):
 
 
 def _join(reader):
+    """Wait for the rest of the output, not for ever: something the program left running may hold the pipe open."""
     if reader is not None:
         reader.join(timeout=STOP_WAIT_S)
 

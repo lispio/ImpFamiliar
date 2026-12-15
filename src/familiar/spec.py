@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The description of every command: its name, help, and parameters with their types and choices.
 
-One description for both modes: the command line is built from it (familiar.cli), and so will be the forms of the
-TUI, so a new command or option shows up in both without more work.
+The command line is built from it (familiar.cli): the parser, its checks and --help. The TUI has windows of its own,
+which call the same actions (familiar.actions).
 """
 
 from dataclasses import dataclass, field

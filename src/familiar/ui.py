@@ -2,7 +2,8 @@
 """How familiar talks with the user while it works: questions, notices, the output of programs, a stop.
 
 The core never prints and never reads the terminal itself: it gets a Ui. The CLI gives TerminalUi (the questions of
-ask.py, notices on stderr, the output on stdout, Ctrl+C); the TUI will give its own, with the same meaning.
+ask.py, notices on stderr, the output on stdout, Ctrl+C); the TUI gives a TuiUi to each of its actions
+(familiar.tui.ui), with the same meaning. What works at once in one action gets a part of its Ui (PartUi).
 """
 
 import sys
@@ -14,6 +15,10 @@ from .errors import FamiliarError
 
 
 class Ui(Protocol):
+    """What every view gives to the actions. They may call it from any thread (a TUI action has one of its own, and so
+    has each part of a pipeline that works at once). The port methods are for a view with several actions at once: in
+    the command line there is one, so they have nothing to do."""
+
     stop: threading.Event  # set by the view to stop a running program or monitor (as Ctrl+C does)
     pause: threading.Event  # set by the view: a monitor that can wait gives its port to another action
     direct: bool  # programs may write to the terminal themselves when nothing is saved (False: always to output)

@@ -28,8 +28,8 @@ The roles a board may have are those of the project ([[roles]] in its configurat
 none defined, any name. A board is chosen by its role (--role); an extra role counts only where it is asked for
 (--extra). An extra role is never the role of the board, nor twice in the list.
 
-familiar writes this file itself (profile create, board role, board rename, board remove): changes by hand are
-kept, comments are not.
+familiar writes this file itself (profile create and path, role add, help and remove, board role, rename and remove):
+changes by hand are kept, comments are not.
 
 The profile "default" is made on the first run. Which profile a run uses is chosen on every run, never switched
 globally, so several profiles can work at the same time (e.g. in two terminals):
@@ -67,6 +67,7 @@ def path_of(name):
 
 
 def names():
+    """The profiles there are, by their files: a damaged one too."""
     if not folder().is_dir():
         return []
     return sorted(p.stem for p in folder().glob("*.toml") if NAME.fullmatch(p.stem))
@@ -77,6 +78,7 @@ def exists(name):
 
 
 def load(name):
+    """The tables of a profile, as in its file, all of them checked; ConfigError when it is damaged or not there."""
     data = config.load(path_of(name), "profile")
     folders = data.get("paths", {})
     if not isinstance(folders, dict) or not all(isinstance(v, str) for v in folders.values()):
@@ -148,7 +150,8 @@ def extra_roles(name):
 
 
 def _set(name, table, board, value):
-    """One board in a table of a profile; value None (or an empty list) takes it away."""
+    """One entry of a table of a profile (board: its key, in [paths] the name of the path); value None (or an empty
+    list) takes it away."""
     data = load(name)
     current = dict(data.get(table, {}))
     if value is None or value == []:

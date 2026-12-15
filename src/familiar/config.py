@@ -101,6 +101,7 @@ def find_line(text, table, key=None):
 
 
 def where(path, text, table, key=None):
+    """The file for an error, with the line when it is found: "familiar.toml:12"."""
     line = find_line(text, table, key)
     return f"{path}:{line}" if line else str(path)
 
@@ -150,6 +151,7 @@ def parse(text, path, kind):
 
 
 def load(path, kind):
+    """The data of the file path, checked as parse does; ConfigError also when it cannot be read."""
     try:
         text = Path(path).read_text(encoding="utf-8")
     except FileNotFoundError:

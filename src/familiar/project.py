@@ -104,6 +104,8 @@ _PROJECT_KEYS = ("workdir", "name", "help", "notes", "pipelines")  # all of them
 
 @dataclass(frozen=True)
 class Variant:
+    """What a command is run for, one entry of [[variants.SET]]."""
+
     name: str
     help: str
     values: dict  # every key of the entry, name and help included
@@ -111,6 +113,8 @@ class Variant:
 
 @dataclass(frozen=True)
 class CommandDef:
+    """One entry of [[commands]], as written: its templates are filled in by resolve."""
+
     name: str
     help: str
     variant: str | None  # the set of variants it needs
@@ -129,6 +133,8 @@ class CommandDef:
 
 @dataclass(frozen=True)
 class Project:
+    """A project configuration, checked; folder: the one of its file, workdir: the one its commands run in."""
+
     path: Path
     folder: Path
     workdir: Path
@@ -250,6 +256,7 @@ def paths_used(proj, command):
 
 
 def holds_home(folder):
+    """Whether the home folder would go with this one: it is never an output, as outputs can be removed."""
     home = Path.home()
     return folder == Path("/") or folder == home or folder in home.parents
 
@@ -337,6 +344,7 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
 
 
 def load(path, profile_paths=None, flag_paths=None, cwd=None):
+    """The Project in a file, with its pipelines; ConfigError when anything in them is wrong. The rest: as in build."""
     return build(config.load(path, "project"), path, profile_paths, flag_paths, cwd)
 
 
@@ -399,6 +407,7 @@ def output_path(project, command, variant=None):
 
 
 def needs_path(project, command, variant=None):
+    """The file that must be there before the command runs, absolute; None if it needs none."""
     return None if command.needs is None else _path(project, command, variant, command.needs)
 
 

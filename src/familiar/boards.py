@@ -74,7 +74,8 @@ class Board:
 
 
 def check_note(note):
-    """A note of a board: one line, at most NOTE_MAX characters; the error says what is wrong, not the note."""
+    """Why a text cannot be the note of a board, or None: one line, at most NOTE_MAX characters. The answer never holds
+    the note."""
     if any(ord(c) < 32 or ord(c) == 127 for c in note):  # new lines, tabs, escapes: they would break the file
         return "a note is one line of text, without control characters (tabs, new lines)"
     if len(note) > NOTE_MAX:
@@ -101,6 +102,7 @@ def check_name(name, what="board"):
 
 
 def looks_like_id(name, board_id=None):
+    """Whether a name may be an identifier: names go to the log, identifiers do not."""
     return bool(_LOOKS_LIKE_ID.search(name)) or (board_id is not None and name.casefold() == board_id.casefold())
 
 

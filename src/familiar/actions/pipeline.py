@@ -49,6 +49,8 @@ class PlannedStep:
 
 @dataclass(frozen=True)
 class Planned:
+    """A pipeline with what each of its steps would run, and where: it starts only without problems."""
+
     pipeline: object  # pipeline.Pipeline
     steps: tuple  # of PlannedStep
 
@@ -77,7 +79,7 @@ def list_all(ctx):
     rows = []
     for p in found.values():
         last = latest.get(p.name)
-        rows.append({"name": p.name, "help": p.help, 
+        rows.append({"name": p.name, "help": p.help,
                      "steps": [" + ".join(s.label() for s in group) for group in pipeline.grouped(p.steps)],
                      "last_run": last and {key: last[key] for key in ("time", "result", "seconds")}})
     return rows
@@ -236,6 +238,7 @@ def _endless(proj, step):
 
 
 def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
+    """The PlannedStep of a step on a board: the boards that fit it, or why it cannot run."""
     fitting = [b for b in collection.values() if _fits(b.name, step, roles, extra)]
     targets = tuple(pick.Target(connected[b.name], b, step.role, roles.get(b.name), tuple(extra.get(b.name, [])))
                     for b in fitting if b.name in connected)
@@ -448,7 +451,7 @@ class _Run:
     """What the whole run shares, also the pipelines it runs: they may work at once."""
 
     proj: object
-    yes: bool
+    yes: bool  # --yes: every question is answered
     in_use: set  # the boards whose port is used now by something that will be stopped: the user has agreed
     files: list = field(default_factory=list)  # given to a step already, maybe not there yet
     lock: object = field(default_factory=threading.Lock)

@@ -39,6 +39,7 @@ def path_of(profile):
 
 
 def open_log(profile, max_kib=MAX_KIB, backups=BACKUPS, debug=False):
+    """The logger of a profile, with its file; one that was open in this process is closed first."""
     paths.private_dir(paths.state_dir())
     logger = logging.getLogger(f"familiar.profile.{profile}")
     close(logger)

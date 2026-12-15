@@ -62,6 +62,8 @@ duration and save: as --duration and --save. What never ends by itself (the moni
 needs a duration, unless it is the last step: then the user ends it. For any other step duration is a limit: one that
 takes longer is stopped, and the pipeline with it.
 
+familiar pipeline create writes one more at the end of the file (added); the ones there are changed only by hand.
+
 Everything named here is checked when the file is read. Two things are not, as they depend on the computer or on the
 steps before: whether a script is there, and the needs of a command.
 """
@@ -92,6 +94,8 @@ def label(kind, name, variant):
 
 @dataclass(frozen=True)
 class Step:
+    """One step, checked. Those of a group are Steps with the same number; for one with inner see _with_inner."""
+
     kind: str  # "run", "script", "monitor" or "pipeline"
     name: str | None = None  # the command, the script or the pipeline
     variant: str | None = None

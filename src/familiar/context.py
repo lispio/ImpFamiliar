@@ -19,7 +19,7 @@ MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 class Options:
     """What one run is opened with, from the command line or from a view of the TUI."""
 
-    profile: str | None = None  # --profile; None: chosen as familiar profile list describes
+    profile: str | None = None  # --profile; None: chosen as familiar.profiles says
     config: str | None = None  # --config FILE
     path_flags: list | None = None  # --path NAME=DIR, as given
     debug: bool = False  # --debug: identifiers in the log
@@ -27,6 +27,8 @@ class Options:
 
 @dataclass
 class Context:
+    """What every action gets (open_context). The TUI gives each action a copy with a Ui of its own."""
+
     profile: str
     chosen_by: str
     profile_data: dict
@@ -157,6 +159,9 @@ def parse_path_flags(flags):
 
 
 def open_context(options, environ=None, cwd=None):
+    """The Context of one run: the user configuration, then the profile (chosen with it), then the project (named in
+    the profile, or the nearest one), then the log of the profile. One of them that is wrong is a ConfigError
+    here, before the command starts; as the log is opened last, nothing is in it then."""
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else Path(cwd)
     user, user_path = _user_config()

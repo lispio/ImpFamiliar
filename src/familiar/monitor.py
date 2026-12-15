@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
 """The monitor: what a board writes to its serial port, for any board (pyserial).
 
-Read only for now: nothing is sent to the board. After the port opens, RTS and DTR are turned off in an order that
+Read only: nothing is sent to the board. After the port opens, RTS and DTR are turned off in an order that
 does not reset boards that use these lines for a reset (e.g. the USB JTAG/serial of ESP32-C6, or auto-reset
 circuits).
 The board is restarted only when the user asks for it (familiar board monitor --reset): with "rts" after the port
 is open, so the monitor shows the start from its first line.
-The output goes to the terminal as it comes; with a save file, every line also goes there with the time of the
+The output goes to the view as it comes; with a save file, every line also goes there with the time of the
 computer in front (Zephyr writes the time since the board started).
 """
 

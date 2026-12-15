@@ -26,6 +26,8 @@ _BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE"}
 
 @dataclass(frozen=True)
 class Finding:
+    """What one check has found; hint: what to do about it."""
+
     check: str  # python, configuration, trust, programs, paths, card, ports, boards
     status: str  # one of STATUSES
     message: str
