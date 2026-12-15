@@ -26,11 +26,11 @@ każdym nowym poleceniem.
 
 ## 1. Szybki start
 
-Linux, Python 3.12 lub nowszy, w środowisku wirtualnym:
+Linux, Python 3.12+, w środowisku wirtualnym:
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
-pip install -e "ImpFamiliar[dev]"
+pip install -e "ImpFamiliar[tui]"
 familiar config check
 ```
 
@@ -38,48 +38,61 @@ Pierwsze uruchomienie tworzy profil `default` i pokazuje, których plików używ
 
 ```text
 profile:        default (chosen by default)
-profile file:   /home/usr/.config/familiar/profiles/default.toml
+profile file:   /home/ty/.config/familiar/profiles/default.toml
 user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
 project config: none found (familiar.toml here or above, or --config FILE)
+save folder:    /home/ty/.local/share/familiar (from default)
+history folder: /home/ty/.local/share/familiar (from default)
 configuration OK
 ```
 
-Profil dla projektu, wybierany sam, gdy pracujesz w jego katalogu:
+**1. Profil dla projektu**, wybierany sam, gdy pracujesz w jego katalogu:
 
 ```sh
 familiar profile create lab --project ~/src/moj-projekt
 cd ~/src/moj-projekt
-familiar config check        # profile: lab (chosen by project folder)
 ```
 
-Konfiguracja projektu: plik `familiar.toml` w katalogu projektu, z poleceniami projektu:
+**2. Konfiguracja projektu**, plik `familiar.toml` w jego katalogu. Gdy projekt już ją ma, pomiń ten krok: familiar
+nigdy jej nie nadpisuje.
+
+```sh
+familiar config init
+#  created: /home/ty/src/moj-projekt/familiar.toml
+#  it has one command: familiar run hello
+#  the rest are examples: open the file and read on
+```
+
+**3. Pierwsze polecenie:**
+
+```sh
+familiar run                 # lista poleceń
+familiar run hello --dry-run # co zostałoby uruchomione
+familiar run hello           # za pierwszym razem: pokazuje polecenia i pyta, czy ufasz plikowi
+```
+
+**4. Twoje własne polecenia.** W `familiar.toml` usuń `#` przed przykładem albo napisz własne polecenie:
 
 ```toml
-[familiar]
-format = "v1"
-
 [[commands]]
 name = "test"
 help = "run the tests"
 run = ["make", "test"]
 ```
 
-```sh
-familiar run                 # lista poleceń
-familiar run test --dry-run  # co zostałoby uruchomione
-familiar run test            # za pierwszym razem: pokazuje polecenia i pyta, czy ufasz plikowi
-```
+Po każdej zmianie pliku familiar znowu pyta, czy mu ufasz. Wszystkie klucze:
+[uruchamianie poleceń](#8-uruchamianie-poleceń).
 
-To samo w oknie, myszą albo klawiaturą ([TUI](#10-tui)):
+**5. To samo w oknie**, myszą albo klawiaturą ([TUI](#10-tui)):
 
 ```sh
-pip install -e "ImpFamiliar[dev,tui]"
 familiar tui
 ```
 
 ## 2. Instalacja
 
-- **Python 3.12 lub nowszy** (konfigurację czyta `tomllib`, część Pythona od 3.11).
+- **Python 3.12+** (konfigurację czyta `tomllib`, część Pythona od 3.11).
 - **Jeden pakiet:** `pyserial` (porty szeregowe; instaluje się razem z familiar).
 - **Tylko dla TUI:** dodatek `[tui]`, który instaluje [Textual](https://textual.textualize.io/) (MIT) i to, czego
   potrzebuje: `rich`, `Pygments`, `markdown-it-py`, `mdit-py-plugins`, `linkify-it-py`, `mdurl`, `platformdirs`,
@@ -216,12 +229,23 @@ familiar config path save --clear
 ```
 
 - Katalog musi istnieć. Zmiana działa od następnego uruchomienia.
-- Zmienia się tylko jedna linia `config.toml`; reszta, także twoje komentarze, zostaje. Linia zapisana w nietypowy sposób
-  zostaje bez zmian: familiar mówi, co wpisać tam ręcznie.
+- Zmienia się tylko jedna linia `config.toml`; reszta, także twoje komentarze, zostaje. Linia zapisana w nietypowy
+  sposób zostaje bez zmian: familiar mówi, co wpisać tam ręcznie.
 - Żaden plik nie jest przenoszony. Po zmianie `history` dotychczasowa historia zostaje w starym katalogu i nie jest już
   pokazywana; familiar mówi, które to pliki. Żeby ją kontynuować, przenieś je do nowego katalogu.
 
 W TUI: Settings → Paths; TUI używa nowego katalogu od razu.
+
+### `familiar config init [KATALOG]`
+
+Tworzy nowy `familiar.toml` w `KATALOG` (bez niego: w bieżącym katalogu). Ma jedno działające polecenie, `hello`, i
+zakomentowane przykłady reszty: polecenia z wariantami, płytki, urządzenia, pipeline'y.
+
+- Plik, który już jest, nigdy nie jest zmieniany: `... is there already: nothing was changed` (kod 2).
+- Gdy profil ma własny `config`, dalej używa tamtego pliku, a nie nowego. familiar ostrzega i pokazuje polecenie, które
+  tworzy profil dla nowego ([który plik](#konfiguracja-projektu)).
+
+W TUI: Project → Create a configuration.
 
 ### `familiar config trust [--yes]`
 
@@ -259,6 +283,23 @@ ok       serial ports: 1 accessible
   linią); błędny plik typów płytek albo kolekcji to problem na liście.
 - Do logu trafia tylko podsumowanie (`doctor: 1 problem(s), 2 warning(s)`); z `--debug` także każdy komunikat.
 
+### `familiar project [URZĄDZENIE]`, `familiar project --notes`
+
+Karta projektu: czym jest, jego urządzenia i części, dokumenty i notatki ([karta](#karta-projektu)). Tylko czyta.
+
+| Polecenie | Co pokazuje |
+|---|---|
+| `project` | Całą kartę: nazwę, katalogi, liczbę poleceń i wariantów, urządzenia w grupach, części i urządzenia, w których są, dokumenty. |
+| `project URZĄDZENIE` | Jedno urządzenie: jego płytkę, części, dokument i rysunek połączeń. |
+| `project --notes` | Notatki projektu, pierwsze 100 linii. |
+
+W TUI: Project → Show the project.
+
+### `familiar library [NAZWA]`
+
+Twoje płytki i moduły ze wszystkich twoich projektów oraz to, gdzie każde z nich jest używane
+([biblioteka](#biblioteka)). `NAZWA`: jedna płytka albo jeden moduł. Tylko czyta. W TUI: menu Library.
+
 ### `familiar run [POLECENIE] [WARIANT] [opcje]`
 
 Uruchamia polecenie z konfiguracji projektu ([uruchamianie poleceń](#8-uruchamianie-poleceń)). Bez `POLECENIE`:
@@ -282,12 +323,12 @@ Opcje z wartością podaje się po `POLECENIE` i `WARIANT`: `familiar run monito
 
 ### `familiar script list`, `familiar script run NAZWA [opcje] [-- ARGUMENTY]`
 
-Skrypty projektu, w katalogu ścieżki `scripts` ([skrypty](#skrypty)).
+Skrypty projektu, w katalogach ścieżek `scripts` i `scripts_...` ([skrypty](#skrypty)).
 
 | Polecenie | Co robi |
 |---|---|
-| `script list` | Pliki w katalogu skryptów, każdy z pierwszą linią, która mówi, co robi. |
-| `script run NAZWA [-- ARGUMENTY]` | Uruchamia jeden skrypt z tymi argumentami, np. `familiar script run check-card -- /media/card`. `NAZWA`: nazwa pliku albo nazwa bez rozszerzenia (`check-card` dla `check-card.py`). |
+| `script list` | Skrypty, każdy z pierwszą linią swojego opisu; przy kilku katalogach pod nazwą każdego. |
+| `script run NAZWA [-- ARGUMENTY]` | Uruchamia jeden skrypt z tymi argumentami, np. `familiar script run check-card -- /media/card`. `NAZWA`: nazwa pliku albo nazwa bez rozszerzenia (`check-card` dla `check-card.py`); `KATALOG/NAZWA`, gdy mają ją dwa katalogi. |
 
 `script run` przyjmuje `--dry-run`, `--save [PLIK]` i `--duration CZAS`, jak `familiar run`.
 
@@ -311,7 +352,7 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 
 | Polecenie | Co robi |
 |---|---|
-| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), i twoja notatka. `--all`: także płytki z kolekcji, które nie są podłączone. |
+| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. `--all`: także płytki z kolekcji, które nie są podłączone. |
 | `board types` | Typy płytek, skąd pochodzi każdy (`user` albo `project`) i jak odczytać identyfikator. |
 | `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
@@ -319,6 +360,7 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 | `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. Płytka z rolami dodatkowymi zachowuje rolę: najpierw trzeba usunąć dodatkowe. |
 | `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
+| `board history [NAZWA] [--last N] [--this-project]` | Co robiono z płytką albo ze wszystkimi, od najnowszych ([historia](#historia-płytek)). `--last N`: ile wpisów (domyślnie 20). `--this-project`: tylko to, co robiono w projekcie tego uruchomienia. |
 | `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
 
@@ -591,6 +633,63 @@ familiar --profile samples config check
 
 Profil z `config` jest więc dla projektu, który ma być pod ręką wszędzie. Do pracy w katalogu projektu wystarczy samo
 `--project`: tam profil jest wybierany i tam jest znajdowany plik.
+
+### Karta projektu
+
+Czym jest projekt, dla kogoś, kto otwiera go pierwszy raz albo po roku: `familiar project`, w TUI Project → Show the
+project. Wszystko jest opcjonalne i trzymane w `familiar.toml`:
+
+```toml
+[project]
+name = "Weather"                        # domyślnie: nazwa katalogu
+help = "a hub and the sensors that report to it"
+notes = "doc/notes.txt"                 # krótki plik tekstowy
+
+[paths]
+wiring = "{project}/doc/wiring"         # gdzie są rysunki połączeń
+
+[[docs]]
+name = "Hardware"
+link = "doc/hardware.md"                # plik projektu albo adres: https://...
+
+[[devices]]
+name = "hub"
+help = "collects what the sensors send"
+group = "indoor"                        # sekcja, w której jest pokazywane
+board = "Seeed XIAO ESP32-C6"           # model, jako tekst
+parts = ["SD card reader", "AHT10 sensor"]
+docs = "doc/hardware.md#hub"            # jak link w [[docs]]
+wiring = "hub.txt"                      # rysunek, plik tekstowy w katalogu wiring
+```
+
+```sh
+familiar project hub
+#  device  hub
+#  help    collects what the sensors send
+#  group   indoor
+#  board   Seeed XIAO ESP32-C6
+#  docs    doc/hardware.md#hub
+#
+#  parts:
+#    SD card reader
+#    AHT10 sensor
+#
+#  wiring (hub.txt):
+#
+#  XIAO D4 ---- SDA  AHT10
+#       D5 ---- SCL
+```
+
+- **Urządzenie to rodzaj urządzenia**, a nie każda jego sztuka: sztuki to twoje płytki, w twojej kolekcji
+  ([płytki](#9-płytki)). `board` to tekst do przeczytania, a nie typ płytki.
+- **Lista części** powstaje z urządzeń sama: każda część i urządzenia, w których jest. `AHT10` i `aht10` to jedna część.
+- **Notatki** są na to, czego często się szuka: jak wgrać program, który przycisk przytrzymać. Pokazywane jest pierwsze
+  100 linii, więc reszta należy do dokumentacji.
+- **To wszystko trafia do repozytorium**, więc bez haseł, PIN-ów i nazw sieci: w notatkach też.
+- Pliki są w katalogu projektu. familiar tylko je pokazuje: nie otwiera żadnego linku i niczego z nich nie uruchamia,
+  więc zmiana w nich nie powoduje ponownego pytania o zaufanie. Brakujący plik to ostrzeżenie.
+- Katalog `wiring` projektu musi być wewnątrz projektu. Gdzie indziej możesz go mieć tylko ty: w `[paths]` swojego
+  profilu albo przez `--path`.
 
 ### Od czego zaczyna się każdy plik
 
@@ -867,18 +966,65 @@ Skrypty projektu to pliki w katalogu ścieżki `scripts` (`[paths]` projektu alb
 
 ```sh
 familiar script list
-#  check-card.py   Check the logs of an SD card.
-#  check-codes.py  Check that every code is in the docs.
+#  check-card.py  Check the logs of an SD card.
+#  clean.sh       Remove the old logs.
 familiar script run check-card -- /media/card
 familiar --path scripts=~/dev/moje-skrypty script run nowe-narzedzie
 ```
 
-- Opis to pierwsza linia komentarza (po `#!` i linii licencji) albo pierwsza linia docstringu Pythona.
-- `NAZWA` to nazwa pliku albo nazwa bez rozszerzenia, gdy ma ją tylko jeden plik. Uruchamiają się tylko pliki z
-  tego katalogu: nazwa z `/` jest odrzucana. Pliki ukryte i `__pycache__` są pomijane.
+- `NAZWA` to nazwa pliku albo nazwa bez rozszerzenia, gdy ma ją tylko jeden plik. Uruchamiają się tylko pliki z tych
+  katalogów. Pliki ukryte i pliki `.pyc` są pomijane.
 - Plik wykonywalny uruchamia się taki, jaki jest; plik `.py` Pythonem familiar, plik `.sh` przez `bash`.
 - Rusza w `workdir` (bez projektu: w bieżącym katalogu). Argumenty po `--` trafiają do skryptu takie, jakie są.
 - Skrypty nie wymagają zaufania: katalog i skrypt wybierasz sam.
+
+**Kilka katalogów.** Każda ścieżka o nazwie zaczynającej się od `scripts_` to jeszcze jeden katalog skryptów, np. twój
+własny obok katalogu projektu:
+
+```sh
+familiar profile path scripts_card ~/dev/card
+familiar script list
+#  tools:
+#    check-card.py  Check the logs of an SD card.
+#    clean.sh       Remove the old logs.
+#  card:
+#    clean.sh       Remove the old logs.
+familiar script run card/clean -- -n
+```
+
+Katalog nazywa się tak, jak on sam (`card`), a nie jak ścieżka. Gdy dwa katalogi mają skrypt o tej samej nazwie,
+powiedz, który: `several scripts are named 'clean': tools/clean.sh, card/clean.sh; give the whole name`.
+
+**Jak opisać skrypt.** familiar bierze opis z samego skryptu, z jego początku. W skrypcie powłoki to pierwszy blok
+komentarzy, w Pythonie docstring:
+
+```sh
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Remove the old logs.
+#
+# Options:
+#     -n   only show what would go
+
+# tego komentarza nie ma już w opisie
+rm ...
+```
+
+```python
+#!/usr/bin/env python3
+"""Check the logs of an SD card.
+
+Options:
+    --all    every log, not only the last one
+"""
+```
+
+- **Pierwsza linia** jest na liście, więc niech mówi, co skrypt robi.
+- Resztę, np. opcje, TUI pokazuje pod listą skryptów, razem z wcięciami.
+- `#!` i linia licencji (`SPDX-License-Identifier`) są pomijane.
+- Pusta linia kończy opis. Odstęp w środku to linia z samym `#`.
+- Czytane jest tylko pierwsze 200 linii pliku.
+- Skrypt bez opisu też działa; lista pokazuje wtedy samą nazwę.
 
 ### Buildy i inne wyniki
 
@@ -1099,6 +1245,58 @@ familiar role list
 Gdy role są zdefiniowane, płytka może mieć tylko je, więc literówka wychodzi od razu (`no role 'nexsu' (roles:
 nexus, node); add it: familiar role add nexsu`). Gdy żadna nie jest zdefiniowana, dowolna nazwa. Opis roli to
 twój własny tekst, tak jak notatka: nigdy nie trafia do logu.
+
+### Historia płytek
+
+familiar zapisuje, co robił z każdą płytką z kolekcji, więc widać, co i gdzie było na nią ostatnio wgrywane:
+
+```sh
+familiar board history
+#  2026-12-15 13:20  xiao-2  renamed from spare               profile samples
+#  2026-12-15 12:41  xiao-1  flash blinky        failed       Zephyr samples, profile samples
+#  2026-12-15 10:05  xiao-1  monitor             interrupted  Weather, profile lab
+#  2026-12-15 10:03  xiao-1  flash hub           ok           Weather, profile lab
+familiar board history xiao-1 --last 50
+familiar board history --this-project
+```
+
+- **Jedna historia dla wszystkich profili**, bo płytki są w nich te same. Każda linia podaje projekt i profil, w którym
+  to zrobiono.
+- **Co w niej jest:** polecenia na płytce, monitor i `board identify`, każde z tym, jak się skończyło; dodanie, zmiana
+  nazwy i usunięcie płytki; zmiana jej roli. Historia idzie za płytką pod nową nazwę.
+- **Czego nie ma:** notatek, identyfikatorów, argumentów po `--`, katalogów. Płytka spoza kolekcji nie ma historii.
+- familiar wie, co uruchomił, a nie co jest teraz na płytce: od tego czasu mogło ją wgrać inne narzędzie.
+- `--this-project` to projekt tego uruchomienia, rozpoznawany po nazwie ([który projekt](#konfiguracja-projektu)).
+- To plik na twoim komputerze, `board-history.jsonl` ([gdzie](#gdzie-są-pliki)); `familiar config path history`
+  umieszcza go gdzie indziej.
+
+`familiar board list` pokazuje ostatnie polecenie na każdej płytce: `last run: flash blinky (failed), 2026-12-15 12:41`.
+W TUI: kolumna Last run, `h` na płytce i menu Boards.
+
+### Biblioteka
+
+Który projekt ma tę płytkę i gdzie jest użyty tamten czujnik? Biblioteka odpowiada ze wszystkich twoich projektów naraz:
+
+```sh
+familiar library
+#  boards:
+#    xiao-1  xiao-esp32c6  Weather (hub), profile samples (sample)
+#    xiao-2  xiao-esp32c6  profile samples (spare, +sample)
+#
+#  modules:
+#    AHT10 sensor    Weather (hub, sensor)
+#    SD card reader  Weather (hub)
+familiar library xiao-1            # jej role w każdym profilu, kiedy była ostatnio używana
+familiar library "AHT10 sensor"    # urządzenia, w których jest, ich dokumenty
+```
+
+- **Płytki** to te z twojej kolekcji, z rolami w każdym profilu.
+- **Moduły** to części urządzeń z kart projektów ([karta](#karta-projektu)). `AHT10 sensor` i `aht10 sensor` to jeden
+  moduł.
+- **Które projekty:** te, które wskazują twoje profile (`project` albo `config`), i projekt tego uruchomienia. Projektu
+  bez profilu nie widać.
+- Biblioteki nikt nie prowadzi ręcznie i niczego ona nie zmienia. Plik, którego nie da się przeczytać, to ostrzeżenie;
+  reszta jest pokazywana.
 
 ### Wybór płytki
 

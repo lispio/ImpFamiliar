@@ -26,11 +26,11 @@ profile. It grows with every new command.
 
 ## 1. Quick start
 
-Linux, Python 3.12 or newer, inside a virtual environment:
+Linux, Python 3.12+, inside a virtual environment:
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
-pip install -e "ImpFamiliar[dev]"
+pip install -e "ImpFamiliar[tui]"
 familiar config check
 ```
 
@@ -38,48 +38,61 @@ The first run makes the profile `default` and shows which files it uses:
 
 ```text
 profile:        default (chosen by default)
-profile file:   /home/usr/.config/familiar/profiles/default.toml
+profile file:   /home/you/.config/familiar/profiles/default.toml
 user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
 project config: none found (familiar.toml here or above, or --config FILE)
+save folder:    /home/you/.local/share/familiar (from default)
+history folder: /home/you/.local/share/familiar (from default)
 configuration OK
 ```
 
-A profile for your project, chosen by itself whenever you work in its folder:
+**1. A profile for your project**, chosen by itself whenever you work in its folder:
 
 ```sh
 familiar profile create lab --project ~/src/my-project
 cd ~/src/my-project
-familiar config check        # profile: lab (chosen by project folder)
 ```
 
-A project configuration: a file `familiar.toml` in the project folder, with the commands of the project:
+**2. A configuration of the project**, the file `familiar.toml` in its folder. When the project has one already, leave
+this step out: familiar never writes over it.
+
+```sh
+familiar config init
+#  created: /home/you/src/my-project/familiar.toml
+#  it has one command: familiar run hello
+#  the rest are examples: open the file and read on
+```
+
+**3. The first command:**
+
+```sh
+familiar run                 # the list of commands
+familiar run hello --dry-run # what would run
+familiar run hello           # the first time: shows the commands and asks whether to trust the file
+```
+
+**4. Your own commands.** In `familiar.toml` take away the `#` before an example, or write a command of your own:
 
 ```toml
-[familiar]
-format = "v1"
-
 [[commands]]
 name = "test"
 help = "run the tests"
 run = ["make", "test"]
 ```
 
-```sh
-familiar run                 # the list of commands
-familiar run test --dry-run  # what would run
-familiar run test            # the first time: shows the commands and asks whether to trust the file
-```
+After every change of the file familiar asks again whether you trust it. All the keys:
+[running commands](#8-running-commands).
 
-The same in a window, with the mouse or the keyboard ([the TUI](#10-the-tui)):
+**5. The same in a window**, with the mouse or the keyboard ([the TUI](#10-the-tui)):
 
 ```sh
-pip install -e "ImpFamiliar[dev,tui]"
 familiar tui
 ```
 
 ## 2. Install
 
-- **Python 3.12 or newer** (the configuration is read with `tomllib`, part of Python since 3.11).
+- **Python 3.12+** (the configuration is read with `tomllib`, part of Python since 3.11).
 - **One package:** `pyserial` (serial ports; installed with familiar).
 - **For the TUI only:** the extra `[tui]`, which installs [Textual](https://textual.textualize.io/) (MIT) and what
   it needs: `rich`, `Pygments`, `markdown-it-py`, `mdit-py-plugins`, `linkify-it-py`, `mdurl`, `platformdirs`,
@@ -223,6 +236,17 @@ familiar config path save --clear
 
 In the TUI: Settings → Paths; the TUI uses the new folder at once.
 
+### `familiar config init [FOLDER]`
+
+Makes a new `familiar.toml` in `FOLDER` (without it: in the current folder). It has one command that works, `hello`, and
+commented examples of the rest: commands with variants, boards, devices, pipelines.
+
+- A file that is there is never changed: `... is there already: nothing was changed` (exit code 2).
+- When the profile has a `config` of its own, it goes on using that file, not the new one. familiar warns, and shows the
+  command that makes a profile for the new one ([which file](#the-project-configuration)).
+
+In the TUI: Project → Create a configuration.
+
 ### `familiar config trust [--yes]`
 
 Shows every command of the project configuration and asks whether to trust the file
@@ -259,6 +283,24 @@ ok       serial ports: 1 accessible
   and the line); an invalid board types file or collection is a problem in the list.
 - The log gets only the summary (`doctor: 1 problem(s), 2 warning(s)`); with `--debug` also each message.
 
+### `familiar project [DEVICE]`, `familiar project --notes`
+
+The card of the project: what it is, its devices and parts, documents and notes ([the card](#the-card-of-the-project)).
+It only reads.
+
+| Command | What it shows |
+|---|---|
+| `project` | The whole card: the name, the folders, how many commands and variants, the devices in their groups, the parts and the devices they are in, the documents. |
+| `project DEVICE` | One device: its board, parts, document, and the drawing of its connections. |
+| `project --notes` | The notes of the project, the first 100 lines. |
+
+In the TUI: Project → Show the project.
+
+### `familiar library [NAME]`
+
+Your boards and the modules of all your projects, and where each of them is used ([the library](#the-library)). `NAME`:
+one board or one module. It only reads. In the TUI: the menu Library.
+
 ### `familiar run [COMMAND] [VARIANT] [options]`
 
 Runs a command of the project configuration ([running commands](#8-running-commands)). Without `COMMAND`: the
@@ -282,12 +324,12 @@ Options with a value go after `COMMAND` and `VARIANT`: `familiar run monitor --s
 
 ### `familiar script list`, `familiar script run NAME [options] [-- ARGS]`
 
-The scripts of the project, in the folder of the path `scripts` ([scripts](#scripts)).
+The scripts of the project, in the folders of the paths `scripts` and `scripts_...` ([scripts](#scripts)).
 
 | Command | What it does |
 |---|---|
-| `script list` | The files in the scripts folder, each with the first line that says what it does. |
-| `script run NAME [-- ARGS]` | Runs one script with these arguments, e.g. `familiar script run check-card -- /media/card`. `NAME`: the file name, or without its suffix (`check-card` for `check-card.py`). |
+| `script list` | The scripts, each with the first line of its description; with several folders, under the name of each. |
+| `script run NAME [-- ARGS]` | Runs one script with these arguments, e.g. `familiar script run check-card -- /media/card`. `NAME`: the file name, or without its suffix (`check-card` for `check-card.py`); `FOLDER/NAME` when two folders have it. |
 
 `script run` takes `--dry-run`, `--save [FILE]` and `--duration TIME`, as `familiar run`.
 
@@ -310,7 +352,7 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 
 | Command | What it does |
 |---|---|
-| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`) and your note. `--all`: also the boards of the collection that are not connected. |
+| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. `--all`: also the boards of the collection that are not connected. |
 | `board types` | The board types, where each comes from (`user` or `project`) and how to read the identifier. |
 | `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
@@ -318,6 +360,7 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 | `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. A board with extra roles keeps its role: they go first. |
 | `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
+| `board history [NAME] [--last N] [--this-project]` | What was done with a board, or with all of them, the newest first ([the history](#the-history-of-the-boards)). `--last N`: how many (default 20). `--this-project`: only what was done in the project of this run. |
 | `board monitor [--board NAME \| --role ROLE [--extra] \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
 | `board identify PORT [--type TYPE] [--yes]` | Runs `read_id` of the board type to read the identifier. **Interrupts the board:** shows what happens and asks first. |
 
@@ -591,6 +634,64 @@ familiar --profile samples config check
 So a profile with `config` is for a project you want at hand wherever you are. For work in the folder of the project,
 `--project` alone is enough: the profile is chosen there, and the file is found there.
 
+### The card of the project
+
+What the project is, for someone who opens it for the first time, or after a year: `familiar project`, in the TUI
+Project → Show the project. All of it is optional, and kept in `familiar.toml`:
+
+```toml
+[project]
+name = "Weather"                        # default: the name of the folder
+help = "a hub and the sensors that report to it"
+notes = "doc/notes.txt"                 # a short text file
+
+[paths]
+wiring = "{project}/doc/wiring"         # where the drawings of the connections are
+
+[[docs]]
+name = "Hardware"
+link = "doc/hardware.md"                # a file of the project, or an address: https://...
+
+[[devices]]
+name = "hub"
+help = "collects what the sensors send"
+group = "indoor"                        # the section it is shown in
+board = "Seeed XIAO ESP32-C6"           # the model, as text
+parts = ["SD card reader", "AHT10 sensor"]
+docs = "doc/hardware.md#hub"            # as link in [[docs]]
+wiring = "hub.txt"                      # the drawing, a text file in the folder wiring
+```
+
+```sh
+familiar project hub
+#  device  hub
+#  help    collects what the sensors send
+#  group   indoor
+#  board   Seeed XIAO ESP32-C6
+#  docs    doc/hardware.md#hub
+#
+#  parts:
+#    SD card reader
+#    AHT10 sensor
+#
+#  wiring (hub.txt):
+#
+#  XIAO D4 ---- SDA  AHT10
+#       D5 ---- SCL
+```
+
+- **A device is a kind of device**, not each piece of it: the pieces are your boards, in your collection
+  ([boards](#9-boards)). `board` is text to read, not a board type.
+- **The list of the parts** comes from the devices by itself: each part, and the devices it is in. `AHT10` and `aht10`
+  are one part.
+- **The notes** are for what one often looks for: how to flash, which button to hold. The first 100 lines are shown, so
+  the rest belongs in the documentation.
+- **All of this goes to the repository**, so no passwords, PINs or names of networks: not in the notes either.
+- The files are in the folder of the project. familiar only shows them: it opens no link and runs nothing from them,
+  so a change in them does not ask about trust again. One that is missing is a warning.
+- The folder `wiring` of a project must be inside the project. Only you may have it elsewhere: in `[paths]` of your
+  profile, or with `--path`.
+
 ### What every file starts with
 
 Every configuration file is TOML and starts with:
@@ -857,25 +958,71 @@ the same one; `output` makes it one of the outputs (`familiar output list`, `out
 
 ### Scripts
 
-The scripts of a project are files in the folder of the path `scripts` (`[paths]` of the project or the profile,
+The scripts of a project are the files in the folder of the path `scripts` (`[paths]` of the project or the profile,
 or `--path scripts=DIR`, also without a project configuration):
 
 ```sh
 familiar script list
-#  check-card.py   Check the logs of an SD card.
-#  check-codes.py  Check that every code is in the docs.
+#  check-card.py  Check the logs of an SD card.
+#  clean.sh       Remove the old logs.
 familiar script run check-card -- /media/card
 familiar --path scripts=~/dev/my-scripts script run new-tool
 ```
 
-- The description is the first comment line (after `#!` and the licence line) or the first line of a Python
-  docstring.
-- `NAME` is the file name, or the name without its suffix when only one file has it. Only files in that folder
-  run: a name with `/` is refused. Hidden files and `__pycache__` are left out.
+- `NAME` is the file name, or the name without its suffix when only one file has it. Only files in these folders run.
+  Hidden files and `.pyc` files are left out.
 - An executable file runs as it is; a `.py` file runs with the Python of familiar, a `.sh` file with `bash`.
 - It runs in `workdir` (without a project: the current folder). The arguments after `--` go to the script as they
   are.
 - Scripts need no trust: you choose the folder and the script yourself.
+
+**Several folders.** Every path whose name starts with `scripts_` is one more folder of scripts, e.g. your own next to
+those of the project:
+
+```sh
+familiar profile path scripts_card ~/dev/card
+familiar script list
+#  tools:
+#    check-card.py  Check the logs of an SD card.
+#    clean.sh       Remove the old logs.
+#  card:
+#    clean.sh       Remove the old logs.
+familiar script run card/clean -- -n
+```
+
+A folder is called by its own name (`card`), not by the name of the path. When two folders have a script of the same
+name, say which one: `several scripts are named 'clean': tools/clean.sh, card/clean.sh; give the whole name`.
+
+**How to describe a script.** familiar takes the description from the script itself, from its start. In a shell script
+it is the first block of comments, in Python the docstring:
+
+```sh
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Remove the old logs.
+#
+# Options:
+#     -n   only show what would go
+
+# this comment is not in the description any more
+rm ...
+```
+
+```python
+#!/usr/bin/env python3
+"""Check the logs of an SD card.
+
+Options:
+    --all    every log, not only the last one
+"""
+```
+
+- **The first line** is what the list shows, so let it say what the script does.
+- The rest, e.g. the options, is shown in the TUI under the list of the scripts, with its indentation.
+- `#!` and the licence line (`SPDX-License-Identifier`) are left out.
+- An empty line ends the description. For a space inside it write a line with `#` alone.
+- Only the first 200 lines of the file are read.
+- A script without a description works too; the list shows only its name.
 
 ### Builds and other outputs
 
@@ -1092,6 +1239,58 @@ familiar role list
 When roles are defined, a board may have only those, so a typo is caught at once (`no role 'nexsu' (roles: nexus,
 node); add it: familiar role add nexsu`). With none defined, any name. What a role means is your own text, as a
 note: it never goes to the log.
+
+### The history of the boards
+
+familiar writes down what it did with each board of the collection, so you can see what you flashed last, and where:
+
+```sh
+familiar board history
+#  2026-12-15 13:20  xiao-2  renamed from spare               profile samples
+#  2026-12-15 12:41  xiao-1  flash blinky        failed       Zephyr samples, profile samples
+#  2026-12-15 10:05  xiao-1  monitor             interrupted  Weather, profile lab
+#  2026-12-15 10:03  xiao-1  flash hub           ok           Weather, profile lab
+familiar board history xiao-1 --last 50
+familiar board history --this-project
+```
+
+- **One history for all the profiles**, as the boards are the same in all of them. Each line names the project and the
+  profile it was done in.
+- **What is in it:** commands on a board, the monitor and `board identify`, each with how it ended; a board added,
+  renamed or removed; a change of its role. The history follows a board to its new name.
+- **What is not:** notes, identifiers, arguments after `--`, folders. A board that is not in the collection has no
+  history.
+- familiar knows what it ran, not what is on the board now: another tool may have flashed it since.
+- `--this-project` is the project of this run, known by its name ([which project](#the-project-configuration)).
+- It is a file on your computer, `board-history.jsonl` ([where](#where-the-files-are)); `familiar config path history`
+  puts it elsewhere.
+
+`familiar board list` shows the last command run on each board: `last run: flash blinky (failed), 2026-12-15 12:41`. In
+the TUI: the column Last run, `h` on a board, and the menu Boards.
+
+### The library
+
+Which project has this board, and where did I use that sensor? The library answers it from all your projects at once:
+
+```sh
+familiar library
+#  boards:
+#    xiao-1  xiao-esp32c6  Weather (hub), profile samples (sample)
+#    xiao-2  xiao-esp32c6  profile samples (spare, +sample)
+#
+#  modules:
+#    AHT10 sensor    Weather (hub, sensor)
+#    SD card reader  Weather (hub)
+familiar library xiao-1            # its roles in every profile, when it was used last
+familiar library "AHT10 sensor"    # the devices it is in, their documents
+```
+
+- **The boards** are those of your collection, with their roles in every profile.
+- **The modules** are the parts of the devices in the cards of the projects ([the card](#the-card-of-the-project)).
+  `AHT10 sensor` and `aht10 sensor` are one module.
+- **Which projects:** the ones your profiles name (`project` or `config`), and the one of this run. A project without a
+  profile is not seen.
+- Nobody keeps the library by hand, and it changes nothing. A file that cannot be read is a warning; the rest is shown.
 
 ### Choosing a board
 

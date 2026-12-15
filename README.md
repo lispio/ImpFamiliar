@@ -28,7 +28,7 @@ four tiles: a finished flash and a running monitor for each board](doc/media/tui
 
 ## Quick start
 
-Linux, Python 3.12 or newer, inside a virtual environment:
+Linux, Python 3.12+, inside a virtual environment:
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar

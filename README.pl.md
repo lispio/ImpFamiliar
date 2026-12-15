@@ -27,7 +27,7 @@ skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
 ## Szybki start
 
-Linux, Python 3.12 lub nowszy, w środowisku wirtualnym:
+Linux, Python 3.12+, w środowisku wirtualnym:
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
