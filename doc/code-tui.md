@@ -36,6 +36,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.keys
 ```
 
+## tui.library
+
+```{eval-rst}
+.. automodule:: familiar.tui.library
+```
+
 ## tui.menu
 
 ```{eval-rst}

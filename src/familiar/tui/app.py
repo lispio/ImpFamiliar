@@ -26,6 +26,7 @@ from textual.widgets import Footer, Static
 
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
+from . import library
 from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
                     RoleScreen, board_sections, history_screen, presents_itself)
 from .dialogs import OptionsScreen, OutputsScreen, ProfileScreen, TabNameScreen
@@ -581,6 +582,21 @@ class FamiliarApp(App):
                 pass
         self.push_screen(ProjectScreen(f"project {data['name']}",
                                        project_sections(data, self._role_rows(data["roles"]), notes), opened))
+
+    def action_library(self):
+        """familiar library: the boards and the modules of every project, a tab each."""
+        def opened(kind, row):
+            if kind == "boards":
+                self.push_screen(InfoScreen(f"board {row['name']}", library.board_sections(row)))
+            else:
+                self.push_screen(InfoScreen(f"module {row['name']}", library.module_sections(row)))
+
+        try:
+            data = actions.library.show(self.ctx)
+        except FamiliarError as e:
+            self._tell("library", e)
+            return
+        self.push_screen(library.LibraryScreen(data, opened))
 
     def action_project_create(self):
         """familiar config init; then this TUI uses the new file, or, when it works with another one, the question

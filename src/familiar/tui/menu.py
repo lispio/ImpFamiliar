@@ -22,6 +22,7 @@ MENUS = (
     ("Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),
                ("role_remove", "Remove a role"))),
     ("Boards", (("history", "History"),)),
+    ("Library", "library"),
     ("View", (("refresh", "Refresh  F5"), ("zoom", "Zoom the output  z"),
               ("move_output", "Move the output to a tab  t"),
               ("rename_tab", "Rename the tab"), ("close_ended", "Close what ended  X"),

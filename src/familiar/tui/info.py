@@ -78,6 +78,7 @@ class InfoScreen(Window):
     """
     # lines of the window that are not its text: the border and the title; the end; the tabs; a row of buttons
     FRAME, END, TABS, BUTTONS = 6, 2, 3, 4
+    FIRST = "#close"  # what has the focus when the window opens
 
     def __init__(self, title, body, end=None, tabs=False):
         super().__init__()
@@ -172,13 +173,17 @@ class InfoScreen(Window):
     def on_mount(self):
         for tabs in self.query(Tabs):
             tabs.can_focus = False  # Left and Right work from Close, and Enter always closes
-        self.query_one("#close").focus()
+        self.query_one(self.FIRST).focus()
 
-    def on_resize(self, event):
+    def on_resize(self, event):  # not for a subclass: Textual would call both; fit is
+        self.fit(event.size.height)
+
+    def fit(self, height):
+        """The text as high as the window of height lines leaves place for."""
         around = (self.FRAME + (self.END if self.end else 0) + (self.TABS if self.tabs else 0)
                   + self.BUTTONS * len(self.button_rows()))
         for text in self.query("VerticalScroll, OptionList"):
-            text.styles.max_height = max(3, event.size.height - around)
+            text.styles.max_height = max(3, height - around)
 
     def action_scroll(self, lines):
         for text in self.query(VerticalScroll):

@@ -18,6 +18,7 @@ from familiar.tui.app import FamiliarApp  # noqa: E402
 from familiar.tui.dialogs import OptionsScreen, OutputsScreen, ProfileScreen, TabNameScreen  # noqa: E402
 from familiar.tui.paths import PathsScreen, PathScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
+from familiar.tui.library import LibraryScreen  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.tabs import TILE_LINES  # noqa: E402
@@ -3134,5 +3135,89 @@ def test_the_buttons_of_a_long_question_are_in_sight_and_the_arrows_scroll_the_d
         await pilot.pause()
         assert app.screen.query_one("VerticalScroll").scroll_y == 11
         await pilot.press("escape")
+
+    drive(open_ctx(), scenario)
+
+
+# --- the library ----------------------------------------------------------------------------------------------------
+
+LIBRARY_PROJECT = PROJECT + '''
+[project]
+name = "Imp Lab"
+
+[[devices]]
+name = "headless"
+help = "the hub"
+parts = ["AHT10 sensor", "SD card [reader]"]
+wiring = "headless.txt"
+'''
+
+
+@pytest.fixture
+def library(home):
+    (home / "work" / "familiar.toml").write_text(LIBRARY_PROJECT)
+    boards.save({name: boards.Board(name, "xiao-esp32c6", f"SECRET-{name}") for name in ("xiao-1", "xiao-2", "desk")})
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "sample")
+
+
+async def open_library(app, pilot):
+    await pilot.press("f2")
+    await until(pilot, lambda: isinstance(app.screen, MenuScreen))
+    await pilot.press(*["down"] * [title for title, _ in MENUS].index("Library"), "enter")
+    await until(pilot, lambda: isinstance(app.screen, LibraryScreen))
+    await pilot.pause()
+
+
+def library_rows(app, kind):
+    shown = app.screen.query_one(f"#{kind}-list", OptionList)
+    return [str(shown.get_option_at_index(i).prompt) for i in range(shown.option_count)]
+
+
+def test_the_library_has_the_boards_and_the_modules_in_a_tab_each(open_ctx, library):
+    async def scenario(app, pilot):
+        await open_library(app, pilot)
+        assert library_rows(app, "boards") == ["desk    xiao-esp32c6  Imp Lab (sample)", "xiao-1  xiao-esp32c6",
+                                               "xiao-2  xiao-esp32c6"]
+        await pilot.press("enter")
+        await until(pilot, lambda: type(app.screen) is InfoScreen)
+        assert "profile default: sample" in app.screen.lines and "SECRET" not in "".join(app.screen.lines)
+        await pilot.press("escape")
+        await until(pilot, lambda: isinstance(app.screen, LibraryScreen))
+        await pilot.press("right")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "modules")
+        await pilot.press("down", "enter")
+        await until(pilot, lambda: type(app.screen) is InfoScreen)
+        assert app.screen.title_text == "module SD card [reader]"
+        assert "headless: the hub" in app.screen.lines and "wiring: headless.txt" in app.screen.lines
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_search_of_the_library_is_for_both_tabs(open_ctx, library):
+    async def scenario(app, pilot):
+        await open_library(app, pilot)
+        await pilot.press(*"LAB")  # any case; a project too
+        await until(pilot, lambda: library_rows(app, "boards") == ["desk    xiao-esp32c6  Imp Lab (sample)"])
+        assert len(library_rows(app, "modules")) == 2
+        await pilot.press(*"zz", "enter")  # nothing to open
+        await until(pilot, lambda: library_rows(app, "modules") == ["nothing found"])
+        assert isinstance(app.screen, LibraryScreen)
+        await pilot.press(*["backspace"] * 5)
+        await until(pilot, lambda: len(library_rows(app, "boards")) == 3)
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_library_warns_of_a_project_that_cannot_be_read(open_ctx, library, home):
+    (home / "other").mkdir()
+    (home / "other" / "familiar.toml").write_text("not toml [")
+    profiles.create("broken", home / "other")
+
+    async def scenario(app, pilot):
+        await open_library(app, pilot)
+        assert len(library_rows(app, "boards")) == 3
+        warnings = app.screen.query_one("#warnings").query(Static)
+        assert "profile broken: " in str(warnings.first().content)
 
     drive(open_ctx(), scenario)

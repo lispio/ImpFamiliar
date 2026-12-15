@@ -104,18 +104,26 @@ def details(ctx, name):
     return {"kind": "board" if board else "module"} | (board or module) | {"problems": data["problems"]}
 
 
-def _role_text(row):
+def role_text(row):
     return ", ".join([row["role"]] + [f"+{role}" for role in row["extra_roles"]])
 
 
 def roles_text(board):
     """Where a board works: "Zephyr samples (sample, +spare)"; a profile without a project: "profile default (...)"."""
-    return ", ".join(f"{row['project'] or 'profile ' + row['profile']} ({_role_text(row)})" for row in board["roles"])
+    return ", ".join(f"{row['project'] or 'profile ' + row['profile']} ({role_text(row)})" for row in board["roles"])
 
 
 def projects_text(module):
     """Where a module is: "Imp Lab (headless, th1)"."""
     return ", ".join(f"{p['project']} ({', '.join(d['name'] for d in p['devices'])})" for p in module["projects"])
+
+
+def rows(found, kind):
+    """The boards or the modules of show (kind: its key) as (name, what is said of it in a list)."""
+    if kind == "modules":
+        return [(m["name"], projects_text(m)) for m in found]
+    width = max((len(b["type"]) for b in found), default=0)
+    return [(b["name"], f"{b['type']:<{width}}  {roles_text(b)}".rstrip()) for b in found]
 
 
 def _problem_lines(data):
@@ -124,10 +132,8 @@ def _problem_lines(data):
 
 def lines(data):
     """The library as lines to read (the command line)."""
-    width = max((len(b["type"]) for b in data["boards"]), default=0)
-    shown = ["boards:"] + (_columns([(b["name"], f"{b['type']:<{width}}  {roles_text(b)}") for b in data["boards"]])
-                           or ["  none (familiar board add)"])
-    shown += ["", "modules:"] + (_columns([(m["name"], projects_text(m)) for m in data["modules"]])
+    shown = ["boards:"] + (_columns(rows(data["boards"], "boards")) or ["  none (familiar board add)"])
+    shown += ["", "modules:"] + (_columns(rows(data["modules"], "modules"))
                                  or ["  none (parts of [[devices]] in the configuration of a project)"])
     return shown + _problem_lines(data)
 
@@ -141,7 +147,7 @@ def details_lines(data):
             ("last used", history.time_text(data["last_used"]) if data["last_used"] else "-"),
             ("last run", f"{history.time_text(run['time'])}  {history.run_text(run)}" if run else "-")], "")
         shown += ["", "roles:"] + (_columns([
-            (f"profile {row['profile']}", _role_text(row) + (f"  ({row['project']})" if row["project"] else ""))
+            (f"profile {row['profile']}", role_text(row) + (f"  ({row['project']})" if row["project"] else ""))
             for row in data["roles"]]) or ["  none (familiar board role)"])
         return shown + _problem_lines(data)
     shown = [f"module  {data['name']}"]
