@@ -8,15 +8,11 @@ ImpFamiliar does not replace your tools (west, your scripts, …); it runs them,
 ![The TUI of ImpFamiliar: two boards busy with their monitors, the commands of the project in their groups, and
 four tiles: a finished flash and a running monitor for each board](doc/media/tui.svg)
 
-<video src="[https://github.com/user-attachments/assets/cd0bf772-e081-45fa-b0c1-0f43f092dfbe](https://github.com/user-attachments/assets/e1183161-f517-423f-a9f6-be1afe0fb9ca)" controls width="100%"></video>
+<video src="https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e" controls width="100%"></video>
 
 <div align="center">
 
-Uploading ImpFamiliar_showcase.mp4…
-
-
-
-[ImpFamiliar showcase](doc/media/ImpFamiliar_showcase.mp4)
+[ImpFamiliar showcase](https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e)
 
 </div>
 
