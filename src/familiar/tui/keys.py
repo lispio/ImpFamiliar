@@ -13,8 +13,9 @@ KEYS = (  # a tab for each
           ("q", "quit"),
           ("F1", "this window"),
           ("F2", "the menu (Right or Enter: go in, Left: back)"),
-          ("F5", "refresh the boards, the commands and the variants (the boards also by themselves: "
-                 "[tui] boards_refresh, 2s if not set)"),
+          ("F5", "refresh the boards, what is built, the scripts, and how the pipelines ended last (the boards also by "
+                 "themselves: [tui] boards_refresh, 2s if not set); after a change in a configuration file: the menu "
+                 "Settings, Check the configuration"),
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
           ("Up, Down", "the row before, the next row in a panel"),
           ("Tab", "the next item (Shift+Tab: the one before)"),

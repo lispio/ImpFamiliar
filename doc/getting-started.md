@@ -1620,127 +1620,262 @@ run = 'cd "{builds}/{app.name}" && west espressif monitor -p "{port}" --enable-a
 
 ## 10. The TUI
 
-The TUI is a second view of the same familiar: the same profiles, configuration files, boards, trust, warnings and
-log as the command line. It needs Textual ([install](#2-install)).
+The TUI is a window in the terminal over the same familiar: the same profiles, configuration files, boards, trust,
+warnings and log as the command line. It needs Textual ([install](#2-install)).
 
 ```sh
 familiar tui     # or a bare familiar, with [familiar] mode = "tui" in the user configuration
 familiar cli     # the help of the command line, also with mode = "tui"
 ```
 
-Everything works with the mouse and with the keyboard; F1 lists the keys.
+### First steps in the TUI
+
+Start it in the folder of the project. The panel Commands has the focus, so the keys work at once:
+
+1. Up and Down choose a command. Under it are its variants: Tab goes there, or click one.
+2. For a command that works on a board, choose the board in the panel Boards on the left.
+3. `d` shows what would run, and runs nothing.
+4. `r` runs it. familiar asks the same questions as in the terminal; the output comes in a tile at the bottom.
+5. `m` opens the monitor of the highlighted board, in a tile of its own.
+6. `s` stops what runs in the tile chosen, `x` closes the tile, `q` quits.
+
+`F2` opens the menu and `F1` shows all the keys. Everything works with the mouse too: one click chooses, a double click
+shows the details.
 
 ### The window
 
-- **The menu bar:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
-  Set a folder), Roles (Show the roles, Add a role, What a role means, Remove a role), View (Refresh, Tabs or
-  tiles), Help (Keys). On the right: the profile of this window.
-- **Boards:** name, type, role, state, port and the start of the note, in sections: connected, busy, unknown, not
-  connected (a section is shown only when it has boards). They are read again by themselves every
-  `[tui] boards_refresh` (default `2s`) and with F5. A busy board says what uses its port: `busy (picocom)` for
-  another program, `busy (monitor here)` or `busy (flash here)` for an action of this TUI.
-- **Commands:** in their groups ([groups](#groups)), as `familiar run` lists them.
-- **Variants** of the highlighted command, with what is built (time, size) or ready to use.
-- **The outputs:** a tab for every run, dry run and monitor, with a mark: `…` runs, `✓` done, `✗` failed (or the
-  board went away), `■` stopped. A tab keeps the last 10 000 lines; the whole output only with `--save`, in the
-  command line.
+**The bar at the top:**
+
+- `≡ Menu` ([the menu](#the-menu)).
+- The tabs: `0: Main` with the panels, and the others when there are any ([tiles and tabs](#tiles-and-tabs)).
+- On the right: the profile (a click switches it), the project (a click shows it), how many boards are connected, how
+  many actions run. In a narrow window some of these are left out.
+
+**The panels**, in Main:
+
+- **Boards**, on the left: name, type, role, state, port, the start of the note and the last run, in sections:
+  connected, busy, unknown, not connected. A busy board says what uses its port: `busy (picocom)` is another program,
+  `busy (monitor here)` an action of this TUI.
+- **On the right one of three**, changed with `c` or a click on its title:
+  - **Commands** in their groups ([groups](#groups)), and under them **Variants**: what is built (time, size) or ready;
+  - **Scripts**: the ones used last, then every folder ([scripts](#scripts)); under them what the highlighted script
+    says of itself;
+  - **Pipelines**: each with how it ended last, and under them its steps ([pipelines](#pipelines)).
+
+**The outputs**, at the bottom: a tile for every run, dry run and monitor.
+
+**What is read again, and when.** The boards are read again by themselves every `[tui] boards_refresh` (2 seconds when
+not set). `F5` also reads what is built, the scripts, and how the pipelines ended last. **After you change a
+configuration file by hand** (`familiar.toml`, `pipelines.toml`, the profile), `F5` is not enough: choose Settings →
+Check the configuration. It reads the files again and the TUI uses them at once; when a file is wrong, it shows why and
+goes on with what it had.
+
+### The menu
+
+`F2` or a click opens it. Up and Down choose, Right or Enter goes in, Left goes back, Esc closes.
+
+| Menu | Item | What it does |
+|---|---|---|
+| Project | Show the project | The card of the project ([below](#the-project-and-the-library)). |
+| | Create a configuration | A new `familiar.toml`, as `familiar config init`. |
+| | New pipeline | A window that makes a pipeline ([below](#scripts-and-pipelines-in-the-tui)). |
+| | Outputs (list, remove) | The folders the commands have made, to tick and remove. |
+| Profile | Show the profile | Why it was chosen, its files, its log and its paths. |
+| | Switch profile | Another profile, for this window only (`p`). |
+| | Create a profile | As `familiar profile create`; then it asks whether to switch to it. |
+| Roles | Show the roles | Every role, what it means, and the boards with it. |
+| | Add a role, What a role means, Remove a role | The roles of the profile. Those of the project change in its file. |
+| Boards | History | What was done with all the boards, and how the pipelines ended. |
+| Library | | Your boards and the modules of all your projects ([below](#the-project-and-the-library)). |
+| View | Refresh, Zoom the output, Move the output to a tab, Close what ended, Scripts, pipelines | The same as `F5`, `z`, `t`, `X`, `c`. |
+| | Rename the tab | A new name for the tab shown (not for Main). |
+| Settings | Paths | Every folder familiar uses, where it is set, and a change of it. |
+| | Check the configuration | Reads the configuration files again and shows them, as `familiar config check`. |
+| | Trust the configuration | As `familiar config trust`. |
+| | Check the setup (doctor) | As `familiar doctor`. |
+| Help | Keys, About familiar | All the keys (`F1`); the version and the licence. |
+| Quit | | As `q`. |
 
 ### Keys
 
+The keys that work on a highlighted row (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`) do nothing while the
+panels are hidden: in another tab than Main, or with a tile zoomed.
+
 | Key | What it does |
 |---|---|
-| `r` | Runs the highlighted command: its highlighted variant, on the highlighted board (a command with `board = true`). |
-| `d` | Dry run: what would run, in a new tab; nothing runs. |
-| `m`, `M` | The monitor of the highlighted board, in a new tab; it never restarts the board. `M` (Shift+m): with a restart first, after your yes, as `--reset`. |
-| `s` | Stops the action of the tab or tile chosen, the way Ctrl+C does in the terminal. |
-| `x` | Closes the tab or tile chosen (not while it runs). |
-| `v` | The outputs as tabs, or as tiles in two columns; a click chooses a tile. |
-| `a` | Adds the highlighted unknown board to your collection, with a role. |
+| **General** | |
+| `q` | Quits. While actions run it asks once whether to stop all of them. |
+| `F1`, `F2`, `F5` | The keys; the menu; refresh. |
+| `p` | Switches the profile of this window (not while an action runs). |
+| `Tab`, `Shift+Tab` | The next item, the one before. |
+| `Enter`, a double click | The details of a board, a command, a script or a pipeline. |
+| `Esc` | Closes a menu or a window. |
+| **Run** | |
+| `c` | Commands, then Scripts, then Pipelines on the right side. |
+| `r` | Runs the highlighted command (its highlighted variant, on the highlighted board), script or pipeline. |
+| `R` | Runs a command or a script with options (Shift+r). |
+| `d` | Dry run: what would run, in a new tile; nothing runs. |
+| `s` | Stops the action of the tile chosen, the way Ctrl+C does in the terminal. |
+| **Boards** | |
+| `m` | The monitor of the highlighted board; it never restarts the board. |
+| `M` | The monitor with a restart of the board first, after your yes, as `--reset` (Shift+m). |
+| `o` | The monitor with options. |
+| `a` | Adds the highlighted unknown board to your collection. |
+| `h` | The history of the highlighted board. |
 | `Delete` | Removes the highlighted board from your collection (asks first). |
-| `p` | Switches the profile of this window. |
-| `Enter`, a double click | On a board: its details, its roles and its note; on a command: what it runs, where its scripts and builds are. |
-| `F5`, `F1`, `q` | Refresh; the keys; quit. |
-| `Tab`, `Esc` | The next item; closes a menu or a dialog. |
+| **View** | |
+| `0` to `9` | Shows the tab with this number. |
+| `z` | The tile chosen in the whole window; again `z`: back. |
+| `t` | Moves the tile chosen to another tab, or to a new one. |
+| `x`, `X` | Closes the tile chosen; closes every tile of the tab that ended (Shift+x). |
 
-### Runs and monitors
+### Runs in the TUI
 
-- **The same questions as in the terminal**, as dialogs: trust, what happens to a board, which board or variant.
-  `No` has the focus and `Esc` is no, as `[y/N]` in the terminal.
+- **The same questions as in the terminal**, as windows: trust, what happens to a board, which variant. `No` has the
+  focus and `Esc` is no, as `[y/N]` in the terminal; `y` is yes.
 - **Several actions at once**, e.g. a monitor on each board and a build, but not the same one twice
-  (`monitor xiao-1 is running: wait until it ends`). Their questions come one at a time, each with the action that
-  asks: `asked by: run flash hello_world on xiao-1`.
-- **A port is used by one action of this TUI at a time.** An action on a board whose monitor runs in this TUI says
-  so and asks: `The port is used here by monitor xiao-1: it will be stopped (its saved output stays).` A yes stops
-  the monitor, then the action runs; a no changes nothing. Any other action on the port is refused:
-  `port ... is in use here by ...: wait until it ends`.
-- **`q`** while actions run asks once whether to stop all of them and quit.
+  (`monitor xiao-1 is running: wait until it ends`). Their questions come one at a time, each with the action that asks:
+  `asked by: run flash hello_world on xiao-1`.
+- **With options** (`R` for a run, `o` for a monitor): the arguments after `--`, saving the output, a time after which
+  it stops; for a monitor also a restart first. The window remembers them for this command, script or board until you
+  quit. An empty field of arguments means no arguments, not `default_args`. A pipeline has no options here: they are in
+  its file.
+- **The programs get no input.** A script that asks something must be run in a terminal.
+- **The mark of a tile** says how it goes: `…` runs, `↻` waits for its board, `✓` done, `✗` failed, `■` stopped.
+- A tile keeps the last 10 000 lines. For the whole output save it to a file ([saving](#saving-the-output)).
+- **Enter on a command** shows its steps as written in the file, and every folder it uses with the place that gives it.
 
-### Boards
+### The monitor in the TUI
 
-- **Details** (Enter, a double click): name, type with what it means, its role and its extra roles, state, port,
-  maker, USB IDs, how the board is identified, and your note. **The identifier is hidden:** Show id (`i`) shows it
-  in this window only, and the log gets `board id shown on screen: NAME`, without the identifier. With `--debug`
-  it is shown at once.
-- **Set role**, **Extra roles**, **Edit note**, **Remove** in the details. Extra roles only for a board with a
-  role, with the other roles to tick. Remove asks first, with No focused.
-- **A new role where a role is chosen:** Set role and Add board list the roles defined, with what they mean, and
-  `+ new role` at the end: its name and what it means, then the board gets it.
-- **Add board** (`a`, or in the details): a new board that presents itself, with its name and a role from the
-  list. A board that does not present itself is added in the command line, with `--id`
-  ([adding boards](#adding-boards)).
+It is the same monitor as in the command line ([the monitor](#the-monitor)), at 115200 baud. Two things it does by
+itself:
 
-### Roles in the TUI
+- **It waits for its board.** When the board goes away (a cable, a restart), the tile gets `↻`, and the monitor goes on
+  when the board is back. How long it waits at most says `[monitor] reconnect` of
+  [config.toml](#the-user-configuration-configfamiliarconfigtoml); when not set, there is no limit.
+- **It gives its port to another action.** When you flash a board whose monitor runs here, familiar says so before its
+  question: `The port is used here by monitor xiao-1: it will wait, and go on when this ends.` After the flash the
+  monitor goes on in the same tile, also when the flash failed. With a pipeline it waits for the end of the whole
+  pipeline.
 
-The menu Roles: **Show the roles** (as `familiar role list`), **Add a role**, **What a role means** and **Remove a
-role**; the last two for the roles of the profile only (those of the project change in its file).
+`s` ends the monitor for good, also while it waits. The first lines a board writes after a flash may be lost, because
+the monitor comes back a moment later; `M` shows the whole start.
 
-### Commands
+Only a monitor gives its port up. When another action uses it, e.g. a flash, the second one is refused:
+`port ... is in use here by ...: wait until it ends`. A `familiar board monitor` in another terminal is stopped, after
+your yes, and does not come back.
 
-Enter on a command shows its help, group, variant and board, its steps as written in the file (with the values
-not filled in), and every path it uses: where the folder is, which place gives it (the default, the project, the
-profile, `--path`), and `no such folder yet` when it is not there.
+### Tiles and tabs
 
-### Profiles
+- **A tile** is the output of one action. A click chooses it (or Tab), and `s`, `x`, `t`, `z` work on it: its frame has
+  another colour. The arrows, Page Up and Page Down scroll it. A tile closes only after its action has ended.
+- **A tab** is a group of tiles. `0: Main` has the panels and is always there. The others, at most nine, have the whole
+  window for their tiles, and go when their last tile is closed.
+- **`t` moves a tile** to another tab or to a new one, e.g. `monitors`; what runs in it goes on. The name may be empty:
+  then the tab has only its number.
+- **The dot** at a tab: something runs in it. A red one: something failed; it blinks until you go there.
+- Going to another tab, or a zoom, stops nothing.
 
-- **Switch profile** (`p`): another profile for this window only; other windows and terminals keep theirs (a
-  profile is never switched for the whole system). Not while an action runs. `--config` and `--path` of the start
-  do not carry over: the new profile decides. The log of each profile gets the switch.
-- **Set a folder** puts a folder in `[paths]` of the profile, as `familiar profile path`; the commands use it at
-  once. An empty folder takes the path away.
-- **Show the profile**: why it was chosen, its files, its log and its paths.
+### Scripts and pipelines in the TUI
+
+**Scripts** (`c`): `r` runs the highlighted one, `R` with arguments and options, `d` shows what would run. When the
+panel is empty because no folder is set, give one in Settings → Paths, `+ new path`, with the name `scripts`.
+
+**Pipelines** (`c` again): `r` runs the highlighted one after one question, `d` shows every step and its boards. Enter
+shows what each step runs, and its history.
+
+A pipeline has a tab of its own. One tile shows its whole course and the summary at the end. Steps that work at once
+(`parallel`) also have a tile for each board or pipeline. `s` on any of these tiles stops the whole pipeline.
+
+**A new pipeline:** Project → New pipeline.
+
+1. Give its name and what it does.
+2. **Add step**, and choose what it does: a command, the monitor, a script or another pipeline. Left and Right change
+   the tab, Enter chooses.
+3. Fill in its fields: the variant, the board, the arguments, the times, whether to save the output. **You choose a
+   board, but the file gets its role**: the step will work on every connected board with this role, and the window names
+   them. A board without a role is not on the list.
+4. `start together with the step before` puts the step in one group with it (`parallel`); the list shows it with a `+`.
+5. Enter changes a step, Delete removes it, the buttons Up and Down move it.
+6. **Save** checks everything, shows what will be written, and asks. With an error the window stays, with all you typed.
+
+Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
+
+### Boards in the TUI
+
+- **Details** (Enter): name, type, roles, note, state, port, maker, USB IDs, the last run, and how the board is
+  identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets
+  `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
+- **The buttons in the details:** Set role, Extra roles (only for a board that has a role), Edit note, Rename, Remove,
+  History. After a new name the roles in every profile follow it. Remove asks first.
+- **A new role where a role is chosen:** `+ new role` at the end of the list asks for its name and what it means, and
+  the board gets it.
+- **Add a board** (`a`, or in the details): its name, and a role from the list. A board that does not present itself is
+  added in the command line, with `--id` ([adding boards](#adding-boards)).
+- **The history** (`h`): what was done with the board in this project, and in the other tab in all of them, the last 100
+  in each ([the history](#the-history-of-the-boards)).
+
+### The project and the library
+
+- **Project → Show the project**, or a click on the project at the top: the card ([the card](#the-card-of-the-project))
+  in tabs: overview, devices, parts, roles and boards, documents, notes. A tab with nothing in it is not shown. Enter on
+  a device shows its parts and the drawing of its connections; Left and Right scroll a wide one.
+- **Project → Create a configuration** asks for a folder and makes `familiar.toml` there. When this TUI already works
+  with another file, it offers to create a profile for the new one.
+- **Project → Outputs** lists the folders the commands have made, with their size. Tick the ones to remove; it asks
+  first. Not while a command runs; a monitor does not matter.
+- **Library** ([the library](#the-library)): the tabs Boards and Modules. What you type searches both, and the name of
+  each tab says how many were found. Up and Down choose, Enter shows where it is used. A tab Warnings is there only when
+  a file cannot be read.
+
+### Profiles and settings
+
+- **Switch profile** (`p`): another profile for this window only; other windows and terminals keep theirs. Not while an
+  action runs. `--config` and `--path` of the start do not carry over: the new profile decides. The log of each profile
+  gets the switch.
+- **Settings → Paths**: every folder with the place that sets it. Enter changes one, `+ new path` adds one. `save` and
+  `history` are for every profile (`config.toml`), and they do not change while an action runs; the others are for this
+  profile. The folder must be there; an empty field takes away what was set. The TUI uses the change at once.
+- **Check the configuration** and **Check the setup (doctor)** read the configuration files again first, so not while an
+  action runs.
 
 ### The command line and the TUI
 
-The same core under both, so the same rules, questions and log; some things only one of them does.
+The same core is under both, so the rules, questions and log are the same; some things only one of them does.
 
 | What | Command line | TUI |
 |---|---|---|
 | Run a command, dry run | `run`, `run --dry-run` | `r`, `d` |
-| Arguments after `--` | yes | no: `default_args` |
-| `--save`, `--duration` | yes | no |
-| Several actions at once | one in each terminal | yes, in tabs or tiles |
+| Arguments after `--`, `--save`, `--duration` | yes | `R`; for a monitor `o` |
+| Several actions at once | one in each terminal | yes, in tiles and tabs |
+| A program that asks something | yes | no: it gets no input |
+| The scripts | `script list`, `script run` | the panel Scripts (`c`) |
+| The pipelines: list, run | `pipeline list`, `pipeline run` | the panel Pipelines (`c`) |
+| A new pipeline | `pipeline create` | Project → New pipeline |
+| The history of the pipelines | `pipeline history` | Enter on a pipeline; Boards → History |
 | The monitor, with a restart | `board monitor`, `--reset` | `m`, `M` |
-| The boards | `board list [--all]` | the Boards panel, read again by itself |
-| The details of a board, its identifier | `board list`; the identifier with `--debug` | Enter; Show id |
+| The monitor waits for its board | with `--reconnect` | always |
+| The speed of the port | `--baud` | 115200 |
+| The boards | `board list [--all]` | the panel Boards, read again by itself |
+| The identifier of a board | `board list` for an unknown one; for yours it is in `boards.toml` | Enter, Show id |
 | Add a board that presents itself | `board add` | `a` |
 | Add a board that does not present itself | `board add --id` | no |
-| Rename a board | `board rename` | no |
-| Remove a board | `board remove` | `Delete` |
+| Read the identifier | `board identify` | no |
+| Rename, remove a board, its note | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
 | The role and the extra roles of a board | `board role` | Set role, Extra roles |
 | A board by its role | `--role`, `--extra` | the highlighted board |
-| The roles: list, add, what they mean, remove | `role ...` | the menu Roles |
-| A note | `board note` | Edit note |
-| Read the identifier | `board identify` | no |
+| The history of the boards | `board history` | `h`; Boards → History |
 | The board types | `board types` | the type in the details of a board |
-| The profiles: list, create | `profile list`, `profile create` | the list in Switch profile (`p`); create: no |
+| The roles: list, add, what they mean, remove | `role ...` | the menu Roles |
+| The project, the library | `project`, `library` | Project → Show the project; Library |
+| A new configuration | `config init` | Project → Create a configuration |
+| The profiles: list, create, show | `profile list`, `create`, `show` | `p`; the menu Profile |
 | Another profile | `--profile`, for one run | `p`, for the window |
-| Show the profile, a folder in `[paths]` | `profile show`, `profile path` | Show the profile, Set a folder |
-| Trust | `config trust` | Trust the configuration |
-| Check the configuration, the environment | `config check`, `doctor` | no |
-| The outputs | `output list`, `output remove` | what is built, in the Variants panel; remove: no |
-| The scripts | `script list`, `script run` | no |
+| The folders | `profile path`, `config path` | Settings → Paths |
+| Trust, the check, the doctor | `config trust`, `config check`, `doctor` | the menu Settings |
+| The outputs | `output list`, `output remove` | Project → Outputs |
 | JSON | `--json` | no |
-| Answers for scripts | `--yes` | no: the dialogs ask |
+| Answers for scripts | `--yes` | no: the windows ask |
 
 ## 11. The log of a profile
 

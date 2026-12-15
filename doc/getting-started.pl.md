@@ -1622,7 +1622,7 @@ run = 'cd "{builds}/{app.name}" && west espressif monitor -p "{port}" --enable-a
 
 ## 10. TUI
 
-TUI to drugi widok tego samego familiar: te same profile, pliki konfiguracji, płytki, zaufanie, ostrzeżenia i log
+TUI to okno w terminalu nad tym samym familiar: te same profile, pliki konfiguracji, płytki, zaufanie, ostrzeżenia i log
 co w wierszu poleceń. Wymaga Textual ([instalacja](#2-instalacja)).
 
 ```sh
@@ -1630,118 +1630,254 @@ familiar tui     # albo samo familiar, z [familiar] mode = "tui" w konfiguracji 
 familiar cli     # pomoc wiersza poleceń, także z mode = "tui"
 ```
 
-Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
+### Pierwsze kroki w TUI
+
+Uruchom je w katalogu projektu. Aktywny jest panel Commands, więc klawisze działają od razu:
+
+1. Strzałki w górę i w dół wybierają polecenie. Pod nim są jego warianty: Tab przechodzi do nich, można też kliknąć.
+2. Dla polecenia, które działa na płytce, wybierz płytkę w panelu Boards po lewej.
+3. `d` pokazuje, co by ruszyło, i nic nie uruchamia.
+4. `r` uruchamia. familiar zadaje te same pytania co w terminalu; wyjście pojawia się w kaflu na dole.
+5. `m` otwiera monitor podświetlonej płytki, w osobnym kaflu.
+6. `s` zatrzymuje to, co działa w wybranym kaflu, `x` zamyka kafel, `q` kończy TUI.
+
+`F2` otwiera menu, a `F1` pokazuje wszystkie klawisze. Wszystko działa też myszą: kliknięcie wybiera, podwójne
+kliknięcie pokazuje szczegóły.
 
 ### Okno
 
-- **Pasek menu:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
-  Set a folder), Roles (Show the roles, Add a role, What a role means, Remove a role), View (Refresh, Tabs or
-  tiles), Help (Keys). Po prawej: profil tego okna.
-- **Boards:** nazwa, typ, rola, stan, port i początek notatki, w sekcjach: connected, busy, unknown, not connected
-  (sekcja jest widoczna tylko wtedy, gdy ma płytki). Płytki są czytane od nowa same co `[tui] boards_refresh`
-  (domyślnie `2s`) i po F5. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` dla innego programu,
-  `busy (monitor here)` albo `busy (flash here)` dla akcji tego TUI.
-- **Commands:** w swoich grupach ([grupy](#grupy)), tak jak wypisuje je `familiar run`.
-- **Variants** podświetlonego polecenia, z tym, co jest zbudowane (czas, rozmiar) albo gotowe do użycia.
-- **Wyjście:** zakładka dla każdego uruchomienia, próby (dry run) i monitora, ze znakiem: `…` działa, `✓` zrobione,
-  `✗` nieudane (albo płytka zniknęła), `■` zatrzymane. Zakładka trzyma ostatnie 10 000 linii; całe wyjście tylko
-  z `--save`, w wierszu poleceń.
+**Pasek na górze:**
+
+- `≡ Menu` ([menu](#menu)).
+- Karty: `0: Main` z panelami i pozostałe, jeśli są ([kafle i karty](#kafle-i-karty)).
+- Po prawej: profil (kliknięcie go przełącza), projekt (kliknięcie go pokazuje), liczba podłączonych płytek i liczba
+  działających akcji. W wąskim oknie część z nich znika.
+
+**Panele**, w karcie Main:
+
+- **Boards**, po lewej: nazwa, typ, rola, stan, port, początek notatki i ostatnie uruchomienie, w sekcjach: connected,
+  busy, unknown, not connected. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` to inny program,
+  `busy (monitor here)` to akcja tego TUI.
+- **Po prawej jeden z trzech**, zmieniany przez `c` albo kliknięcie w tytuł:
+  - **Commands** w swoich grupach ([grupy](#grupy)), a pod nimi **Variants**: co jest zbudowane (czas, rozmiar) albo
+    gotowe;
+  - **Scripts**: ostatnio używane, potem każdy katalog ([skrypty](#skrypty)); pod nimi to, co podświetlony skrypt mówi o
+    sobie;
+  - **Pipelines**: każdy z tym, jak się ostatnio skończył, a pod nimi jego kroki ([pipeline'y](#pipeliney)).
+
+**Wyjście**, na dole: kafel dla każdego uruchomienia, próby na sucho i monitora.
+
+**Co i kiedy jest czytane od nowa.** Płytki są czytane same co `[tui] boards_refresh` (2 sekundy, gdy nie jest
+ustawione). `F5` czyta też to, co jest zbudowane, skrypty i to, jak ostatnio skończyły się pipeline'y. **Po ręcznej
+zmianie pliku konfiguracji** (`familiar.toml`, `pipelines.toml`, profil) `F5` nie wystarczy: wybierz Settings → Check
+the configuration. Czyta pliki od nowa i TUI od razu ich używa; gdy plik jest błędny, pokazuje dlaczego i działa dalej z
+tym, co miało.
+
+### Menu
+
+Otwiera je `F2` albo kliknięcie. Strzałki w górę i w dół wybierają, w prawo albo Enter wchodzi, w lewo wraca, Esc
+zamyka.
+
+| Menu | Pozycja | Co robi |
+|---|---|---|
+| Project | Show the project | Karta projektu ([niżej](#projekt-i-biblioteka)). |
+| | Create a configuration | Nowy `familiar.toml`, jak `familiar config init`. |
+| | New pipeline | Okno, które tworzy pipeline ([niżej](#skrypty-i-pipeliney-w-tui)). |
+| | Outputs (list, remove) | Katalogi utworzone przez polecenia, do zaznaczenia i usunięcia. |
+| Profile | Show the profile | Dlaczego został wybrany, jego pliki, log i ścieżki. |
+| | Switch profile | Inny profil, tylko dla tego okna (`p`). |
+| | Create a profile | Jak `familiar profile create`; potem pyta, czy się na niego przełączyć. |
+| Roles | Show the roles | Każda rola, co znaczy i które płytki ją mają. |
+| | Add a role, What a role means, Remove a role | Role profilu. Role projektu zmienia się w jego pliku. |
+| Boards | History | Co robiono ze wszystkimi płytkami i jak skończyły się pipeline'y. |
+| Library | | Twoje płytki i moduły ze wszystkich twoich projektów ([niżej](#projekt-i-biblioteka)). |
+| View | Refresh, Zoom the output, Move the output to a tab, Close what ended, Scripts, pipelines | To samo co `F5`, `z`, `t`, `X`, `c`. |
+| | Rename the tab | Nowa nazwa pokazanej karty (nie dla Main). |
+| Settings | Paths | Każdy katalog używany przez familiar, gdzie jest ustawiony, i jego zmiana. |
+| | Check the configuration | Czyta pliki konfiguracji od nowa i je pokazuje, jak `familiar config check`. |
+| | Trust the configuration | Jak `familiar config trust`. |
+| | Check the setup (doctor) | Jak `familiar doctor`. |
+| Help | Keys, About familiar | Wszystkie klawisze (`F1`); wersja i licencja. |
+| Quit | | Jak `q`. |
 
 ### Klawisze
 
+Klawisze działające na podświetlonym wierszu (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`) nic nie robią, gdy
+paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
+
 | Klawisz | Co robi |
 |---|---|
-| `r` | Uruchamia podświetlone polecenie: jego podświetlony wariant, na podświetlonej płytce (polecenie z `board = true`). |
-| `d` | Próba (dry run): co zostałoby uruchomione, w nowej zakładce; nic nie rusza. |
-| `m`, `M` | Monitor podświetlonej płytki, w nowej zakładce; nigdy nie restartuje płytki. `M` (Shift+m): najpierw restart, po twoim „tak”, jak `--reset`. |
-| `s` | Zatrzymuje akcję wybranej zakładki albo kafla, tak jak Ctrl+C w terminalu. |
-| `x` | Zamyka wybraną zakładkę albo kafel (nie w trakcie działania). |
-| `v` | Wyjście jako zakładki albo jako kafle w dwóch kolumnach; kliknięcie wybiera kafel. |
-| `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji, z rolą. |
+| **Ogólne** | |
+| `q` | Kończy TUI. Gdy działają akcje, pyta raz, czy zatrzymać je wszystkie. |
+| `F1`, `F2`, `F5` | Klawisze; menu; odświeżenie. |
+| `p` | Przełącza profil tego okna (nie w trakcie działania akcji). |
+| `Tab`, `Shift+Tab` | Następny element, poprzedni. |
+| `Enter`, podwójne kliknięcie | Szczegóły płytki, polecenia, skryptu albo pipeline'u. |
+| `Esc` | Zamyka menu albo okno. |
+| **Uruchamianie** | |
+| `c` | Po prawej Commands, potem Scripts, potem Pipelines. |
+| `r` | Uruchamia podświetlone polecenie (jego podświetlony wariant, na podświetlonej płytce), skrypt albo pipeline. |
+| `R` | Uruchamia polecenie albo skrypt z opcjami (Shift+r). |
+| `d` | Próba na sucho: co by ruszyło, w nowym kaflu; nic nie rusza. |
+| `s` | Zatrzymuje akcję wybranego kafla, tak jak Ctrl+C w terminalu. |
+| **Płytki** | |
+| `m` | Monitor podświetlonej płytki; nigdy nie restartuje płytki. |
+| `M` | Monitor, a najpierw restart płytki, po twoim „tak”, jak `--reset` (Shift+m). |
+| `o` | Monitor z opcjami. |
+| `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji. |
+| `h` | Historia podświetlonej płytki. |
 | `Delete` | Usuwa podświetloną płytkę z twojej kolekcji (najpierw pyta). |
-| `p` | Przełącza profil tego okna. |
-| `Enter`, podwójne kliknięcie | Na płytce: jej szczegóły, role i notatka; na poleceniu: co uruchamia, gdzie są jego skrypty i buildy. |
-| `F5`, `F1`, `q` | Odświeżenie; klawisze; wyjście. |
-| `Tab`, `Esc` | Następny element; zamyka menu albo okno dialogowe. |
+| **Widok** | |
+| `0` do `9` | Pokazuje kartę z tym numerem. |
+| `z` | Wybrany kafel w całym oknie; znowu `z`: powrót. |
+| `t` | Przenosi wybrany kafel do innej karty albo do nowej. |
+| `x`, `X` | Zamyka wybrany kafel; zamyka wszystkie zakończone kafle karty (Shift+x). |
 
-### Uruchomienia i monitory
+### Uruchomienia w TUI
 
-- **Te same pytania co w terminalu**, jako okna dialogowe: zaufanie, co stanie się z płytką, która płytka albo
-  który wariant. Fokus ma `No`, a `Esc` to „nie”, jak `[y/N]` w terminalu.
+- **Te same pytania co w terminalu**, jako okna: zaufanie, co stanie się z płytką, który wariant. Aktywne jest `No`, a
+  `Esc` to „nie”, jak `[y/N]` w terminalu; `y` to „tak”.
 - **Kilka akcji naraz**, np. monitor na każdej płytce i build, ale nie ta sama dwa razy
   (`monitor xiao-1 is running: wait until it ends`). Ich pytania przychodzą po kolei, każde z akcją, która pyta:
   `asked by: run flash hello_world on xiao-1`.
-- **Z portu korzysta naraz jedna akcja tego TUI.** Akcja na płytce, której monitor działa w tym TUI, mówi o tym
-  i pyta: `The port is used here by monitor xiao-1: it will be stopped (its saved output stays).` „Tak”
-  zatrzymuje monitor i akcja rusza; „nie” niczego nie zmienia. Każda inna akcja na tym porcie jest odrzucana:
-  `port ... is in use here by ...: wait until it ends`.
-- **`q`**, gdy działają akcje, pyta raz, czy zatrzymać je wszystkie i wyjść.
+- **Z opcjami** (`R` dla uruchomienia, `o` dla monitora): argumenty po `--`, zapis wyjścia, czas, po którym się
+  zatrzyma; dla monitora także restart na początku. Okno pamięta je dla tego polecenia, skryptu albo płytki do
+  zamknięcia TUI. Puste pole argumentów oznacza brak argumentów, a nie `default_args`. Pipeline nie ma tu opcji: są w
+  jego pliku.
+- **Programy nie dostają wejścia.** Skrypt, który o coś pyta, trzeba uruchomić w terminalu.
+- **Znak na kaflu** mówi, co się dzieje: `…` działa, `↻` czeka na płytkę, `✓` zrobione, `✗` nieudane, `■` zatrzymane.
+- Kafel trzyma ostatnie 10 000 linii. Żeby mieć całe wyjście, zapisz je do pliku ([zapisywanie](#zapisywanie-wyjścia)).
+- **Enter na poleceniu** pokazuje jego kroki tak, jak są zapisane w pliku, i każdy używany katalog z miejscem, które go
+  podaje.
 
-### Płytki
+### Monitor w TUI
 
-- **Szczegóły** (Enter, podwójne kliknięcie): nazwa, typ z tym, co znaczy, jej rola i role dodatkowe, stan, port,
-  producent, identyfikatory USB, sposób rozpoznawania płytki i twoja notatka. **Identyfikator jest ukryty:**
-  Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje `board id shown on screen: NAZWA`, bez
-  identyfikatora. Z `--debug` jest widoczny od razu.
-- **Set role**, **Extra roles**, **Edit note**, **Remove** w szczegółach. Extra roles tylko dla płytki z rolą, z
-  pozostałymi rolami do zaznaczenia. Remove najpierw pyta, z fokusem na No.
-- **Nowa rola tam, gdzie wybiera się rolę:** Set role i Add board pokazują zdefiniowane role z tym, co znaczą, a
-  na końcu `+ new role`: jej nazwa i opis, potem płytka ją dostaje.
-- **Add board** (`a` albo w szczegółach): nowa płytka, która się przedstawia, z nazwą i rolą z listy. Płytkę,
-  która się nie przedstawia, dodaje się w wierszu poleceń, z `--id` ([dodawanie płytek](#dodawanie-płytek)).
+To ten sam monitor co w wierszu poleceń ([monitor](#monitor)), z prędkością 115200. Dwie rzeczy robi sam:
 
-### Role w TUI
+- **Czeka na swoją płytkę.** Gdy płytka zniknie (kabel, restart), kafel dostaje `↻`, a monitor działa dalej, gdy płytka
+  wróci. Jak długo najwyżej czeka, mówi `[monitor] reconnect` z
+  [config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml); gdy nie jest ustawione, nie ma limitu.
+- **Oddaje port innej akcji.** Gdy wgrywasz program na płytkę, której monitor działa w tym TUI, familiar mówi o tym
+  przed pytaniem: `The port is used here by monitor xiao-1: it will wait, and go on when this ends.` Po wgraniu monitor
+  działa dalej w tym samym kaflu, także gdy wgranie się nie udało. Przy pipelinie czeka na koniec całego pipeline'u.
 
-Menu Roles: **Show the roles** (jak `familiar role list`), **Add a role**, **What a role means** i **Remove a
-role**; dwie ostatnie tylko dla ról profilu (role projektu zmienia się w jego pliku).
+`s` kończy monitor na dobre, także w czasie czekania. Pierwsze linie, które płytka wypisze po wgraniu, mogą przepaść, bo
+monitor wraca chwilę później; cały start pokazuje `M`.
 
-### Polecenia
+Port oddaje tylko monitor. Gdy używa go inna akcja, np. wgrywanie, druga jest odrzucana:
+`port ... is in use here by ...: wait until it ends`. `familiar board monitor` w innym terminalu jest zatrzymywany, po
+twoim „tak”, i nie wraca.
 
-Enter na poleceniu pokazuje jego opis, grupę, wariant i płytkę, kroki tak, jak są zapisane w pliku (bez
-wstawionych wartości), i każdą ścieżkę, której używa: gdzie jest katalog, które miejsce go podaje (domyślnie,
-projekt, profil, `--path`) i `no such folder yet`, gdy go nie ma.
+### Kafle i karty
 
-### Profile
+- **Kafel** to wyjście jednej akcji. Wybiera go kliknięcie (albo Tab) i na nim działają `s`, `x`, `t`, `z`: jego ramka
+  ma inny kolor. Strzałki, Page Up i Page Down go przewijają. Kafel można zamknąć dopiero, gdy jego akcja się skończy.
+- **Karta** to grupa kafli. `0: Main` ma panele i jest zawsze. Pozostałe, najwyżej dziewięć, mają na kafle całe okno i
+  znikają po zamknięciu ostatniego.
+- **`t` przenosi kafel** do innej karty albo do nowej, np. `monitors`; to, co w nim działa, działa dalej. Nazwa może być
+  pusta: wtedy karta ma tylko numer.
+- **Kropka** przy karcie: coś w niej działa. Czerwona: coś się nie udało; miga, dopóki tam nie przejdziesz.
+- Przejście do innej karty ani powiększenie niczego nie zatrzymuje.
 
-- **Switch profile** (`p`): inny profil tylko dla tego okna; inne okna i terminale zostają przy swoich (profil
-  nigdy nie jest przełączany dla całego systemu). Nie w trakcie działania akcji. `--config` i `--path` z
-  uruchomienia nie przechodzą dalej: decyduje nowy profil. Log każdego z profili dostaje wpis o przełączeniu.
-- **Set a folder** wpisuje katalog do `[paths]` profilu, jak `familiar profile path`; polecenia używają go od razu.
-  Pusty katalog usuwa ścieżkę.
-- **Show the profile**: dlaczego został wybrany, jego pliki, log i ścieżki.
+### Skrypty i pipeline'y w TUI
+
+**Skrypty** (`c`): `r` uruchamia podświetlony, `R` z argumentami i opcjami, `d` pokazuje, co by ruszyło. Gdy panel jest
+pusty, bo żaden katalog nie jest ustawiony, podaj go w Settings → Paths, `+ new path`, z nazwą `scripts`.
+
+**Pipeline'y** (znowu `c`): `r` uruchamia podświetlony po jednym pytaniu, `d` pokazuje każdy krok i jego płytki. Enter
+pokazuje, co uruchamia każdy krok, i historię pipeline'u.
+
+Pipeline ma swoją kartę. Jeden kafel pokazuje cały przebieg, a na końcu podsumowanie. Kroki, które działają naraz
+(`parallel`), mają też kafel na każdą płytkę albo pipeline. `s` na dowolnym z tych kafli zatrzymuje cały pipeline.
+
+**Nowy pipeline:** Project → New pipeline.
+
+1. Podaj nazwę i to, co pipeline robi.
+2. **Add step** i wybierz, co robi krok: polecenie, monitor, skrypt albo inny pipeline. Strzałki w lewo i w prawo
+   zmieniają zakładkę, Enter wybiera.
+3. Wypełnij pola: wariant, płytkę, argumenty, czasy, zapis wyjścia. **Wybierasz płytkę, ale do pliku trafia jej rola**:
+   krok ruszy na każdej podłączonej płytce z tą rolą, a okno je wymienia. Płytki bez roli nie ma na liście.
+4. `start together with the step before` łączy krok z poprzednim w jedną grupę (`parallel`); lista pokazuje go z `+`.
+5. Enter zmienia krok, Delete go usuwa, przyciski Up i Down go przesuwają.
+6. **Save** wszystko sprawdza, pokazuje, co zostanie zapisane, i pyta. Przy błędzie okno zostaje, ze wszystkim, co w nim
+   jest.
+
+Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeliney)).
+
+### Płytki w TUI
+
+- **Szczegóły** (Enter): nazwa, typ, role, notatka, stan, port, producent, identyfikatory USB, ostatnie uruchomienie i
+  sposób rozpoznawania płytki. **Identyfikator jest ukryty:** Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje
+  `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug` jest widoczny od razu.
+- **Przyciski w szczegółach:** Set role, Extra roles (tylko dla płytki, która ma rolę), Edit note, Rename, Remove,
+  History. Po zmianie nazwy role we wszystkich profilach idą za nią. Remove najpierw pyta.
+- **Nowa rola tam, gdzie wybiera się rolę:** `+ new role` na końcu listy pyta o jej nazwę i opis, a płytka ją dostaje.
+- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy. Płytkę, która się nie przedstawia, dodaje się w
+  wierszu poleceń, z `--id` ([dodawanie płytek](#dodawanie-płytek)).
+- **Historia** (`h`): co robiono z płytką w tym projekcie, a w drugiej zakładce we wszystkich, po 100 ostatnich wpisów
+  ([historia](#historia-płytek)).
+
+### Projekt i biblioteka
+
+- **Project → Show the project** albo kliknięcie projektu na górze: karta projektu ([karta](#karta-projektu)) w
+  zakładkach: przegląd, urządzenia, części, role i płytki, dokumenty, notatki. Pustej zakładki nie widać. Enter na
+  urządzeniu pokazuje jego części i rysunek połączeń; szeroki rysunek przewijają strzałki w lewo i w prawo.
+- **Project → Create a configuration** pyta o katalog i tworzy w nim `familiar.toml`. Gdy to TUI działa już z innym
+  plikiem, proponuje utworzenie profilu dla nowego.
+- **Project → Outputs** wypisuje katalogi utworzone przez polecenia, z rozmiarem. Zaznacz te do usunięcia; najpierw
+  pyta. Nie w trakcie działania polecenia; monitor nie przeszkadza.
+- **Library** ([biblioteka](#biblioteka)): zakładki Boards i Modules. To, co wpisujesz, szuka w obu, a nazwa każdej
+  zakładki mówi, ile znaleziono. Strzałki w górę i w dół wybierają, Enter pokazuje, gdzie to jest używane. Zakładka
+  Warnings jest tylko wtedy, gdy jakiegoś pliku nie da się przeczytać.
+
+### Profile i ustawienia
+
+- **Switch profile** (`p`): inny profil tylko dla tego okna; inne okna i terminale zostają przy swoich. Nie w trakcie
+  działania akcji. `--config` i `--path` z uruchomienia nie przechodzą dalej: decyduje nowy profil. Log każdego z
+  profili dostaje wpis o przełączeniu.
+- **Settings → Paths**: każdy katalog z miejscem, które go ustawia. Enter zmienia, `+ new path` dodaje. `save` i
+  `history` są dla wszystkich profili (`config.toml`) i nie zmieniają się w trakcie działania akcji; pozostałe są dla
+  tego profilu. Katalog musi istnieć; puste pole usuwa to, co było ustawione. TUI używa zmiany od razu.
+- **Check the configuration** i **Check the setup (doctor)** najpierw czytają pliki konfiguracji od nowa, więc nie w
+  trakcie działania akcji.
 
 ### Wiersz poleceń i TUI
 
-Pod oboma jest ten sam rdzeń, więc te same zasady, pytania i log; niektóre rzeczy robi tylko jeden z nich.
+Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektóre rzeczy robi tylko jeden z nich.
 
 | Co | Wiersz poleceń | TUI |
 |---|---|---|
 | Uruchomienie polecenia, próba na sucho | `run`, `run --dry-run` | `r`, `d` |
-| Argumenty po `--` | tak | nie: `default_args` |
-| `--save`, `--duration` | tak | nie |
-| Kilka akcji naraz | po jednej w każdym terminalu | tak, w zakładkach albo kaflach |
+| Argumenty po `--`, `--save`, `--duration` | tak | `R`; dla monitora `o` |
+| Kilka akcji naraz | po jednej w każdym terminalu | tak, w kaflach i kartach |
+| Program, który o coś pyta | tak | nie: nie dostaje wejścia |
+| Skrypty | `script list`, `script run` | panel Scripts (`c`) |
+| Pipeline'y: lista, uruchomienie | `pipeline list`, `pipeline run` | panel Pipelines (`c`) |
+| Nowy pipeline | `pipeline create` | Project → New pipeline |
+| Historia pipeline'ów | `pipeline history` | Enter na pipelinie; Boards → History |
 | Monitor, z restartem | `board monitor`, `--reset` | `m`, `M` |
-| Płytki | `board list [--all]` | panel Boards, czytany od nowa sam |
-| Szczegóły płytki, jej identyfikator | `board list`; identyfikator z `--debug` | Enter; Show id |
+| Monitor czeka na swoją płytkę | z `--reconnect` | zawsze |
+| Prędkość portu | `--baud` | 115200 |
+| Płytki | `board list [--all]` | panel Boards, sam czytany od nowa |
+| Identyfikator płytki | `board list` dla nieznanej; dla twojej jest w `boards.toml` | Enter, Show id |
 | Dodanie płytki, która się przedstawia | `board add` | `a` |
 | Dodanie płytki, która się nie przedstawia | `board add --id` | nie |
-| Zmiana nazwy płytki | `board rename` | nie |
-| Usunięcie płytki | `board remove` | `Delete` |
+| Odczyt identyfikatora | `board identify` | nie |
+| Zmiana nazwy, usunięcie płytki, jej notatka | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
 | Rola i role dodatkowe płytki | `board role` | Set role, Extra roles |
 | Płytka według roli | `--role`, `--extra` | podświetlona płytka |
-| Role: lista, dodanie, opis, usunięcie | `role ...` | menu Roles |
-| Notatka | `board note` | Edit note |
-| Odczyt identyfikatora | `board identify` | nie |
+| Historia płytek | `board history` | `h`; Boards → History |
 | Typy płytek | `board types` | typ w szczegółach płytki |
-| Profile: lista, utworzenie | `profile list`, `profile create` | lista w Switch profile (`p`); utworzenie: nie |
+| Role: lista, dodanie, opis, usunięcie | `role ...` | menu Roles |
+| Projekt, biblioteka | `project`, `library` | Project → Show the project; Library |
+| Nowa konfiguracja | `config init` | Project → Create a configuration |
+| Profile: lista, utworzenie, pokazanie | `profile list`, `create`, `show` | `p`; menu Profile |
 | Inny profil | `--profile`, na jedno uruchomienie | `p`, dla okna |
-| Pokazanie profilu, katalog w `[paths]` | `profile show`, `profile path` | Show the profile, Set a folder |
-| Zaufanie | `config trust` | Trust the configuration |
-| Sprawdzenie konfiguracji, środowiska | `config check`, `doctor` | nie |
-| Wyniki | `output list`, `output remove` | co jest zbudowane, w panelu Variants; usuwanie: nie |
-| Skrypty | `script list`, `script run` | nie |
+| Katalogi | `profile path`, `config path` | Settings → Paths |
+| Zaufanie, sprawdzenie, doctor | `config trust`, `config check`, `doctor` | menu Settings |
+| Wyniki | `output list`, `output remove` | Project → Outputs |
 | JSON | `--json` | nie |
-| Odpowiedzi dla skryptów | `--yes` | nie: pytają okna dialogowe |
+| Odpowiedzi dla skryptów | `--yes` | nie: pytają okna |
 
 ## 11. Log profilu
 
