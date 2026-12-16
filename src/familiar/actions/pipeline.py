@@ -177,16 +177,17 @@ def _fits(name, step, roles, extra):
 
 
 def _connected(ctx, collection, wanted):
-    """{name of a board: its port, the first of several}. wanted: the names the pipeline may use. A board
+    """{name of a board: its ports}. wanted: the names the pipeline may use. A board
     that does not present itself is asked about once, not at every step; only when it may be one of those."""
     known_types, found, unsure = board.types(ctx), {}, []
-    for port, *_ in boards.by_device(boards.scan()):
-        known = boards.board_of(port, collection)
+    for ports in boards.by_device(boards.scan()):
+        known = boards.board_of(ports[0], collection)
         if known is not None:
-            found[known.name] = port
+            found[known.name] = ports
         else:
-            unsure.append(port)
-    for port in unsure:
+            unsure.append(ports)
+    for ports in unsure:
+        port = ports[0]
         names = [b.name for b in boards.candidates(port, collection, known_types)
                  if b.name in wanted and b.name not in found]
         if not names:
@@ -194,7 +195,7 @@ def _connected(ctx, collection, wanted):
         index = ctx.ui.choose(f"Which board is on {port.device}? (it does not present itself)",
                               names + ["none of these"], "run the steps one by one, with --board NAME")
         if index < len(names):
-            found[names[index]] = port
+            found[names[index]] = ports
     return found
 
 
@@ -240,7 +241,12 @@ def _endless(proj, step):
 def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     """The PlannedStep of a step on a board: the boards that fit it, or why it cannot run."""
     fitting = [b for b in collection.values() if _fits(b.name, step, roles, extra)]
-    targets = tuple(pick.Target(connected[b.name], b, step.role, roles.get(b.name), tuple(extra.get(b.name, [])))
+    known_types, on_port = board.types(ctx), step.kind == "monitor" or project.uses_port(proj.commands[step.name])
+    ports = {b.name: boards.monitor_port(connected[b.name], b, known_types) for b in fitting if b.name in connected}
+    no_port = [boards.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
+               if on_port and b.name in ports and ports[b.name] is None]
+    targets = tuple(pick.Target(ports[b.name] or connected[b.name][0], b, step.role, roles.get(b.name),
+                                tuple(extra.get(b.name, [])))
                     for b in fitting if b.name in connected)
     missing = tuple(b.name for b in fitting if b.name not in connected)
     problem = None
@@ -248,6 +254,8 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
         problem = f"no connected board with the role {step.role}"
         if not step.extra and any(step.role in extra.get(name, []) for name in connected):
             problem += " as its main one (extra = true: also as an extra one)"
+    elif no_port:
+        problem = "; ".join(no_port)
     elif len(targets) > 1 and step.duration is None and _endless(proj, step) and not step.parallel:
         problem = f"it never ends by itself, so it needs a duration to go on to the next of {len(targets)} boards"
     elif step.reset:

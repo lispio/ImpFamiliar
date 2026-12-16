@@ -291,8 +291,13 @@ def _used(row):
 def _board_lines(row):
     """The line of a connected board; one with several ports has a line for each under it."""
     several = row["ports"] if len(row["ports"]) > 1 else []
+
+    def about(port):
+        words = [word for word in (port["name"], "monitor" if port["monitor"] else None) if word]
+        return f" ({', '.join(words)})" if words else ""
+
     return [_port_text(row) + ("" if several else _used(row)) + _last_run(row) + _note(row)] + [
-        f"    port {p['interface']}: {p['port']}{_used(p)}" for p in several]
+        f"    port {p['interface']}: {p['port']}{about(p)}{_used(p)}" for p in several]
 
 
 def _port_text(row):
@@ -326,6 +331,8 @@ def board_types(ctx, args):
         lines.append(f"{r['name']}  {r['vid']}:{r['pid']}  id: {r['id']}  ({r['source']})  {r['help']}".rstrip())
         if r["id_hint"]:
             lines.append(f"    read the id: {r['id_hint']}")
+        if r["monitor_port"]:
+            lines.append(f"    the monitor opens port {r['monitor_port']}")
     if not rows:
         lines.append(f"no board types: write them in {boards.types_path()} (or [[types]] in the project)")
     ctx.emit(rows, "\n".join(lines))
@@ -391,6 +398,13 @@ def board_note(ctx, args):
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
 
 
+def board_port(ctx, args):
+    data = actions.board.set_port(ctx, args.board, args.number, args.monitor, args.name, args.clear)
+    about = [f"called {data['port_name']}" if data["port_name"] else "without a name",
+             "the monitor opens it" if data["monitor"] else "not the one of the monitor"]
+    ctx.emit(data, f"port {data['port']} of board '{data['name']}': {', '.join(about)}")
+
+
 def board_history(ctx, args):
     events = actions.history.show(ctx, args.name, args.last, args.this_project)
     ctx.emit(events, "\n".join(actions.history.lines(events, with_board=args.name is None))
@@ -431,7 +445,8 @@ _BOARD_PARAMS = (  # which board it works on
     Param("--board", "the board, by its name in the collection", metavar="NAME"),
     Param("--role", "the board with this role in the profile", metavar="ROLE"),
     Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
-    Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
+    Param("--port", "the board on this port, e.g. /dev/ttyACM0; or a port of the board: its number (04) or your name "
+          "for it", metavar="PORT"),
 )
 _OUTPUT_PARAMS = (  # of everything that shows the output of a program or of a board
     Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
@@ -587,6 +602,13 @@ COMMANDS = (
         Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,
               metavar="NOTE"),
         Param("--clear", "take the note away", type=bool),
+    )),
+    Command("board port", "a port of a board with several: the one the monitor opens, your name for it", board_port, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("number", "the number of the port, e.g. 04 (familiar board list shows it)", metavar="PORT"),
+        Param("--monitor", "the monitor opens this port", type=bool),
+        Param("--name", "your name for it: letters, digits, - and _, e.g. logs", metavar="NAME"),
+        Param("--clear", "take its name away, and the choice for the monitor", type=bool),
     )),
     Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
             board_history, (

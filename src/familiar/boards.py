@@ -17,15 +17,18 @@ the same name in both is an error.
     read_id_resets = true           # reading it resets the board (default: true)
     reset = "rts"                   # how familiar board monitor --reset restarts it: "rts" (familiar pulses
                                     # the RTS line, as esptool does), or a command: ["picotool", "reboot", "-f"]
+    monitor_port = "04"             # for a board with several ports: the one the monitor opens
 
 The collection is the user's boards, one list for every project: ~/.config/familiar/boards.toml, written by
-familiar (familiar board add, rename, remove, note), readable only by the user:
+familiar (familiar board add, rename, remove, note, port), readable only by the user:
 
     [[boards]]
     name = "nexus-desk"             # the name the user gives; the logs use only this name
     type = "esp32c6-usb"
     id = "..."                      # the identifier: a USB serial number, a MAC address, ...
     note = "loose USB socket"       # optional: the user's short note (one line); never in the log
+    monitor_port = "04"             # optional: the port the monitor opens; goes before the one of its type
+    port_names = { "04" = "logs" }  # optional: the user's names for its ports
 
 The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.profiles.
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
@@ -35,7 +38,7 @@ board. The name of a port (/dev/ttyACM0) changes; the number of its USB interfac
 """
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from . import config, paths
 from .config import NAME, fail, known, named
@@ -43,15 +46,19 @@ from .errors import ConfigError, UsageError
 from .template import placeholders
 
 _HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
+_INTERFACE = re.compile(r"[0-9a-f]{2}")  # the number of a port of a board
 ID_MODES = ("usb-serial", "ask")
 TYPES_FILE = "board-types.toml"
 BOARDS_FILE = "boards.toml"
 _TYPE_KEYS = {"name": str, "help": str, "vid": str, "pid": str, "id": str, "id_hint": str, "read_id": list,
-              "read_id_resets": bool, "reset": (str, list)}
-_BOARD_KEYS = ("name", "type", "id", "note")  # note is optional
+              "read_id_resets": bool, "reset": (str, list), "monitor_port": str}
+_BOARD_KEYS = ("name", "type", "id", "note", "monitor_port", "port_names")  # from note on: optional
 NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
+
+
+_PORT_NUMBER = 'monitor_port is the number of a port, two digits, e.g. "04" (see: familiar board list)'
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,7 @@ class BoardType:
     read_id_resets: bool
     source: str  # "user" or "project"
     reset: str | tuple | None = None  # "rts", argument templates, or None: familiar cannot reset it
+    monitor_port: str = ""  # the interface of the port the monitor opens, e.g. "04"; "": not said
 
 
 @dataclass(frozen=True)
@@ -74,6 +82,8 @@ class Board:
     type: str
     id: str
     note: str = ""  # the user's short note, "" without one
+    monitor_port: str = ""  # as in BoardType; goes before it
+    port_names: dict = field(default_factory=dict)  # {interface: the user's name for this port}
 
 
 def check_note(note):
@@ -106,6 +116,21 @@ def check_name(name, what="board"):
         raise UsageError(f"invalid {what} name '{name}': use only letters, digits, - and _")
 
 
+def interface_of(text):
+    """The number of a port as familiar writes it ("4" and "04": "04"), or None when text is not one."""
+    number = text.lower().zfill(2)
+    return number if _INTERFACE.fullmatch(number) else None
+
+
+def check_port_name(name):
+    """Why a text cannot be the name of a port, or None."""
+    if not NAME.fullmatch(name):
+        return f"invalid port name '{name}': use only letters, digits, - and _"
+    if interface_of(name):
+        return f"invalid port name '{name}': it looks like the number of a port"
+    return None
+
+
 def looks_like_id(name, board_id=None):
     """Whether a name may be an identifier: names go to the log, identifiers do not."""
     return bool(_LOOKS_LIKE_ID.search(name)) or (board_id is not None and name.casefold() == board_id.casefold())
@@ -134,6 +159,8 @@ def parse_types(path, entries, source):
             fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
         if isinstance(reset, list) and (not reset or not all(isinstance(a, str) for a in reset)):
             fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
+        if "monitor_port" in entry and not _INTERFACE.fullmatch(entry["monitor_port"]):
+            fail(path, where, _PORT_NUMBER)
         for key_name, templates in (("read_id", read_id), ("reset", reset if isinstance(reset, list) else [])):
             for template in templates:
                 for key in placeholders(template):
@@ -142,7 +169,7 @@ def parse_types(path, entries, source):
         types[name] = BoardType(name, entry.get("help", ""), entry["vid"].lower(), entry["pid"].lower(),
                                 entry["id"], entry.get("id_hint", ""), tuple(read_id),
                                 entry.get("read_id_resets", True), source,
-                                tuple(reset) if isinstance(reset, list) else reset)
+                                tuple(reset) if isinstance(reset, list) else reset, entry.get("monitor_port", ""))
     return types
 
 
@@ -199,12 +226,19 @@ def load():
         if entry["id"].casefold() in ids:
             fail(path, where, "its id is used by another board too")
         ids.add(entry["id"].casefold())
-        collection[name] = Board(name, entry["type"], entry["id"], note)
+        monitor, names = entry.get("monitor_port", ""), entry.get("port_names", {})
+        if "monitor_port" in entry and not (isinstance(monitor, str) and _INTERFACE.fullmatch(monitor)):
+            fail(path, where, _PORT_NUMBER)
+        if not isinstance(names, dict) or not all(
+                _INTERFACE.fullmatch(number) and isinstance(text, str) and not check_port_name(text)
+                for number, text in names.items()) or len(set(names.values())) < len(names):
+            fail(path, where, 'port_names are the names of its ports, each one different, e.g. { "04" = "logs" }')
+        collection[name] = Board(name, entry["type"], entry["id"], note, monitor, names)
     return collection
 
 
 def save(collection):
-    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note).",
+    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note, port).",
              "# Changes by hand are kept, comments are not.", "", "[familiar]",
              f"format = {config.toml_string(config.FORMAT_TEXT)}"]
     for board in collection.values():
@@ -212,6 +246,12 @@ def save(collection):
                   f"type = {config.toml_string(board.type)}", f"id = {config.toml_string(board.id)}"]
         if board.note:
             lines.append(f"note = {config.toml_string(board.note)}")
+        if board.monitor_port:
+            lines.append(f"monitor_port = {config.toml_string(board.monitor_port)}")
+        if board.port_names:
+            names = ", ".join(f"{config.toml_string(number)} = {config.toml_string(text)}"
+                              for number, text in sorted(board.port_names.items()))
+            lines.append(f"port_names = {{ {names} }}")
     paths.write_private(boards_path(), "\n".join(lines) + "\n")
 
 
@@ -259,6 +299,34 @@ def board_of(port, collection):
         if board.id.casefold() == port.serial.casefold():
             return board
     return None
+
+
+def _monitor_number(ports, board, types):
+    """The number of the port set for the monitor: for the board, else by its type (for an unknown board: the only type
+    that fits); "" when none is set."""
+    if board is not None:
+        return board.monitor_port or (types[board.type].monitor_port if board.type in types else "")
+    matching = types_of(ports[0], types)
+    return matching[0].monitor_port if len(matching) == 1 else ""
+
+
+def monitor_port(ports, board, types):
+    """The port of a board (ports: all it has now) that the monitor opens: the one set, or the only one. None when it
+    has several and none is set, or when the one set is not there now: never another one instead (why_no_port)."""
+    number = _monitor_number(ports, board, types)
+    if number:
+        return next((p for p in ports if p.interface == number), None)
+    return ports[0] if len(ports) == 1 else None
+
+
+def why_no_port(ports, board, types):
+    """(why monitor_port gives None, whether one is set): a set one is not there, else the user may choose."""
+    number, name = _monitor_number(ports, board, types), board.name if board else "the board"
+    if number:
+        there = ", ".join(p.interface or p.device for p in ports)
+        return f"port {number} of {name}, set for the monitor, is not there now (its ports: {there})", True
+    return (f"{name} has several ports and none is set for the monitor: familiar board port "
+            f"{board.name if board else 'NAME'} PORT --monitor"), False
 
 
 def candidates(port, collection, types):

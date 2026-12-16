@@ -149,7 +149,8 @@ def test_a_note_in_the_file_is_checked(note, error):
     ('name = "a b"\ntype = "t"\nid = "x"', "boards entry 1: name is required"),
     ('name = "a"\nid = "x"', "board 'a': type is required"),
     ('name = "a"\ntype = "t"', "board 'a': id is required"),
-    ('name = "a"\ntype = "t"\nid = "x"\nrole = "hub"', "board 'a': unknown key 'role' (allowed: id, name, note, type)"),
+    ('name = "a"\ntype = "t"\nid = "x"\nrole = "hub"',
+     "board 'a': unknown key 'role' (allowed: id, monitor_port, name, note, port_names, type)"),
 ])
 def test_a_wrong_entry_of_the_collection_is_an_error_that_names_it(entry, error):
     boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
@@ -372,7 +373,77 @@ def test_a_board_with_several_ports_is_one_board_with_a_line_for_each_port(capfd
         "    port 04: /dev/ttyACM5, in use by picocom"]
     [row] = json.loads(cli(capfd, "--json", "board", "list")[1])
     assert (row["board"], row["port"], row["in_use"]) == ("nordic", "/dev/ttyACM3", ["picocom"])
-    assert row["ports"][2] == {"port": "/dev/ttyACM5", "interface": "04", "in_use": ["picocom"]}
+    assert row["ports"][2] == {"port": "/dev/ttyACM5", "interface": "04", "name": None, "monitor": False,
+                               "in_use": ["picocom"]}
+
+
+NRF = '[[types]]\nname = "nrf"\nvid = "1366"\npid = "1065"\nid = "usb-serial"\n'
+
+
+def test_a_port_is_chosen_for_the_monitor_and_named(capfd, ports, types_file, monkeypatch):
+    types_file.write_text(TYPES + NRF)
+    monkeypatch.setattr(familiar_ports, "holders", lambda device: [])
+    ports += JLINK
+    cli(capfd, "board", "add", "nordic")
+    code, out, err = cli(capfd, "board", "port", "nordic", "4", "--monitor", "--name", "logs")
+    assert code == EXIT_OK and out.strip() == "port 04 of board 'nordic': called logs, the monitor opens it"
+    assert cli(capfd, "board", "port", "nordic", "00", "--name", "radio")[0] == EXIT_OK
+    board = boards.load()["nordic"]  # read back from the file
+    assert (board.monitor_port, board.port_names) == ("04", {"00": "radio", "04": "logs"})
+    assert cli(capfd, "board", "list")[1].splitlines() == [
+        "/dev/ttyACM5 (3 ports): nordic (nrf)", "    port 00: /dev/ttyACM3 (radio)", "    port 02: /dev/ttyACM4",
+        "    port 04: /dev/ttyACM5 (logs, monitor)"]
+    cli(capfd, "board", "rename", "nordic", "dk")
+    assert boards.load()["dk"].monitor_port == "04"
+    out = cli(capfd, "board", "port", "dk", "04", "--clear")[1]
+    assert out.strip() == "port 04 of board 'dk': without a name, not the one of the monitor"
+    assert (boards.load()["dk"].monitor_port, boards.load()["dk"].port_names) == ("", {"00": "radio"})
+
+
+@pytest.mark.parametrize("args, error", [
+    (("04",), "give --monitor, --name NAME or both, or --clear"),
+    (("04", "--monitor", "--clear"), "give --monitor, --name NAME or both, or --clear"),
+    (("logs", "--monitor"), "'logs' is not the number of a port"),
+    (("04", "--name", "my logs"), "invalid port name 'my logs'"),
+    (("04", "--name", "02"), "it looks like the number of a port"),
+    (("04", "--name", "radio"), "another port of board 'nordic' is called 'radio' already"),
+])
+def test_a_port_that_cannot_be_set_changes_nothing(capfd, ports, types_file, args, error):
+    before = {"nordic": boards.Board("nordic", "nrf", "1", port_names={"00": "radio"})}
+    boards.save(before)
+    code, out, err = cli(capfd, "board", "port", "nordic", *args)
+    assert code == EXIT_USAGE and error in err
+    assert boards.load() == before
+
+
+def test_a_port_the_connected_board_does_not_have_is_warned_about(capfd, ports, types_file):
+    boards.save({"nordic": boards.Board("nordic", "nrf", JLINK[0].serial)})
+    ports += JLINK
+    code, out, err = cli(capfd, "board", "port", "nordic", "05", "--monitor")
+    assert code == EXIT_OK and "board 'nordic' has no port 05 now (its ports: 00, 02, 04)" in err
+
+
+def test_the_port_of_the_type_is_used_until_the_board_has_its_own(types_file):
+    types_file.write_text(TYPES + NRF + 'monitor_port = "04"\n')
+    types, board = boards.all_types(), boards.Board("nordic", "nrf", JLINK[0].serial)
+    assert boards.monitor_port(tuple(JLINK), board, types) == JLINK[2]
+    assert boards.monitor_port(tuple(JLINK), None, types) == JLINK[2]  # an unknown board: by the only type that fits
+    assert boards.monitor_port(tuple(JLINK), dataclasses.replace(board, monitor_port="02"), types) == JLINK[1]
+    assert boards.monitor_port(tuple(JLINK[:1]), board, types) is None  # not there now: never another one
+    assert boards.monitor_port((ESP,), None, types) == ESP
+
+
+@pytest.mark.parametrize("line, error", [
+    ('monitor_port = "4"', "monitor_port is the number of a port"),
+    ('monitor_port = 4', "monitor_port is the number of a port"),
+    ('port_names = { "04" = "a b" }', "port_names are the names of its ports"),
+    ('port_names = { "02" = "a", "04" = "a" }', "port_names are the names of its ports"),
+])
+def test_wrong_ports_in_the_file_of_the_boards_are_refused(line, error):
+    boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
+    boards.boards_path().write_text(HEAD + f'[[boards]]\nname = "a"\ntype = "t"\nid = "1"\n{line}\n')
+    with pytest.raises(ConfigError, match=error):
+        boards.load()
 
 
 def test_list_all_shows_boards_not_connected(capfd, ports, types_file):

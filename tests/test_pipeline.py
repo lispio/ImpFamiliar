@@ -5,6 +5,7 @@ import io
 import json
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -267,6 +268,19 @@ def test_a_last_monitor_without_an_end_is_for_one_board(open_ctx, lab, home):
     assert plan(open_ctx())["problems"] == []
     lab.append(SHELF)
     assert "needs a duration" in plan(open_ctx())["problems"][0]
+
+
+def test_a_board_with_several_ports_needs_one_set_for_the_monitor(open_ctx, lab, home):
+    lab[:] = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
+              for n in range(3)]
+    nordic = boards.Board("nordic", "nrf", "000960000001")
+    boards.save({"nordic": nordic})
+    profiles.set_role("default", "nordic", "hub")
+    write(home, 'monitor = true, role = "hub"')
+    assert "nordic has several ports and none is set for the monitor" in plan(open_ctx())["problems"][0]
+    boards.save({"nordic": replace(nordic, monitor_port="04")})
+    data = plan(open_ctx())
+    assert data["problems"] == [] and data["steps"][0]["boards"][0]["port"] == "/dev/ttyACM2"
 
 
 def test_a_script_that_is_not_there_is_a_problem(open_ctx, lab, home):

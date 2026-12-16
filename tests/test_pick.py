@@ -122,9 +122,28 @@ def test_a_board_with_several_ports_is_one_choice_and_its_port_is_asked_only_whe
         pick.pick("default", project_of(home), one_port=True)
     ui = FakeUi([2])
     assert pick.pick("default", project_of(home), ui=ui, one_port=True).port == JLINK[2]
-    assert ui.asked == [("Which port of nordic?", [f"{p.device} (interface {p.interface})" for p in JLINK])]
+    assert ui.asked == [("Which port of nordic?", [f"port {p.interface}: {p.device}" for p in JLINK])]
     target = pick.pick("default", project_of(home), device="/dev/ttyACM4", one_port=True)
     assert (target.board.name, target.port) == ("nordic", JLINK[1])
+
+
+def test_the_port_set_for_the_monitor_is_taken_and_another_by_its_number_or_name(lab, home):
+    boards.save(boards.load() | {"nordic": boards.Board("nordic", "nrf", JLINK[0].serial, monitor_port="04",
+                                                        port_names={"02": "radio"})})
+    lab += [ESP, *JLINK]
+
+    def chosen(**options):
+        return pick.pick("default", project_of(home), one_port=True, **options).port
+    assert chosen(board_name="nordic") == JLINK[2]
+    assert chosen(board_name="nordic", device="00") == chosen(board_name="nordic", device="0") == JLINK[0]
+    assert chosen(device="radio") == JLINK[1]  # only this board has it
+    assert chosen(device="/dev/ttyACM3") == JLINK[0]
+    with pytest.raises(UsageError, match="no USB serial port logs now"):
+        chosen(device="logs")
+    lab.remove(JLINK[2])
+    with pytest.raises(UsageError, match=r"port 04 of nordic, set for the monitor, is not there now "
+                                         r"\(its ports: 00, 02\)"):
+        chosen(board_name="nordic")
 
 
 def test_only_a_command_with_the_port_in_it_needs_one(lab, home):

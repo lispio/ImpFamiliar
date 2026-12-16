@@ -33,14 +33,17 @@ def in_use(device):
 
 
 def _row(ctx, ports, collection, known_types):
-    """The row of a connected board: ports are all of its own, port is the first of them."""
-    port, users = ports[0], {p.device: in_use(p.device) for p in ports}
-    board = boards.board_of(port, collection)
+    """The row of a connected board: ports are all of its own, port is the one for the monitor, or the first of them
+    when it is not known which that is."""
+    board, users = boards.board_of(ports[0], collection), {p.device: in_use(p.device) for p in ports}
+    monitored, names = boards.monitor_port(ports, board, known_types), board.port_names if board else {}
+    port = monitored or ports[0]
     matching = boards.types_of(port, known_types)
     row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": list(dict.fromkeys(name for names in users.values() for name in names)), "note": None,
-           "ports": [{"port": p.device, "interface": p.interface or None, "in_use": users[p.device]} for p in ports]}
+           "ports": [{"port": p.device, "interface": p.interface or None, "name": names.get(p.interface),
+                      "monitor": p is monitored, "in_use": users[p.device]} for p in ports]}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
                    type=board.type, note=board.note or None)
@@ -76,7 +79,8 @@ def list_all(ctx, all_=False):
 
 def type_rows(ctx):
     return [{"name": t.name, "source": t.source, "vid": t.vid, "pid": t.pid, "id": t.id, "help": t.help,
-             "id_hint": t.id_hint, "read_id": list(t.read_id), "read_id_resets": t.read_id_resets}
+             "id_hint": t.id_hint, "read_id": list(t.read_id), "read_id_resets": t.read_id_resets,
+             "monitor_port": t.monitor_port or None}
             for t in types(ctx).values()]
 
 
@@ -397,6 +401,38 @@ def set_note(ctx, name, note=None, clear=False):
     boards.save(collection)
     ctx.log.info("board note %s: %s", "cleared" if clear else "changed", name)
     return {"name": name, "note": note or None}
+
+
+def set_port(ctx, name, number, monitor=False, port_name=None, clear=False):
+    """A port of a board of the collection: the one the monitor opens, the user's name for it; or neither (clear). A
+    port the connected board does not have is only warned about: its ports may come and go."""
+    collection, known_types = boards.load(), types(ctx)
+    board = _board(collection, name)
+    if clear == (monitor or port_name is not None):
+        raise UsageError("give --monitor, --name NAME or both, or --clear")
+    interface = boards.interface_of(number)
+    if interface is None:
+        raise UsageError(f"'{number}' is not the number of a port, e.g. 04; see: familiar board list")
+    names = {n: text for n, text in board.port_names.items() if n != interface or not (clear or port_name)}
+    if port_name is not None:
+        problem = boards.check_port_name(port_name)
+        if problem:
+            raise UsageError(problem)
+        if port_name in names.values():
+            raise UsageError(f"another port of board '{name}' is called '{port_name}' already")
+        names[interface] = port_name
+    chosen = interface if monitor else "" if clear and board.monitor_port == interface else board.monitor_port
+    collection[name] = dataclasses.replace(board, monitor_port=chosen, port_names=names)
+    now = next((found for found in boards.by_device(boards.scan())
+                if boards.board_of(found[0], collection) == collection[name]), ())
+    if now and not clear and interface not in [p.interface for p in now]:
+        ctx.ui.notice(f"warning: board '{name}' has no port {interface} now "
+                      f"(its ports: {', '.join(p.interface or p.device for p in now)})")
+    boards.save(collection)
+    ctx.log.info("board port %s: %s %s", "cleared" if clear else "changed", name, interface)
+    board_type = known_types.get(board.type)
+    return {"name": name, "port": interface, "port_name": names.get(interface),
+            "monitor": (chosen or (board_type.monitor_port if board_type else "")) == interface}
 
 
 def details(ctx, key, show_id=False):

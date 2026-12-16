@@ -33,7 +33,10 @@ def board_sections(data):
     else:
         identifier = None
     several = data["ports"] if len(data["ports"]) > 1 else []
-    ports = [Row(f"port {p['interface']}", p["port"], f"in use by {', '.join(p['in_use'])}" if p["in_use"] else None)
+    ports = [Row(f"port {p['interface']}", p["port"] + (f"  {p['name']}" if p["name"] else ""),
+                 "; ".join(text for text in ("the monitor opens it" if p["monitor"] else "",
+                                             f"in use by {', '.join(p['in_use'])}" if p["in_use"] else "") if text)
+                 or None)
              for p in several] or [Row("port", data["port"] or None)]
     ids = [Row("identified", ID_KINDS.get(data["id_kind"]))]
     if data["id_hint"]:
