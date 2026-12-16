@@ -304,7 +304,7 @@ def _port_text(row):
     count = f" ({len(row['ports'])} ports)" if len(row["ports"]) > 1 else ""
     where = f"{row['port']}{count}:"
     if row["board"]:
-        return f"{where} {row['board']} ({row['type']}{_role(row)})"
+        return f"{where} {row['board']} ({row['type']}{_role(row)}{'' if row['ports'] else ', no serial port'})"
     maker = f" ({row['manufacturer']})" if row["manufacturer"] else ""
     types = f", type {' or '.join(row['types'])}" if row["types"] else ", no board type for it"
     if row["id"] is not None:

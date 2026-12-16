@@ -37,7 +37,8 @@ def board_sections(data):
                  "; ".join(text for text in ("the monitor opens it" if p["monitor"] else "",
                                              f"in use by {', '.join(p['in_use'])}" if p["in_use"] else "") if text)
                  or None)
-             for p in several] or [Row("port", data["port"] or None)]
+             for p in several] or [
+                 Row("port", data["port"] if data["ports"] or not data["port"] else "none: no serial port, no monitor")]
     ids = [Row("identified", ID_KINDS.get(data["id_kind"]))]
     if data["id_hint"]:
         ids.append(Row("read the id", data["id_hint"]))

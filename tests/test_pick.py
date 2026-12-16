@@ -102,7 +102,8 @@ def test_the_only_board_is_taken_without_a_question(lab, home):
     target = pick.pick("default", project_of(home))
     assert (target.board.name, target.role, target.port) == ("desk", "nexus", ESP)
     assert target.describe() == "desk (role nexus)"
-    assert target.values() == {"port": "/dev/ttyACM0", "board": "desk", "role": "nexus"}
+    assert target.values() == {"port": "/dev/ttyACM0", "board": "desk", "role": "nexus", "probe": ESP_ID}
+    assert target.values(shown=True)["probe"] == "{probe}"  # an identifier: not for the screen
 
 
 def test_several_boards_need_a_choice(lab, home):
@@ -148,7 +149,69 @@ def test_the_port_set_for_the_monitor_is_taken_and_another_by_its_number_or_name
 
 def test_only_a_command_with_the_port_in_it_needs_one(lab, home):
     commands = project_of(home).commands
-    assert project.uses_port(commands["flash"]) and not project.uses_port(commands["plain"])
+    assert project.uses(commands["flash"], "port") and not project.uses(commands["plain"], "port")
+
+
+PROBES = LAB + '''
+[[types]]
+name = "stm"
+vid = "0483"
+pid = "3748"
+id = "usb-serial"
+serial_port = false
+
+[[commands]]
+name = "swd"
+board = true
+run = ["echo", "flash with", "{probe}"]
+
+[[commands]]
+name = "any"
+board = true
+run = ["echo", "flash the first one found"]
+'''
+
+
+@pytest.fixture
+def probes(lab, home, stlink):
+    """Two boards without a serial port in the collection: disco, connected; nucleo: connect it with stlink."""
+    (home / "work" / "familiar.toml").write_text(PROBES)
+    boards.save(boards.load() | {"disco": boards.Board("disco", "stm", "PROBE-1"),
+                                 "nucleo": boards.Board("nucleo", "stm", "PROBE-2")})
+    stlink()
+    return lab
+
+
+def test_the_probe_is_given_to_the_command_and_not_shown_or_logged(probes, capfd):
+    code, out, err = cli(capfd, "run", "swd", "--board", "disco", "--yes")
+    assert code == EXIT_OK and "flash with PROBE-1" in out
+    assert "PROBE-1" not in log.path_of("default").read_text()
+    out = cli(capfd, "run", "swd", "--board", "disco", "--dry-run")[1]
+    assert "{probe}" in out and "PROBE-1" not in out
+
+
+def test_a_command_that_needs_the_port_does_not_take_a_board_without_one(probes, capfd):
+    probes.append(ESP)
+    out = cli(capfd, "run", "flash", "hub", "--yes")[1]
+    assert "to /dev/ttyACM0 (desk, nexus)" in out  # no question which board: only one has a port
+    code, out, err = cli(capfd, "run", "flash", "hub", "--board", "disco", "--yes")
+    assert code == EXIT_USAGE and "disco has no serial port" in err
+
+
+def test_a_command_that_does_not_say_its_board_asks_when_another_probe_is_there(probes, capfd, stlink):
+    assert cli(capfd, "run", "any", "--board", "disco", "--yes")[2].count("same USB maker") == 0  # only one probe
+    stlink("3-1", "PROBE-2")
+    code, out, err = cli(capfd, "run", "any", "--board", "disco")
+    assert code == EXIT_USAGE and "'any' does not say which board it works on" in err and "(nucleo)" in err
+    assert "flash the first" not in out
+    assert "flash the first" in cli(capfd, "run", "any", "--board", "disco", "--yes")[1]
+    assert "same USB maker" not in cli(capfd, "run", "swd", "--board", "disco", "--yes")[2]  # {probe} says which
+
+
+def test_a_probe_that_is_not_known_is_an_error(probes, capfd):
+    probes.append(CH)  # it has no USB serial number
+    code, out, err = cli(capfd, "run", "swd", "--board", "old", "--yes")
+    assert code == EXIT_USAGE and "has no USB serial number, so {probe} of 'swd' is not known" in err
 
 
 def test_nothing_fits(lab, home):
@@ -170,7 +233,8 @@ def test_an_extra_role_counts_only_with_extra(lab, home):
     target = pick.pick("default", project_of(home), role="nexus", also_extra=True)
     assert (target.board.name, target.role, target.main, target.extra_roles) == ("shelf", "nexus", "il-th1", ("nexus",))
     assert target.describe() == "shelf (extra role nexus)"
-    assert target.values() == {"port": "/dev/ttyACM1", "board": "shelf", "role": "nexus"}
+    assert target.values() == {"port": "/dev/ttyACM1", "board": "shelf", "role": "nexus",
+                               "probe": "AA:BB:CC:00:00:02"}
     assert pick.pick("default", project_of(home)).describe() == "shelf (role il-th1)"  # without --role: the main one
     lab.append(ESP)
     assert pick.pick("default", project_of(home), role="nexus").board.name == "desk"  # only its own role
@@ -190,7 +254,7 @@ def test_a_board_not_in_the_collection(lab, home):
     lab.append(unknown)
     target = pick.pick("default", project_of(home))
     assert target.board is None and target.describe() == "unknown board on /dev/ttyACM5 (Espressif)"
-    assert target.values() == {"port": "/dev/ttyACM5", "board": "", "role": ""}
+    assert target.values() == {"port": "/dev/ttyACM5", "board": "", "role": "", "probe": "AA:BB:CC:00:00:09"}
 
 
 def test_a_board_that_does_not_present_itself_is_asked_for_unless_named(lab, home):

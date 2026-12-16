@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from familiar import context, log
+from familiar import boards, context, log
 from familiar.ui import PartUi
 
 
@@ -16,6 +16,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.delenv("FAMILIAR_PROFILE", raising=False)
+    monkeypatch.setattr(boards, "USB_DEVICES", tmp_path / "usb")  # never the devices of this computer
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.chdir(work)
@@ -66,6 +67,20 @@ class FakeUi:
 
     def part(self, name, lock, width=0):
         return PartUi(self, name, lock, width)
+
+
+@pytest.fixture
+def stlink(home):
+    """stlink(place, serial): connect a board without a serial port, as Linux shows its USB device."""
+    def connect(place="3-6.4", serial="PROBE-1"):
+        folder = home / "usb" / place
+        folder.mkdir(parents=True)
+        for name, text in (("idVendor", "0483"), ("idProduct", "3748"), ("serial", serial),
+                           ("manufacturer", "STMicroelectronics")):
+            (folder / name).write_text(text + "\n")
+        return folder
+
+    return connect
 
 
 @pytest.fixture

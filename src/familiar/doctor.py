@@ -21,7 +21,7 @@ from .template import expand
 
 STATUSES = ("ok", "info", "warning", "problem")
 # A program is checked, not run: board values stand in for the ones a board would give.
-_BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE"}
+_BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE", "probe": "PROBE"}
 
 
 @dataclass(frozen=True)
@@ -183,7 +183,7 @@ def check_boards(ctx, found_ports, types, collection):
                                  f"write the type in {boards.types_path()}, or familiar board remove {board.name}"))
     roles = profiles.roles(ctx.profile)
     allowed = set(ctx.project.roles if ctx.project is not None else {}) | set(profiles.defined_roles(ctx.profile))
-    for port, *_ in boards.by_device(found_ports):
+    for port, *_ in boards.connected(types):
         board = boards.board_of(port, collection)
         if board is None and not boards.types_of(port, types):
             found.append(Finding("boards", "warning", f"{port.device}: no board type for USB {port.vid}:{port.pid}",

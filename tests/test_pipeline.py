@@ -283,6 +283,17 @@ def test_a_board_with_several_ports_needs_one_set_for_the_monitor(open_ctx, lab,
     assert data["problems"] == [] and data["steps"][0]["boards"][0]["port"] == "/dev/ttyACM2"
 
 
+def test_the_plan_shows_probe_and_not_the_identifier(open_ctx, lab, home):
+    write(home, 'run = "swd", role = "node"')
+    (home / "work" / "familiar.toml").write_text(
+        LAB + '\n[[commands]]\nname = "swd"\nboard = true\nrun = ["echo", "{probe}"]\n')
+    data = plan(open_ctx())
+    assert data["problems"] == [] and data["steps"][0]["boards"][0]["steps"] == [["echo", "{probe}"]]
+    ctx = trusted(open_ctx, True)
+    run_it(ctx)
+    assert output(ctx) == [DESK.serial]
+
+
 def test_a_script_that_is_not_there_is_a_problem(open_ctx, lab, home):
     write(home, 'script = "gone"')
     assert "no script 'gone'" in plan(open_ctx())["problems"][0]

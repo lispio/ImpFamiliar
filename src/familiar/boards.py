@@ -18,6 +18,7 @@ the same name in both is an error.
     reset = "rts"                   # how familiar board monitor --reset restarts it: "rts" (familiar pulses
                                     # the RTS line, as esptool does), or a command: ["picotool", "reboot", "-f"]
     monitor_port = "04"             # for a board with several ports: the one the monitor opens
+    serial_port = false             # a board without one, e.g. an ST-LINK/V2: found by its USB IDs, no monitor
 
 The collection is the user's boards, one list for every project: ~/.config/familiar/boards.toml, written by
 familiar (familiar board add, rename, remove, note, port), readable only by the user:
@@ -35,10 +36,12 @@ A board is never recognised by the USB socket it is in: the same board may be in
 
 A board may have several ports: the ports of one USB device are one board (by_device), e.g. the J-Link of a Nordic
 board. The name of a port (/dev/ttyACM0) changes; the number of its USB interface ("00", "02") does not.
+A board may also have no serial port: then its Port is only the place of its USB device ("usb:3-6.2", has_port False).
 """
 
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from . import config, paths
 from .config import NAME, fail, known, named
@@ -51,8 +54,10 @@ ID_MODES = ("usb-serial", "ask")
 TYPES_FILE = "board-types.toml"
 BOARDS_FILE = "boards.toml"
 _TYPE_KEYS = {"name": str, "help": str, "vid": str, "pid": str, "id": str, "id_hint": str, "read_id": list,
-              "read_id_resets": bool, "reset": (str, list), "monitor_port": str}
+              "read_id_resets": bool, "reset": (str, list), "monitor_port": str, "serial_port": bool}
 _BOARD_KEYS = ("name", "type", "id", "note", "monitor_port", "port_names")  # from note on: optional
+USB_DEVICES = Path("/sys/bus/usb/devices")  # Linux: a folder for each USB device
+NO_PORT = "usb:"  # what Port.device of a board without a serial port starts with
 NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
@@ -74,6 +79,7 @@ class BoardType:
     source: str  # "user" or "project"
     reset: str | tuple | None = None  # "rts", argument templates, or None: familiar cannot reset it
     monitor_port: str = ""  # the interface of the port the monitor opens, e.g. "04"; "": not said
+    serial_port: bool = True  # False: the board has no serial port
 
 
 @dataclass(frozen=True)
@@ -105,6 +111,10 @@ class Port:
     manufacturer: str | None
     interface: str = ""  # the number of its USB interface, e.g. "02": the same on every connection; "": not known
     usb: str = ""  # the USB device it belongs to, now (its place, e.g. "3-6.2"): the same for all its ports
+
+    @property
+    def has_port(self):
+        return not self.device.startswith(NO_PORT)
 
     def describe(self):
         """For messages and the log: the port and the maker, never the identifier."""
@@ -161,6 +171,8 @@ def parse_types(path, entries, source):
             fail(path, where, 'reset is "rts" or a list of arguments, e.g. ["picotool", "reboot", "-f"]')
         if "monitor_port" in entry and not _INTERFACE.fullmatch(entry["monitor_port"]):
             fail(path, where, _PORT_NUMBER)
+        if "monitor_port" in entry and entry.get("serial_port") is False:
+            fail(path, where, "monitor_port is for a board with a serial port (serial_port = false is here too)")
         for key_name, templates in (("read_id", read_id), ("reset", reset if isinstance(reset, list) else [])):
             for template in templates:
                 for key in placeholders(template):
@@ -169,7 +181,8 @@ def parse_types(path, entries, source):
         types[name] = BoardType(name, entry.get("help", ""), entry["vid"].lower(), entry["pid"].lower(),
                                 entry["id"], entry.get("id_hint", ""), tuple(read_id),
                                 entry.get("read_id_resets", True), source,
-                                tuple(reset) if isinstance(reset, list) else reset, entry.get("monitor_port", ""))
+                                tuple(reset) if isinstance(reset, list) else reset, entry.get("monitor_port", ""),
+                                entry.get("serial_port", True))
     return types
 
 
@@ -279,9 +292,47 @@ def by_device(ports):
     return [tuple(sorted(group, key=lambda p: p.interface)) for group in groups.values()]
 
 
+def _usb_text(folder, name):
+    try:
+        return (folder / name).read_bytes().decode(errors="replace").removesuffix("\n")
+    except OSError:  # a device without this text, or one that has just gone
+        return ""
+
+
+def _serial(text):
+    """A USB serial number that can be written down: one with other characters than printable ASCII (an old ST-LINK/V2
+    gives its 12 bytes as they are) becomes their hex codes, as OpenOCD and the tools of ST write it."""
+    if text.isascii() and text.isprintable():
+        return text or None
+    return "".join(f"{ord(c) & 0xff:02X}" for c in text)
+
+
+def _without_port(usb_ids):
+    """The USB devices with one of these (vid, pid), as Ports without a serial port."""
+    found = []
+    for folder in sorted(USB_DEVICES.glob("*")):
+        vid, pid = _usb_text(folder, "idVendor"), _usb_text(folder, "idProduct")
+        if (vid, pid) in usb_ids:
+            found.append(Port(NO_PORT + folder.name, vid, pid, _serial(_usb_text(folder, "serial")),
+                              _usb_text(folder, "manufacturer").strip() or None, usb=folder.name))
+    return found
+
+
+def connected(types):
+    """The boards connected now, known or not: the ports of each (by_device). A board without a serial port is found
+    only when a type says it has none (serial_port = false): any other USB device could be a mouse."""
+    found = scan()
+    places = {p.usb for p in found}  # one that has a port after all is in found already
+    return by_device(found + [p for p in _without_port({(t.vid, t.pid) for t in types.values() if not t.serial_port})
+                              if p.usb not in places])
+
+
 def find_again(port):
     """The port of the same board now, or None: a board that connects again may get another port. It is known by its
     USB serial number, and its port by the interface; one that does not present itself only by the port it was on."""
+    if not port.has_port:
+        return next((p for p in _without_port({(port.vid, port.pid)})
+                     if (p.serial == port.serial if port.serial else p.device == port.device)), None)
     return next((p for p in scan() if ((p.serial, p.interface) == (port.serial, port.interface) if port.serial
                                        else p.device == port.device)), None)
 
@@ -312,7 +363,10 @@ def _monitor_number(ports, board, types):
 
 def monitor_port(ports, board, types):
     """The port of a board (ports: all it has now) that the monitor opens: the one set, or the only one. None when it
-    has several and none is set, or when the one set is not there now: never another one instead (why_no_port)."""
+    has several and none is set, when the one set is not there now (never another one instead), or when it has no serial
+    port (why_no_port)."""
+    if not ports[0].has_port:
+        return None
     number = _monitor_number(ports, board, types)
     if number:
         return next((p for p in ports if p.interface == number), None)
@@ -320,13 +374,15 @@ def monitor_port(ports, board, types):
 
 
 def why_no_port(ports, board, types):
-    """(why monitor_port gives None, whether one is set): a set one is not there, else the user may choose."""
+    """(why monitor_port gives None, whether the user may choose one now)."""
     number, name = _monitor_number(ports, board, types), board.name if board else "the board"
+    if not ports[0].has_port:
+        return f"{name} has no serial port", False
     if number:
         there = ", ".join(p.interface or p.device for p in ports)
-        return f"port {number} of {name}, set for the monitor, is not there now (its ports: {there})", True
+        return f"port {number} of {name}, set for the monitor, is not there now (its ports: {there})", False
     return (f"{name} has several ports and none is set for the monitor: familiar board port "
-            f"{board.name if board else 'NAME'} PORT --monitor"), False
+            f"{board.name if board else 'NAME'} PORT --monitor"), True
 
 
 def candidates(port, collection, types):

@@ -40,7 +40,9 @@
     run = ["west", "flash", "-d", "{builds}/{app.name}"]
 
 A command that works on a board has board = true: familiar chooses the board (--board, --role, --port; it asks
-when that is not clear) and gives its values {port}, {board} and {role} (empty for a board not in the collection).
+when that is not clear) and gives its values {port}, {board} and {role} (empty for a board not in the collection), and
+{probe}: the USB serial number of the board, for a tool that chooses its probe by it (west flash --dev-id {probe}). It
+is an identifier: familiar shows {probe}, not the number.
 interrupts = "..." says what happens to the board; familiar shows it and asks before the command runs. A variant
 may say which role its build is for (role = "nexus"): flashing it on a board of another role asks first.
 
@@ -98,7 +100,7 @@ BUILDS = "build"
 PATH_SOURCES = ("default", "project", "profile", "--path")
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
                  "board", "interrupts", "args", "default_args", "group")
-BOARD_VALUES = ("port", "board", "role")  # in the steps of a command with board = true
+BOARD_VALUES = ("port", "board", "role", "probe")  # in the steps of a command with board = true
 _PROJECT_KEYS = ("workdir", "name", "help", "notes", "pipelines")  # all of them strings
 
 
@@ -124,7 +126,7 @@ class CommandDef:
     endless: bool  # never ends by itself (a monitor, tail -f)
     output: str | None = None  # template: the folder it makes
     needs: str | None = None  # template: a file that must exist before it runs
-    board: bool = False  # runs on a board: --board, --role or --port; values {port}, {board}, {role}
+    board: bool = False  # runs on a board: --board, --role or --port; values {port}, {board}, {role}, {probe}
     interrupts: str | None = None  # what happens to the board: shown, and asked before it runs
     args: bool = False  # takes arguments after --
     default_args: tuple = ()  # templates: the arguments when none are given
@@ -255,9 +257,9 @@ def paths_used(proj, command):
     return found
 
 
-def uses_port(command):
-    """Whether command gives the port of the board ({port}) to what it runs."""
-    return any("port" in placeholders(template) for template, _ in _templates(command))
+def uses(command, *names):
+    """Whether command gives one of these values (e.g. "port": {port}) to what it runs."""
+    return any(name in placeholders(template) for template, _ in _templates(command) for name in names)
 
 
 def holds_home(folder):
@@ -354,7 +356,7 @@ def load(path, profile_paths=None, flag_paths=None, cwd=None):
 
 
 def values_for(project, command, variant=None, board=None):
-    """The values of a run; board: {"port": ..., "board": ..., "role": ...} for a command with board = true."""
+    """The values of a run; board: those of BOARD_VALUES, for a command with board = true."""
     cpus = os.cpu_count() or 1
     values = {"project": str(project.folder), "workdir": str(project.workdir), "cpus": str(cpus),
               "cpus_half": str(max(1, cpus // 2))}

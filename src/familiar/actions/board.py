@@ -42,8 +42,9 @@ def _row(ctx, ports, collection, known_types):
     row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": list(dict.fromkeys(name for names in users.values() for name in names)), "note": None,
-           "ports": [{"port": p.device, "interface": p.interface or None, "name": names.get(p.interface),
-                      "monitor": p is monitored, "in_use": users[p.device]} for p in ports]}
+           "ports": [] if not port.has_port else [
+               {"port": p.device, "interface": p.interface or None, "name": names.get(p.interface),
+                "monitor": p is monitored, "in_use": users[p.device]} for p in ports]}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
                    type=board.type, note=board.note or None)
@@ -57,10 +58,10 @@ def _row(ctx, ports, collection, known_types):
 
 def list_all(ctx, all_=False):
     """The connected boards, known or not, each with its ports and the programs that use them; all_: also the boards
-    that are not connected (port None, no ports). last_run, last_used: from the history of the board, in every
-    profile."""
+    that are not connected (port None). A board without a serial port has no ports, and port is its place on the USB
+    ("usb:3-6.2"). last_run, last_used: from the history of the board, in every profile."""
     collection, known_types = boards.load(), types(ctx)
-    rows = [_row(ctx, ports, collection, known_types) for ports in boards.by_device(boards.scan())]
+    rows = [_row(ctx, ports, collection, known_types) for ports in boards.connected(known_types)]
     if all_:
         connected = {r["board"] for r in rows}
         for board in collection.values():
@@ -80,14 +81,15 @@ def list_all(ctx, all_=False):
 def type_rows(ctx):
     return [{"name": t.name, "source": t.source, "vid": t.vid, "pid": t.pid, "id": t.id, "help": t.help,
              "id_hint": t.id_hint, "read_id": list(t.read_id), "read_id_resets": t.read_id_resets,
-             "monitor_port": t.monitor_port or None}
+             "monitor_port": t.monitor_port or None, "serial_port": t.serial_port}
             for t in types(ctx).values()]
 
 
-def find_port(device):
-    for port in boards.scan():
-        if port.device == device:
-            return port
+def find_port(ctx, device):
+    for ports in boards.connected(types(ctx)):
+        for port in ports:
+            if port.device == device:
+                return port
     raise UsageError(f"no USB serial port {device} now; see: familiar board list")
 
 
@@ -121,9 +123,9 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
     collection, known_types = boards.load(), types(ctx)
     if name in collection:
         raise UsageError(f"board '{name}' is in the collection already")
-    found = find_port(port) if port else None
+    found = find_port(ctx, port) if port else None
     if found is None and board_id is None:
-        unknown = [ports[0] for ports in boards.by_device(boards.scan())
+        unknown = [ports[0] for ports in boards.connected(known_types)
                    if ports[0].serial and boards.board_of(ports[0], collection) is None]
         if len(unknown) != 1:
             what = "no unknown board" if not unknown else "several unknown boards"
@@ -423,11 +425,11 @@ def set_port(ctx, name, number, monitor=False, port_name=None, clear=False):
         names[interface] = port_name
     chosen = interface if monitor else "" if clear and board.monitor_port == interface else board.monitor_port
     collection[name] = dataclasses.replace(board, monitor_port=chosen, port_names=names)
-    now = next((found for found in boards.by_device(boards.scan())
+    now = next((found for found in boards.connected(known_types)
                 if boards.board_of(found[0], collection) == collection[name]), ())
     if now and not clear and interface not in [p.interface for p in now]:
-        ctx.ui.notice(f"warning: board '{name}' has no port {interface} now "
-                      f"(its ports: {', '.join(p.interface or p.device for p in now)})")
+        there = ", ".join(p.interface or p.device for p in now if p.has_port) or "none"
+        ctx.ui.notice(f"warning: board '{name}' has no port {interface} now (its ports: {there})")
     boards.save(collection)
     ctx.log.info("board port %s: %s %s", "cleared" if clear else "changed", name, interface)
     board_type = known_types.get(board.type)
@@ -444,7 +446,7 @@ def details(ctx, key, show_id=False):
         raise UsageError(f"no board '{key}'; see: familiar board list --all")
     type_name = row["type"] or (row["types"][0] if len(row["types"]) == 1 else None)
     board_type = types(ctx).get(type_name)
-    port = next((p for p in boards.scan() if p.device == row["port"]), None) if row["port"] else None
+    port = find_port(ctx, row["port"]) if row["port"] else None
     board = boards.load().get(row["board"]) if row["board"] else None
     identifier = board.id if board else (port.serial if port else None)
     if show_id and identifier is not None:
@@ -468,8 +470,34 @@ def target(ctx, command=None, board=None, role=None, port=None, also_extra=False
     if also_extra and role is None:
         raise UsageError("--extra goes with --role: e.g. --role nexus --extra also takes the boards with nexus as an "
                          "extra role")
-    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra,
-                     one_port=command is None or project.uses_port(command))
+    chosen = pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra,
+                       one_port=command is None or project.uses(command, "port"))
+    if command is not None and no_probe(command, chosen):
+        raise UsageError(no_probe(command, chosen))
+    return chosen
+
+
+def no_probe(command, chosen):
+    """Why the command cannot have the {probe} it uses, or None."""
+    if project.uses(command, "probe") and not chosen.port.serial:
+        return f"{chosen.describe()} has no USB serial number, so {{probe}} of '{command.name}' is not known"
+    return None
+
+
+def which_board_warnings(ctx, command, chosen):
+    """A warning when the command does not say which board it works on (it uses no value of the board) and another one
+    of the same USB maker is connected: a tool that finds its board or its probe by itself may take the other one."""
+    if project.uses(command, *project.BOARD_VALUES):
+        return []
+    collection, others = boards.load(), []
+    for found in boards.connected(types(ctx)):
+        if found[0].vid == chosen.port.vid and chosen.port.device not in [p.device for p in found]:
+            known = boards.board_of(found[0], collection)
+            others.append(known.name if known else found[0].describe())
+    if not others:
+        return []
+    return [f"'{command.name}' does not say which board it works on, and one of the same USB maker is connected too "
+            f"({', '.join(others)}): it may work on that one. {{probe}} in the command says which."]
 
 
 def port_state(ctx, chosen):
@@ -524,8 +552,10 @@ def identify(ctx, device, type_name=None, yes=False):
     """Read the identifier of the board on device with the read_id of its type, after a yes: it uses the port, and
     for most types it resets the board. (runner.Result, the port, the board type); the identifier itself is only
     in the output of read_id, never in a message or the log."""
-    port = find_port(device)
+    port = find_port(ctx, device)
     board_type = type_for(types(ctx), port, type_name)
+    if not port.has_port:
+        raise UsageError(f"the board on {port.device} has no serial port: its identifier is its USB serial number")
     if not board_type.read_id:
         hint = f"; read it by hand: {board_type.id_hint.replace('{port}', port.device)}" if board_type.id_hint else ""
         raise UsageError(f"type '{board_type.name}' has no read_id{hint}")

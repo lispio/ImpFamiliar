@@ -105,7 +105,8 @@ def choices(ctx):
                  if c.variant else []} for c in proj.commands.values()]
     found = proj.pipelines.by_name.values() if proj.pipelines else ()
     collection = boards.load()
-    connected = {b.name for b in (boards.board_of(port, collection) for port in boards.scan()) if b}
+    connected = {b.name for b in (boards.board_of(ports[0], collection)
+                                  for ports in boards.connected(board.types(ctx))) if b}
     return {"commands": commands, "scripts": _script_rows(ctx),
             "pipelines": [{"name": p.name, "help": p.help or None} for p in found
                           if not any(step.kind == "pipeline" for step in p.steps)],
@@ -180,7 +181,7 @@ def _connected(ctx, collection, wanted):
     """{name of a board: its ports}. wanted: the names the pipeline may use. A board
     that does not present itself is asked about once, not at every step; only when it may be one of those."""
     known_types, found, unsure = board.types(ctx), {}, []
-    for ports in boards.by_device(boards.scan()):
+    for ports in boards.connected(known_types):
         known = boards.board_of(ports[0], collection)
         if known is not None:
             found[known.name] = ports
@@ -219,17 +220,18 @@ def _arguments(proj, step, saved=None):
     return found
 
 
-def _commands(ctx, proj, step, target=None, saved=None):
-    """What a step runs, every value filled in; [] for the monitor and for a pipeline, which has steps of its own."""
+def _commands(ctx, proj, step, target=None, saved=None, shown=False):
+    """What a step runs, every value filled in; [] for the monitor and for a pipeline, which has steps of its own.
+    shown: for a person to read, so {probe} and not the identifier."""
     if step.kind in ("monitor", "pipeline"):
         return []
     args = _arguments(proj, step, saved)
     if step.kind == "script":
         return [script.plan(ctx, step.name, args).step]
     command, variant = _command(proj, step)
-    values = target.values() if target else None
+    values = target.values(shown) if target else None
     if target is None and step.role:  # not known which board: its values stay as they are written
-        values = {"port": "{port}", "board": "{board}", "role": step.role}
+        values = {"port": "{port}", "board": "{board}", "role": step.role, "probe": "{probe}"}
     return project.resolve(proj, command, variant, values, args)
 
 
@@ -241,7 +243,8 @@ def _endless(proj, step):
 def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     """The PlannedStep of a step on a board: the boards that fit it, or why it cannot run."""
     fitting = [b for b in collection.values() if _fits(b.name, step, roles, extra)]
-    known_types, on_port = board.types(ctx), step.kind == "monitor" or project.uses_port(proj.commands[step.name])
+    known_types, command = board.types(ctx), proj.commands[step.name] if step.kind == "run" else None
+    on_port = command is None or project.uses(command, "port")  # None: the monitor
     ports = {b.name: boards.monitor_port(connected[b.name], b, known_types) for b in fitting if b.name in connected}
     no_port = [boards.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
                if on_port and b.name in ports and ports[b.name] is None]
@@ -249,13 +252,14 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
                                 tuple(extra.get(b.name, [])))
                     for b in fitting if b.name in connected)
     missing = tuple(b.name for b in fitting if b.name not in connected)
+    no_probe = [why for why in (board.no_probe(command, t) for t in targets) if why] if command else []
     problem = None
     if not targets:
         problem = f"no connected board with the role {step.role}"
         if not step.extra and any(step.role in extra.get(name, []) for name in connected):
             problem += " as its main one (extra = true: also as an extra one)"
-    elif no_port:
-        problem = "; ".join(no_port)
+    elif no_port or no_probe:
+        problem = "; ".join(no_port + no_probe)
     elif len(targets) > 1 and step.duration is None and _endless(proj, step) and not step.parallel:
         problem = f"it never ends by itself, so it needs a duration to go on to the next of {len(targets)} boards"
     elif step.reset:
@@ -264,8 +268,8 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
                 board.reset_of(ctx, target)
         except UsageError as e:
             problem = str(e)
-    return PlannedStep(step, [], targets, missing, {t.board.name: _commands(ctx, proj, step, t) for t in targets},
-                       problem)
+    commands = {t.board.name: _commands(ctx, proj, step, t, shown=not ctx.debug) for t in targets}
+    return PlannedStep(step, [], targets, missing, commands, problem)
 
 
 def details(ctx, name):
@@ -398,7 +402,7 @@ def _warnings(ctx, proj, planned):
             if p.step.kind == "monitor":
                 found = monitor.reset_warnings(board.reset_of(ctx, target) if p.step.reset else None)
             else:
-                found = command_run.warnings_of(*_command(proj, p.step), target)
+                found = command_run.warnings_of(ctx, *_command(proj, p.step), target)
             _, _, port_warnings = board.port_state(ctx, target)
             if port_warnings:
                 in_use.add(target.board.name)

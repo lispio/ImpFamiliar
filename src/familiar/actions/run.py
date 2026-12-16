@@ -86,6 +86,7 @@ class Planned:
     target: object  # pick.Target or None
     steps: list
     label: str  # the command and its variant, for messages and the log
+    shown: list | None = None  # the steps for a person to read, when they differ: {probe}, not the identifier
 
 
 def _variant_for(ctx, proj, command, name):
@@ -119,8 +120,9 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
     if extra is not None:
         check_args(proj, command)
     steps = project.resolve(proj, command, chosen, on_board.values() if on_board else None, extra)
+    shown = project.resolve(proj, command, chosen, on_board.values(shown=not ctx.debug), extra) if on_board else steps
     label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
-    return Planned(command, chosen, on_board, steps, label)
+    return Planned(command, chosen, on_board, steps, label, shown)
 
 
 def dry_run(ctx, planned):
@@ -128,7 +130,7 @@ def dry_run(ctx, planned):
     ctx.log.info("dry run: %s", planned.label)
     on_board = planned.target
     return {"command": planned.command.name, "variant": planned.variant.name if planned.variant else None,
-            "workdir": str(ctx.project.workdir), "shell": planned.command.shell, "steps": planned.steps,
+            "workdir": str(ctx.project.workdir), "shell": planned.command.shell, "steps": planned.shown,
             "board": on_board.describe() if on_board else None}
 
 
@@ -142,9 +144,10 @@ def _maker_hint(proj, path):
     return ""
 
 
-def warnings_of(command, variant, on_board):
+def warnings_of(ctx, command, variant, on_board):
     """What the user must know before the command touches the board."""
     warnings = [command.interrupts] if command.interrupts else []
+    warnings += board.which_board_warnings(ctx, command, on_board)
     build_role = variant.values.get("role") if variant else None
     if build_role and on_board.main and build_role not in (on_board.main, *on_board.extra_roles):
         extra = "".join(f" +{r}" for r in on_board.extra_roles)
@@ -166,7 +169,7 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     if pipeline is None:
         config.ensure_trusted(ctx, proj, yes)
     if on_board is not None:
-        warnings = warnings_of(command, variant, on_board) if pipeline is None else []
+        warnings = warnings_of(ctx, command, variant, on_board) if pipeline is None else []
         board.before_board(ctx, on_board, planned.label, warnings, yes)
         ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", planned.label,
                      on_board.describe())
@@ -174,10 +177,11 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
             ctx.log.debug("board %s: id %s", on_board.board.name, on_board.board.id)
     board_name = None
     if on_board is not None:
-        board_name = on_board.board.name if on_board.board else on_board.port.device.rsplit("/", 1)[-1]
+        place = on_board.port.device.rsplit("/", 1)[-1].replace(":", "-")
+        board_name = on_board.board.name if on_board.board else place
     save_file = running.open_save(ctx, (command.name, variant.name if variant else None, board_name), save, duration,
                                   command.endless)
-    steps = planned.steps
+    steps = planned.steps  # never planned.shown
     ctx.log.info("run: %s (%d step%s)", planned.label, len(steps), "" if len(steps) == 1 else "s")
     try:
         with history.use(ctx, "run", on_board, command=command.name,

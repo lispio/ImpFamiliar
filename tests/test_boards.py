@@ -55,7 +55,7 @@ def ports(monkeypatch):
 
 
 @pytest.fixture
-def types_file():
+def types_file(home):
     path = boards.types_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(TYPES)
@@ -444,6 +444,44 @@ def test_wrong_ports_in_the_file_of_the_boards_are_refused(line, error):
     boards.boards_path().write_text(HEAD + f'[[boards]]\nname = "a"\ntype = "t"\nid = "1"\n{line}\n')
     with pytest.raises(ConfigError, match=error):
         boards.load()
+
+
+STM = '[[types]]\nname = "stm"\nvid = "0483"\npid = "3748"\nid = "usb-serial"\nserial_port = false\n'
+
+
+def test_a_board_without_a_serial_port_is_found_when_its_type_says_so(capfd, ports, types_file, stlink):
+    stlink()
+    assert cli(capfd, "board", "list")[1].strip() == "no USB serial port connected"  # no type: it could be a mouse
+    types_file.write_text(TYPES + STM)
+    ports.append(ESP)
+    assert cli(capfd, "board", "list")[1].splitlines()[1] == (
+        "usb:3-6.4: unknown board (STMicroelectronics), type stm, id PROBE-1; "
+        "add it: familiar board add NAME --port usb:3-6.4")
+    assert cli(capfd, "board", "add", "disco", "--port", "usb:3-6.4")[0] == EXIT_OK
+    assert cli(capfd, "board", "list")[1].splitlines()[1] == "usb:3-6.4: disco (stm, no serial port)"
+    row = json.loads(cli(capfd, "--json", "board", "list")[1])[1]
+    assert (row["board"], row["port"], row["ports"]) == ("disco", "usb:3-6.4", [])
+    code, out, err = cli(capfd, "board", "monitor", "--board", "disco")
+    assert code == EXIT_USAGE and "disco has no serial port" in err
+
+
+def test_a_serial_number_of_other_characters_is_written_as_hex(ports, types_file, stlink):
+    types_file.write_text(TYPES + STM)
+    stlink(serial="H\x7f\x06\u00ffr")  # as Linux gives the bytes 48 7f 06 ff 72 of an old ST-LINK/V2
+    [[port]] = boards.connected({"stm": boards.all_types()["stm"]})
+    assert port.serial == "487F06FF72" and not port.has_port
+
+
+def test_a_board_without_a_serial_port_is_found_again_in_another_socket(ports, types_file, stlink):
+    types_file.write_text(TYPES + STM)
+    folder = stlink()
+    [[port]] = boards.connected(boards.all_types())
+    folder.rename(folder.with_name("3-1"))
+    assert boards.find_again(port).device == "usb:3-1"
+
+
+def test_a_type_without_a_serial_port_has_no_port_for_the_monitor():
+    assert "monitor_port is for a board with a serial port" in type_error(STM + 'monitor_port = "04"\n')
 
 
 def test_list_all_shows_boards_not_connected(capfd, ports, types_file):

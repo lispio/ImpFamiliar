@@ -445,6 +445,24 @@ def test_a_board_with_several_ports_is_one_row_with_their_number(open_ctx, lab):
     drive(open_ctx(), scenario)
 
 
+def test_a_board_without_a_serial_port_is_connected_with_no_port(open_ctx, lab, home, stlink):
+    (home / "work" / "familiar.toml").write_text(ROLES_PROJECT + '''
+[[types]]
+name = "stm"
+vid = "0483"
+pid = "3748"
+id = "usb-serial"
+serial_port = false
+''')
+    stlink()
+    boards.save(boards.load() | {"disco": boards.Board("disco", "stm", "PROBE-1")})
+
+    async def scenario(app, pilot):
+        assert ["disco", "stm", "-", "connected", "no port", "", ""] in panel(app, "boards").rows()
+
+    drive(open_ctx(), scenario)
+
+
 def test_the_boards_are_read_again_by_themselves(open_ctx, lab):
     ctx = open_ctx()
     ctx.boards_refresh = 0.1  # [tui] boards_refresh takes whole seconds: shorter only here

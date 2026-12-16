@@ -13,6 +13,7 @@ from textual.message import Message
 from textual.widgets import DataTable, Static
 
 from .. import actions, project
+from ..boards import NO_PORT
 from .info import Row, Section
 
 
@@ -26,8 +27,9 @@ def is_section(key):
 
 
 def is_port(key):
-    """The key of a row of the Boards panel is the port of an unknown board, not a name (it never has a /)."""
-    return key is not None and key.startswith("/")
+    """The key of a row of the Boards panel is the port of an unknown board (or its USB place, for one without a port),
+    not a name: a name has no / and no :."""
+    return key is not None and key.startswith(("/", NO_PORT))
 
 
 class Table(DataTable):
@@ -200,6 +202,12 @@ def role_text(row):
     return row["role"] + "".join(f" +{r}" for r in row.get("extra_roles", []))
 
 
+def port_text(row):
+    if row["port"] is None:
+        return "-"
+    return row["port"] if row["ports"] else "no port"
+
+
 def last_run(row):
     """"flash blinky (failed), 12-11 14:02": the last command run on the board, in any project; "" for none."""
     run = row["last_run"]
@@ -225,7 +233,7 @@ def board_rows(rows):
         if len(note) > NOTE_SHOWN:
             note = note[:NOTE_SHOWN - 1] + "…"
         sections[board_section(r)].append((r["board"] or r["port"],
-                                           (name, board_type, role_text(r), board_state(r), r["port"] or "-",
+                                           (name, board_type, role_text(r), board_state(r), port_text(r),
                                             note, last_run(r))))
     found = []
     for name, entries in sections.items():
