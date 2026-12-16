@@ -21,7 +21,7 @@ the same name in both is an error.
     serial_port = false             # a board without one, e.g. an ST-LINK/V2: found by its USB IDs, no monitor
 
 The collection is the user's boards, one list for every project: ~/.config/familiar/boards.toml, written by
-familiar (familiar board add, rename, remove, note, port), readable only by the user:
+familiar (familiar board add, rename, remove, note, port, link, unlink), readable only by the user:
 
     [[boards]]
     name = "nexus-desk"             # the name the user gives; the logs use only this name
@@ -30,6 +30,7 @@ familiar (familiar board add, rename, remove, note, port), readable only by the 
     note = "loose USB socket"       # optional: the user's short note (one line); never in the log
     monitor_port = "04"             # optional: the port the monitor opens; goes before the one of its type
     port_names = { "04" = "logs" }  # optional: the user's names for its ports
+    links = [ { name = "usb", vid = "303a", pid = "1001", id = "..." } ]   # optional: its other USB devices
 
 The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.profiles.
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
@@ -37,10 +38,17 @@ A board is never recognised by the USB socket it is in: the same board may be in
 A board may have several ports: the ports of one USB device are one board (by_device), e.g. the J-Link of a Nordic
 board. The name of a port (/dev/ttyACM0) changes; the number of its USB interface ("00", "02") does not.
 A board may also have no serial port: then its Port is only the place of its USB device ("usb:3-6.2", has_port False).
+
+A board is known by its main USB device. The user may link other ones with it, once (links): the second cable of a
+board, or a USB-UART adapter on its pins. Their ports are ports of the board, with the name of the link before the
+number ("usb/00"). What a processor with its own USB says of itself depends on its program, so one link may have several
+entries with the same name: the same socket as different programs show it. Two connected devices that fit the same link
+cannot be told apart: then neither is taken for it.
 """
 
 import re
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import config, paths
@@ -55,9 +63,10 @@ TYPES_FILE = "board-types.toml"
 BOARDS_FILE = "boards.toml"
 _TYPE_KEYS = {"name": str, "help": str, "vid": str, "pid": str, "id": str, "id_hint": str, "read_id": list,
               "read_id_resets": bool, "reset": (str, list), "monitor_port": str, "serial_port": bool}
-_BOARD_KEYS = ("name", "type", "id", "note", "monitor_port", "port_names")  # from note on: optional
+_BOARD_KEYS = ("name", "type", "id", "note", "monitor_port", "port_names", "links")  # from note on: optional
 USB_DEVICES = Path("/sys/bus/usb/devices")  # Linux: a folder for each USB device
 NO_PORT = "usb:"  # what Port.device of a board without a serial port starts with
+COMMON_SERIALS = ("0", "0001", "123456", "12345678", "0123456789ABCDEF")  # what makers leave: many devices have them
 NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
@@ -83,13 +92,32 @@ class BoardType:
 
 
 @dataclass(frozen=True)
+class Link:
+    """Another USB device of a board, as it presents itself."""
+
+    name: str  # the user's name for it, e.g. "usb"
+    vid: str  # lowercase hex
+    pid: str
+    id: str = ""  # its USB serial number; "": it has none, so any device with these USB IDs fits
+
+    @property
+    def identity(self):
+        return self.vid, self.pid, self.id.casefold()
+
+
+@dataclass(frozen=True)
 class Board:
     name: str
     type: str
     id: str
     note: str = ""  # the user's short note, "" without one
     monitor_port: str = ""  # as in BoardType; goes before it
-    port_names: dict = field(default_factory=dict)  # {interface: the user's name for this port}
+    port_names: dict = field(default_factory=dict)  # {the number of a port: the user's name for it}
+    links: tuple = ()  # Links, several with one name: the same device as different programs show it
+
+    @property
+    def link_names(self):
+        return list(dict.fromkeys(link.name for link in self.links))
 
 
 def check_note(note):
@@ -111,10 +139,20 @@ class Port:
     manufacturer: str | None
     interface: str = ""  # the number of its USB interface, e.g. "02": the same on every connection; "": not known
     usb: str = ""  # the USB device it belongs to, now (its place, e.g. "3-6.2"): the same for all its ports
+    link: str = ""  # the name of the link, for a port of a linked device (connected() says it); "": of the main one
 
     @property
     def has_port(self):
         return not self.device.startswith(NO_PORT)
+
+    @property
+    def number(self):
+        """Its number in the board: "04", or "usb/00" for a port of a linked device."""
+        return f"{self.link}/{self.interface or '00'}" if self.link else self.interface
+
+    @property
+    def identity(self):
+        return self.vid, self.pid, (self.serial or "").casefold()
 
     def describe(self):
         """For messages and the log: the port and the maker, never the identifier."""
@@ -127,9 +165,13 @@ def check_name(name, what="board"):
 
 
 def interface_of(text):
-    """The number of a port as familiar writes it ("4" and "04": "04"), or None when text is not one."""
-    number = text.lower().zfill(2)
-    return number if _INTERFACE.fullmatch(number) else None
+    """The number of a port as familiar writes it ("4" and "04": "04"; "usb/0": "usb/00"), or None when text is not
+    one."""
+    link, slash, number = text.rpartition("/")
+    number = number.lower().zfill(2)
+    if not _INTERFACE.fullmatch(number) or (slash and not NAME.fullmatch(link)):
+        return None
+    return link + slash + number
 
 
 def check_port_name(name):
@@ -197,6 +239,27 @@ def parse_roles(path, entries):
     return roles
 
 
+def _parse_links(path, where, entries, seen):
+    """The Links of one board; seen: the identities of all the links so far, the same one twice is an error."""
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        fail(path, where, "links must be a list of entries: { name, vid, pid, id }")
+    links = []
+    for entry in entries:
+        known(path, where, entry, ("name", "vid", "pid", "id"))
+        if not all(isinstance(value, str) for value in entry.values()):
+            fail(path, where, "links: every value is a string")
+        if not NAME.fullmatch(entry.get("name", "")):
+            fail(path, where, "links: name is required: letters, digits, - and _")
+        if not all(_HEX4.fullmatch(entry.get(key, "")) for key in ("vid", "pid")):
+            fail(path, where, "links: vid and pid are required: 4 hex digits each")
+        link = Link(entry["name"], entry["vid"].lower(), entry["pid"].lower(), entry.get("id", ""))
+        if link.identity in seen:
+            fail(path, where, f"links: the device of '{link.name}' is linked twice")
+        seen.add(link.identity)
+        links.append(link)
+    return tuple(links)
+
+
 def types_path():
     return paths.config_dir() / TYPES_FILE
 
@@ -225,7 +288,7 @@ def load():
     path = boards_path()
     if not path.is_file():
         return {}
-    collection, ids = {}, set()
+    collection, ids, linked = {}, set(), set()
     for name, where, entry in named(path, "boards", config.load(path, "boards").get("boards", []), "board"):
         known(path, where, entry, _BOARD_KEYS)
         for key in ("type", "id"):
@@ -240,19 +303,20 @@ def load():
             fail(path, where, "its id is used by another board too")
         ids.add(entry["id"].casefold())
         monitor, names = entry.get("monitor_port", ""), entry.get("port_names", {})
-        if "monitor_port" in entry and not (isinstance(monitor, str) and _INTERFACE.fullmatch(monitor)):
+        if "monitor_port" in entry and not (isinstance(monitor, str) and interface_of(monitor) == monitor):
             fail(path, where, _PORT_NUMBER)
         if not isinstance(names, dict) or not all(
-                _INTERFACE.fullmatch(number) and isinstance(text, str) and not check_port_name(text)
+                interface_of(number) == number and isinstance(text, str) and not check_port_name(text)
                 for number, text in names.items()) or len(set(names.values())) < len(names):
             fail(path, where, 'port_names are the names of its ports, each one different, e.g. { "04" = "logs" }')
-        collection[name] = Board(name, entry["type"], entry["id"], note, monitor, names)
+        links = _parse_links(path, where, entry.get("links", []), linked)
+        collection[name] = Board(name, entry["type"], entry["id"], note, monitor, names, links)
     return collection
 
 
 def save(collection):
-    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note, port).",
-             "# Changes by hand are kept, comments are not.", "", "[familiar]",
+    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note, port, link,",
+             "# unlink). Changes by hand are kept, comments are not.", "", "[familiar]",
              f"format = {config.toml_string(config.FORMAT_TEXT)}"]
     for board in collection.values():
         lines += ["", "[[boards]]", f"name = {config.toml_string(board.name)}",
@@ -265,6 +329,13 @@ def save(collection):
             names = ", ".join(f"{config.toml_string(number)} = {config.toml_string(text)}"
                               for number, text in sorted(board.port_names.items()))
             lines.append(f"port_names = {{ {names} }}")
+        if board.links:
+            lines.append("links = [")
+            for link in board.links:
+                values = (("name", link.name), ("vid", link.vid), ("pid", link.pid), ("id", link.id))
+                text = ", ".join(f"{key} = {config.toml_string(value)}" for key, value in values if value)
+                lines.append(f"    {{ {text} }},")
+            lines.append("]")
     paths.write_private(boards_path(), "\n".join(lines) + "\n")
 
 
@@ -318,18 +389,48 @@ def _without_port(usb_ids):
     return found
 
 
-def connected(types):
-    """The boards connected now, known or not: the ports of each (by_device). A board without a serial port is found
-    only when a type says it has none (serial_port = false): any other USB device could be a mouse."""
+def _with_links(groups, collection):
+    """The groups of by_device, with the ports of the linked devices put to those of their board, after its own (alone,
+    when its main device is not connected)."""
+    links = {link.identity: (board.name, link.name) for board in collection.values() for link in board.links}
+    owners = [None if board_of(ports[0], collection) else links.get(ports[0].identity) for ports in groups]
+    times = Counter(owners)
+    own, linked = [], {}
+    for ports, owner in zip(groups, owners):
+        if owner is None or times[owner] > 1:  # two that fit the same link: not known which one it is
+            own.append(ports)
+        else:
+            board_name, link = owner
+            linked.setdefault(board_name, []).extend(replace(p, link=link) for p in ports)
+    found = []
+    for ports in own:
+        board = board_of(ports[0], collection)
+        found.append(ports + tuple(linked.pop(board.name, ())) if board else ports)
+    return found + [tuple(ports) for ports in linked.values()]
+
+
+def connected(types, collection):
+    """The boards connected now, known or not: the ports of each, those of its main USB device first (by_device), then
+    those of the linked ones. A board without a serial port is found only when a type says it has none (serial_port =
+    false): any other USB device could be a mouse."""
     found = scan()
     places = {p.usb for p in found}  # one that has a port after all is in found already
-    return by_device(found + [p for p in _without_port({(t.vid, t.pid) for t in types.values() if not t.serial_port})
-                              if p.usb not in places])
+    found += [p for p in _without_port({(t.vid, t.pid) for t in types.values() if not t.serial_port})
+              if p.usb not in places]
+    return _with_links(by_device(found), collection)
 
 
-def find_again(port):
+def main_device(ports):
+    """The first port of the main USB device of a board (ports: all it has now), or None: only linked ones are there."""
+    return None if ports[0].link else ports[0]
+
+
+def find_again(port, board=None):
     """The port of the same board now, or None: a board that connects again may get another port. It is known by its
-    USB serial number, and its port by the interface; one that does not present itself only by the port it was on."""
+    USB serial number, and its port by the interface; one that does not present itself only by the port it was on.
+    A port of a linked device needs its board: the links say every way the device presents itself."""
+    if port.link:
+        return next((p for ports in connected({}, {board.name: board}) for p in ports if p.number == port.number), None)
     if not port.has_port:
         return next((p for p in _without_port({(port.vid, port.pid)})
                      if (p.serial == port.serial if port.serial else p.device == port.device)), None)
@@ -343,7 +444,10 @@ def types_of(port, types):
 
 
 def board_of(port, collection):
-    """The board of the collection on this port, by the USB serial number; None if it is not known."""
+    """The board of the collection on this port, by the USB serial number (for a linked device: by the link); None if it
+    is not known."""
+    if port.link:
+        return next((b for b in collection.values() if any(link.identity == port.identity for link in b.links)), None)
     if not port.serial:
         return None
     for board in collection.values():
@@ -365,21 +469,21 @@ def monitor_port(ports, board, types):
     """The port of a board (ports: all it has now) that the monitor opens: the one set, or the only one. None when it
     has several and none is set, when the one set is not there now (never another one instead), or when it has no serial
     port (why_no_port)."""
-    if not ports[0].has_port:
-        return None
+    serial = [p for p in ports if p.has_port]
     number = _monitor_number(ports, board, types)
     if number:
-        return next((p for p in ports if p.interface == number), None)
-    return ports[0] if len(ports) == 1 else None
+        return next((p for p in serial if p.number == number), None)
+    return serial[0] if len(serial) == 1 else None
 
 
 def why_no_port(ports, board, types):
     """(why monitor_port gives None, whether the user may choose one now)."""
     number, name = _monitor_number(ports, board, types), board.name if board else "the board"
-    if not ports[0].has_port:
-        return f"{name} has no serial port", False
+    there = ", ".join(p.number or p.device for p in ports if p.has_port)
+    if not there:
+        linked = f" now (linked with it: {', '.join(board.link_names)})" if board and board.links else ""
+        return f"{name} has no serial port{linked}", False
     if number:
-        there = ", ".join(p.interface or p.device for p in ports)
         return f"port {number} of {name}, set for the monitor, is not there now (its ports: {there})", False
     return (f"{name} has several ports and none is set for the monitor: familiar board port "
             f"{board.name if board else 'NAME'} PORT --monitor"), True

@@ -294,6 +294,20 @@ def test_the_plan_shows_probe_and_not_the_identifier(open_ctx, lab, home):
     assert output(ctx) == [DESK.serial]
 
 
+def test_a_step_with_probe_needs_the_main_device_of_a_board_with_a_linked_one(open_ctx, lab, home):
+    boards.save({"desk": boards.Board("desk", "esp", DESK.serial, monitor_port="uart/00",
+                                      links=(boards.Link("uart", UART.vid, UART.pid),))})
+    write(home, 'run = "swd", role = "node"')
+    (home / "work" / "familiar.toml").write_text(
+        LAB + '\n[[commands]]\nname = "swd"\nboard = true\nrun = ["echo", "{probe}", "{port}"]\n')
+    lab.append(UART)
+    ctx = trusted(open_ctx, True)
+    run_it(ctx)
+    assert output(ctx) == [f"{DESK.serial} {UART.device}"]
+    lab.remove(DESK)
+    assert "the main USB device of desk" in plan(open_ctx())["problems"][0]
+
+
 def test_a_script_that_is_not_there_is_a_problem(open_ctx, lab, home):
     write(home, 'script = "gone"')
     assert "no script 'gone'" in plan(open_ctx())["problems"][0]

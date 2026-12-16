@@ -208,6 +208,37 @@ def test_a_command_that_does_not_say_its_board_asks_when_another_probe_is_there(
     assert "same USB maker" not in cli(capfd, "run", "swd", "--board", "disco", "--yes")[2]  # {probe} says which
 
 
+@pytest.fixture
+def uart(probes):
+    """disco with an adapter linked with it: the only port it has."""
+    boards.save({"disco": boards.Board("disco", "stm", "PROBE-1", links=(boards.Link("uart", "1a86", "7523"),))})
+    probes.append(CH)
+    return probes
+
+
+def test_the_probe_is_of_the_main_device_and_the_port_of_the_linked_one(uart, capfd):
+    for which in (("--board", "disco"), ("--port", "uart/00"), ("--port", "/dev/ttyUSB0"), ("--port", "usb:3-6.4")):
+        assert "flash with PROBE-1" in cli(capfd, "run", "swd", *which, "--yes")[1]
+        assert "to /dev/ttyUSB0 (disco" in cli(capfd, "run", "flash", "hub", *which, "--yes")[1]
+
+
+def test_without_the_main_device_there_is_no_probe(uart, home, capfd):
+    (home / "usb" / "3-6.4").rename(home / "gone")
+    code, out, err = cli(capfd, "run", "swd", "--board", "disco", "--yes")
+    assert code == EXIT_USAGE and "the main USB device of disco is not connected, only 'uart'" in err
+    assert "it may work on another board" in cli(capfd, "run", "any", "--board", "disco", "--yes")[2]
+    code, out, err = cli(capfd, "run", "any", "--board", "disco")
+    assert code == EXIT_USAGE and "flash the first" not in out
+
+
+def test_a_linked_device_is_not_another_board_of_the_same_maker(probes, capfd):
+    same_maker = boards.Port("/dev/ttyACM6", "0483", "374b", "VCP-1", "STMicroelectronics")
+    link = boards.Link("vcp", "0483", "374b", "VCP-1")
+    boards.save({"disco": boards.Board("disco", "stm", "PROBE-1", links=(link,))})
+    probes.append(same_maker)
+    assert "same USB maker" not in cli(capfd, "run", "any", "--board", "disco", "--yes")[2]
+
+
 def test_a_probe_that_is_not_known_is_an_error(probes, capfd):
     probes.append(CH)  # it has no USB serial number
     code, out, err = cli(capfd, "run", "swd", "--board", "old", "--yes")

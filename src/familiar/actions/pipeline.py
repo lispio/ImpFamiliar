@@ -106,7 +106,7 @@ def choices(ctx):
     found = proj.pipelines.by_name.values() if proj.pipelines else ()
     collection = boards.load()
     connected = {b.name for b in (boards.board_of(ports[0], collection)
-                                  for ports in boards.connected(board.types(ctx))) if b}
+                                  for ports in boards.connected(board.types(ctx), collection)) if b}
     return {"commands": commands, "scripts": _script_rows(ctx),
             "pipelines": [{"name": p.name, "help": p.help or None} for p in found
                           if not any(step.kind == "pipeline" for step in p.steps)],
@@ -181,7 +181,7 @@ def _connected(ctx, collection, wanted):
     """{name of a board: its ports}. wanted: the names the pipeline may use. A board
     that does not present itself is asked about once, not at every step; only when it may be one of those."""
     known_types, found, unsure = board.types(ctx), {}, []
-    for ports in boards.connected(known_types):
+    for ports in boards.connected(known_types, collection):
         known = boards.board_of(ports[0], collection)
         if known is not None:
             found[known.name] = ports
@@ -249,7 +249,7 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     no_port = [boards.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
                if on_port and b.name in ports and ports[b.name] is None]
     targets = tuple(pick.Target(ports[b.name] or connected[b.name][0], b, step.role, roles.get(b.name),
-                                tuple(extra.get(b.name, [])))
+                                tuple(extra.get(b.name, [])), boards.main_device(connected[b.name]))
                     for b in fitting if b.name in connected)
     missing = tuple(b.name for b in fitting if b.name not in connected)
     no_probe = [why for why in (board.no_probe(command, t) for t in targets) if why] if command else []
@@ -415,7 +415,7 @@ def _port_now(ctx, target):
     itself: the same port. None when it does not come back in time, or the user stops the pipeline."""
     deadline = time.monotonic() + PORT_WAIT_S
     while not ctx.ui.stop.is_set():
-        port = boards.find_again(target.port)
+        port = boards.find_again(target.port, target.board)
         if port is not None:
             return port
         if time.monotonic() >= deadline:

@@ -289,8 +289,8 @@ def _used(row):
 
 
 def _board_lines(row):
-    """The line of a connected board; one with several ports has a line for each under it."""
-    several = row["ports"] if len(row["ports"]) > 1 else []
+    """The line of a connected board; one with several ports, or with linked devices, has a line for each port."""
+    several = row["ports"] if len(row["ports"]) > 1 or row["links"] else []
 
     def about(port):
         words = [word for word in (port["name"], "monitor" if port["monitor"] else None) if word]
@@ -301,7 +301,11 @@ def _board_lines(row):
 
 
 def _port_text(row):
-    count = f" ({len(row['ports'])} ports)" if len(row["ports"]) > 1 else ""
+    counts = [f"{len(row['ports'])} ports"] if len(row["ports"]) > 1 else []
+    devices = [row["main_connected"], *(link["connected"] for link in row["links"])]
+    if not all(devices):
+        counts.append(f"{devices.count(True)} of {len(devices)} devices")
+    count = f" ({', '.join(counts)})" if counts else ""
     where = f"{row['port']}{count}:"
     if row["board"]:
         return f"{where} {row['board']} ({row['type']}{_role(row)}{'' if row['ports'] else ', no serial port'})"
@@ -403,6 +407,19 @@ def board_port(ctx, args):
     about = [f"called {data['port_name']}" if data["port_name"] else "without a name",
              "the monitor opens it" if data["monitor"] else "not the one of the monitor"]
     ctx.emit(data, f"port {data['port']} of board '{data['name']}': {', '.join(about)}")
+
+
+def board_link(ctx, args):
+    data = actions.board.link(ctx, args.board, args.port, args.name)
+    monitor = (f"the monitor opens port {data['monitor']}" if data["monitor"] else
+               f"the port for the monitor: familiar board port {data['name']} PORT --monitor")
+    ctx.emit(data, f"'{data['link']}' is linked with board '{data['name']}' (port {', '.join(data['ports'])}); "
+                   f"{monitor}")
+
+
+def board_unlink(ctx, args):
+    data = actions.board.unlink(ctx, args.board, args.name)
+    ctx.emit(data, f"'{data['link']}' is no longer linked with board '{data['name']}'")
 
 
 def board_history(ctx, args):
@@ -605,10 +622,20 @@ COMMANDS = (
     )),
     Command("board port", "a port of a board with several: the one the monitor opens, your name for it", board_port, (
         Param("board", "the board", metavar="BOARD"),
-        Param("number", "the number of the port, e.g. 04 (familiar board list shows it)", metavar="PORT"),
+        Param("number", "the number of the port, e.g. 04 or usb/00 (familiar board list shows it)", metavar="PORT"),
         Param("--monitor", "the monitor opens this port", type=bool),
         Param("--name", "your name for it: letters, digits, - and _, e.g. logs", metavar="NAME"),
         Param("--clear", "take its name away, and the choice for the monitor", type=bool),
+    )),
+    Command("board link", "link another USB device with a board: its second cable, or a USB-UART adapter", board_link, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("port", "the port of the device now, e.g. /dev/ttyUSB0", metavar="PORT"),
+        Param("--name", "your name for it: letters, digits, - and _, e.g. usb or uart; the same name again: the same "
+              "device, when it presents itself in another way", required=True, metavar="NAME"),
+    )),
+    Command("board unlink", "take a linked USB device away from a board", board_unlink, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("name", "the name of the link (familiar board list shows it)", metavar="NAME"),
     )),
     Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
             board_history, (

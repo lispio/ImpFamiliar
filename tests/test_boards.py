@@ -150,7 +150,7 @@ def test_a_note_in_the_file_is_checked(note, error):
     ('name = "a"\nid = "x"', "board 'a': type is required"),
     ('name = "a"\ntype = "t"', "board 'a': id is required"),
     ('name = "a"\ntype = "t"\nid = "x"\nrole = "hub"',
-     "board 'a': unknown key 'role' (allowed: id, monitor_port, name, note, port_names, type)"),
+     "board 'a': unknown key 'role' (allowed: id, links, monitor_port, name, note, port_names, type)"),
 ])
 def test_a_wrong_entry_of_the_collection_is_an_error_that_names_it(entry, error):
     boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
@@ -404,6 +404,7 @@ def test_a_port_is_chosen_for_the_monitor_and_named(capfd, ports, types_file, mo
     (("04",), "give --monitor, --name NAME or both, or --clear"),
     (("04", "--monitor", "--clear"), "give --monitor, --name NAME or both, or --clear"),
     (("logs", "--monitor"), "'logs' is not the number of a port"),
+    (("a b/04", "--monitor"), "'a b/04' is not the number of a port"),
     (("04", "--name", "my logs"), "invalid port name 'my logs'"),
     (("04", "--name", "02"), "it looks like the number of a port"),
     (("04", "--name", "radio"), "another port of board 'nordic' is called 'radio' already"),
@@ -438,6 +439,11 @@ def test_the_port_of_the_type_is_used_until_the_board_has_its_own(types_file):
     ('monitor_port = 4', "monitor_port is the number of a port"),
     ('port_names = { "04" = "a b" }', "port_names are the names of its ports"),
     ('port_names = { "02" = "a", "04" = "a" }', "port_names are the names of its ports"),
+    ('links = "usb"', "links must be a list of entries"),
+    ('links = [{ name = "usb", vid = "303a" }]', "links: vid and pid are required"),
+    ('links = [{ vid = "303a", pid = "1001" }]', "links: name is required"),
+    ('links = [{ name = "a", vid = "303a", pid = "1001" }, { name = "b", vid = "303A", pid = "1001" }]',
+     "the device of 'b' is linked twice"),
 ])
 def test_wrong_ports_in_the_file_of_the_boards_are_refused(line, error):
     boards.boards_path().parent.mkdir(parents=True, exist_ok=True)
@@ -468,20 +474,121 @@ def test_a_board_without_a_serial_port_is_found_when_its_type_says_so(capfd, por
 def test_a_serial_number_of_other_characters_is_written_as_hex(ports, types_file, stlink):
     types_file.write_text(TYPES + STM)
     stlink(serial="H\x7f\x06\u00ffr")  # as Linux gives the bytes 48 7f 06 ff 72 of an old ST-LINK/V2
-    [[port]] = boards.connected({"stm": boards.all_types()["stm"]})
+    [[port]] = boards.connected({"stm": boards.all_types()["stm"]}, {})
     assert port.serial == "487F06FF72" and not port.has_port
 
 
 def test_a_board_without_a_serial_port_is_found_again_in_another_socket(ports, types_file, stlink):
     types_file.write_text(TYPES + STM)
     folder = stlink()
-    [[port]] = boards.connected(boards.all_types())
+    [[port]] = boards.connected(boards.all_types(), {})
     folder.rename(folder.with_name("3-1"))
     assert boards.find_again(port).device == "usb:3-1"
 
 
 def test_a_type_without_a_serial_port_has_no_port_for_the_monitor():
     assert "monitor_port is for a board with a serial port" in type_error(STM + 'monitor_port = "04"\n')
+
+
+# The two sockets of one ESP32-S3 board: COM, always the same, and USB, which the program of the processor decides.
+COM = boards.Port("/dev/ttyACM2", "1a86", "55d3", "COM-1", "wch.cn", "00", "3-1")
+USB = boards.Port("/dev/ttyACM3", "303a", "1001", "AA:BB:CC:00:00:09", "Espressif", "00", "3-2")
+USB_OTHER = boards.Port("/dev/ttyACM3", "303a", "4001", "123456", "Espressif", "00", "3-2")
+S3 = boards.Board("s3", "s3", "COM-1")
+S3_TYPE = '[[types]]\nname = "s3"\nvid = "1a86"\npid = "55d3"\nid = "usb-serial"\n'
+
+
+@pytest.fixture
+def s3(ports, types_file, monkeypatch):
+    types_file.write_text(TYPES + S3_TYPE)
+    monkeypatch.setattr(familiar_ports, "holders", lambda device: [])
+    boards.save({"s3": S3})
+    ports += [COM, USB]
+    return ports
+
+
+def test_a_linked_device_is_a_part_of_the_board(capfd, s3):
+    assert len(cli(capfd, "board", "list")[1].splitlines()) == 2  # two boards, the second one unknown
+    code, out, err = cli(capfd, "board", "link", "s3", "/dev/ttyACM3", "--name", "usb")
+    assert code == EXIT_OK and out.strip() == ("'usb' is linked with board 's3' (port usb/00); the port for the "
+                                               "monitor: familiar board port s3 PORT --monitor")
+    assert cli(capfd, "board", "port", "s3", "usb/0", "--monitor", "--name", "logs")[0] == EXIT_OK
+    assert cli(capfd, "board", "list")[1].splitlines() == [
+        "/dev/ttyACM3 (2 ports): s3 (s3)", "    port 00: /dev/ttyACM2", "    port usb/00: /dev/ttyACM3 (logs, monitor)"]
+    out = cli(capfd, "--json", "board", "list")[1]
+    [row] = json.loads(out)
+    assert row["links"] == [{"name": "usb", "connected": True}] and row["main_connected"] and USB.serial not in out
+    assert cli(capfd, "board", "rename", "s3", "dk")[0] == EXIT_OK
+    assert boards.load()["dk"].links == (boards.Link("usb", "303a", "1001", USB.serial),)
+    assert cli(capfd, "board", "unlink", "dk", "usb")[0] == EXIT_OK
+    assert boards.load()["dk"] == dataclasses.replace(S3, name="dk")  # what was set for its port goes too
+    assert USB.serial not in log.path_of("default").read_text()
+
+
+def test_a_link_knows_every_way_the_device_presents_itself(capfd, s3):
+    cli(capfd, "board", "link", "s3", "/dev/ttyACM3", "--name", "usb")
+    s3[:] = [COM, USB_OTHER]
+    assert "unknown board" in cli(capfd, "board", "list")[1]
+    code, out, err = cli(capfd, "board", "link", "s3", "/dev/ttyACM3", "--name", "usb")
+    assert code == EXIT_OK and "a common USB serial number" in err
+    board = boards.load()["s3"]
+    for usb in (USB, USB_OTHER):
+        s3[:] = [COM, usb]
+        [[com, linked]] = boards.connected({}, {"s3": board})
+        assert com == COM and linked.number == "usb/00"
+    s3[:] = [COM, dataclasses.replace(USB, device="/dev/ttyACM7")]  # another program, another port: the same socket
+    assert boards.find_again(linked, board).device == "/dev/ttyACM7"
+
+
+def test_two_devices_that_fit_one_link_are_taken_for_neither(s3):
+    board = dataclasses.replace(S3, links=(boards.Link("uart", "1a86", "7523"),))
+    other = dataclasses.replace(CH, device="/dev/ttyUSB1")
+    s3[:] = [COM, CH]
+    assert [len(found) for found in boards.connected({}, {"s3": board})] == [2]
+    s3.append(other)
+    assert boards.connected({}, {"s3": board}) == [(COM,), (CH,), (other,)]
+
+
+def test_a_board_with_only_a_linked_device_connected(capfd, s3):
+    boards.save({"s3": dataclasses.replace(S3, links=(boards.Link("usb", "303a", "1001", USB.serial),))})
+    s3[:] = [USB]
+    assert cli(capfd, "board", "list")[1].splitlines() == [
+        "/dev/ttyACM3 (1 of 2 devices): s3 (s3)", "    port usb/00: /dev/ttyACM3 (monitor)"]
+    assert "linked with board 's3': unlink it first" in cli(capfd, "board", "add", "x", "--port", "/dev/ttyACM3")[2]
+    s3[:] = [COM]
+    assert cli(capfd, "board", "list")[1].splitlines()[0] == "/dev/ttyACM2 (1 of 2 devices): s3 (s3)"
+
+
+def test_an_adapter_is_the_serial_port_of_a_board_without_one(capfd, ports, types_file, stlink):
+    types_file.write_text(TYPES + STM)
+    stlink()
+    boards.save({"disco": boards.Board("disco", "stm", "PROBE-1")})
+    ports.append(CH)
+    code, out, err = cli(capfd, "board", "link", "disco", "/dev/ttyUSB0", "--name", "uart")
+    assert code == EXIT_OK and "has no USB serial number" in err and "the monitor opens port uart/00" in out
+    assert cli(capfd, "board", "list")[1].splitlines() == [
+        "/dev/ttyUSB0: disco (stm)", "    port uart/00: /dev/ttyUSB0 (monitor)"]
+    ports.clear()
+    err = cli(capfd, "board", "monitor", "--board", "disco")[2]
+    assert "disco has no serial port now (linked with it: uart)" in err
+
+
+@pytest.mark.parametrize("args, error", [
+    (("s3", "/dev/ttyACM2", "--name", "usb"), "is a port of board 's3' of the collection"),
+    (("s3", "/dev/ttyACM3", "--name", "a b"), "invalid link name 'a b'"),
+    (("gone", "/dev/ttyACM3", "--name", "usb"), "no board 'gone'"),
+    (("s3", "/dev/ttyACM9", "--name", "usb"), "no USB serial port /dev/ttyACM9"),
+    (("s3", "/dev/ttyACM0", "--name", "usb"), "/dev/ttyACM0 is linked with board 'desk' already, as 'cable'"),
+    (("desk", "/dev/ttyACM3", "--name", "cable"), "'cable' of board 'desk' is connected now, on /dev/ttyACM0"),
+])
+def test_what_cannot_be_linked_changes_nothing(capfd, s3, args, error):
+    before = {"s3": S3, "desk": boards.Board("desk", "esp32c6-usb", "X", links=(
+        boards.Link("cable", "303a", "1001", ESP_ID),))}
+    boards.save(before)
+    s3.append(ESP)
+    code, out, err = cli(capfd, "board", "link", *args)
+    assert code == EXIT_USAGE and error in err
+    assert boards.load() == before
 
 
 def test_list_all_shows_boards_not_connected(capfd, ports, types_file):

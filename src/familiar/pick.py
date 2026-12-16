@@ -16,6 +16,9 @@ A board with several ports is one choice. Its port is the one set for the monito
 monitor_port of its type). Without one, which port is asked only when it matters (one_port): for the monitor, and for a
 command that uses {port}. A port that is set but not there now is an error, another one is never taken instead.
 When the port matters, a board without a serial port is no choice, unless it is the only one that fits.
+
+The port may be of a linked device (familiar board link), e.g. of a USB-UART adapter; {probe} is always the identifier
+of the main USB device of the board.
 """
 
 from dataclasses import dataclass
@@ -34,6 +37,7 @@ class Target:
     role: str | None  # the role it works in: the one of --role, else its own role
     main: str | None = None  # its own role in the profile (not an extra one)
     extra_roles: tuple = ()  # its extra roles in the profile
+    device: boards.Port | None = None  # its main USB device; None: not connected, only a linked one is
 
     def describe(self):
         """For messages and the log: the name and the role, never the identifier."""
@@ -43,10 +47,16 @@ class Target:
             return f"{self.board.name} (extra role {self.role})"
         return f"{self.board.name}" + (f" (role {self.role})" if self.role else "")
 
+    @property
+    def probe(self):
+        """The identifier of its main USB device; "" when it is not known."""
+        device = self.device or (None if self.port.link else self.port)
+        return (device.serial or "") if device else ""
+
     def values(self, shown=False):
         """The values of the board for a command. shown: to be read by a person, so without the identifier."""
         return {"port": self.port.device, "board": self.board.name if self.board else "", "role": self.role or "",
-                "probe": "{probe}" if shown else self.port.serial or ""}
+                "probe": "{probe}" if shown else self.probe}
 
 
 def _has_role(board, role, roles, extra, also_extra):
@@ -90,8 +100,8 @@ def _roles_text(board, roles, extra):
 
 def _one_port(ports, board, ui):
     """The port of a board with several: the user says which."""
-    names = board.port_names if board else {}
-    options = [f"port {p.interface}: {p.device}" + (f" ({names[p.interface]})" if p.interface in names else "")
+    names, ports = board.port_names if board else {}, [p for p in ports if p.has_port]
+    options = [f"port {p.number}: {p.device}" + (f" ({names[p.number]})" if p.number in names else "")
                for p in ports]
     hint = "choose it with --port PORT" + (f", or for good: familiar board port {board.name} PORT --monitor" if board
                                            else "")
@@ -104,7 +114,7 @@ def _on_port(devices, text, collection):
     for ports in devices:
         board = boards.board_of(ports[0], collection)
         names = board.port_names if board else {}
-        found += [(p,) for p in ports if p.interface == boards.interface_of(text) or names.get(p.interface) == text]
+        found += [(p,) for p in ports if p.number == boards.interface_of(text) or names.get(p.number) == text]
     return found
 
 
@@ -118,16 +128,20 @@ def pick(profile, project, board_name=None, role=None, device=None, ui=None, als
         raise UsageError(f"no board '{board_name}' in the collection; see: familiar board list --all")
     types = boards.all_types(project)
     roles, extra = profiles.roles(profile), profiles.extra_roles(profile)
-    devices = boards.connected(types)
+    devices = boards.connected(types, collection)
+    mains = {p.device: boards.main_device(ports) for ports in devices for p in ports}
     if device is not None:
-        by_name = not device.startswith(("/", boards.NO_PORT))
-        devices = (_on_port(devices, device, collection) if by_name
-                   else [(p,) for ports in devices for p in ports if p.device == device])
+        if device.startswith(boards.NO_PORT):  # the place of a board, not one of its ports
+            devices = [ports for ports in devices if device in [p.device for p in ports]]
+        elif device.startswith("/"):
+            devices = [(p,) for ports in devices for p in ports if p.device == device]
+        else:
+            devices = _on_port(devices, device, collection)
         if not devices:
             raise UsageError(f"no USB serial port {device} now; see: familiar board list")
     found = _matches(devices, collection, types, roles, extra, board_name, role, also_extra)
     if one_port:
-        found = [f for f in found if f[0][0].has_port] or found
+        found = [f for f in found if any(p.has_port for p in f[0])] or found
     if not found:
         hint = ""
         if role is not None and not also_extra and any(role in listed for listed in extra.values()):
@@ -148,10 +162,10 @@ def pick(profile, project, board_name=None, role=None, device=None, ui=None, als
     if port is None and one_port:
         why, may_choose = boards.why_no_port(ports, board, types)
         if not may_choose:
-            raise UsageError(why + ("; another one, this time: --port PORT" if ports[0].has_port else ""))
+            raise UsageError(why + ("; another one, this time: --port PORT" if any(p.has_port for p in ports) else ""))
         port = _one_port(ports, board, ui)
     port = port or ports[0]
     if board is None:
         return Target(port, None, None)
     main = roles.get(board.name)
-    return Target(port, board, role or main, main, tuple(extra.get(board.name, [])))
+    return Target(port, board, role or main, main, tuple(extra.get(board.name, [])), mains[port.device])

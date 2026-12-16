@@ -56,7 +56,7 @@ def _wait_for(ctx, chosen, baud, limit, ends):
             continue
         if until is not None and now >= until:
             return "disconnected", why, None
-        port, was_there = boards.find_again(chosen.port), there
+        port, was_there = boards.find_again(chosen.port, chosen.board), there
         there, pause = port is not None, RECONNECT_POLL_S
         if port is None:
             why = ""
@@ -85,7 +85,7 @@ def _waiting_text(ctx, chosen, limit_text, other):
         return (f"monitor: {chosen.describe()}: the port is given to {other}; the monitor goes on when that ends "
                 f"({ctx.ui.stop_key} ends it)")
     text = f"monitor: {chosen.describe()} went away: waiting for it" + (f", at most {limit_text}" if limit_text else "")
-    if not chosen.port.serial:
+    if not chosen.port.serial and not chosen.port.link:
         text += f"; it does not present itself, so any board on {chosen.port.device} is taken for it"
     return f"{text} ({ctx.ui.stop_key} ends it)"
 

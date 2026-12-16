@@ -32,19 +32,27 @@ def in_use(device):
     return ["familiar monitor" if h.familiar_monitor else h.name for h in ports.holders(device)]
 
 
+def _links(board, connected=()):
+    """The linked USB devices of a board: the name of each, and whether it is one of the connected ones."""
+    return [{"name": name, "connected": name in connected} for name in (board.link_names if board else [])]
+
+
 def _row(ctx, ports, collection, known_types):
-    """The row of a connected board: ports are all of its own, port is the one for the monitor, or the first of them
-    when it is not known which that is."""
-    board, users = boards.board_of(ports[0], collection), {p.device: in_use(p.device) for p in ports}
+    """The row of a connected board: ports are all it has, with those of the linked devices; port is the one for the
+    monitor, or the first of them when it is not known which that is."""
+    board, users = boards.board_of(ports[0], collection), {p.device: in_use(p.device) for p in ports if p.has_port}
     monitored, names = boards.monitor_port(ports, board, known_types), board.port_names if board else {}
-    port = monitored or ports[0]
-    matching = boards.types_of(port, known_types)
-    row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
+    port = monitored or next((p for p in ports if p.has_port), ports[0])
+    device = boards.main_device(ports)
+    matching = boards.types_of(device, known_types) if device else []
+    row = {"port": port.device, "manufacturer": device.manufacturer if device else None,
+           "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": list(dict.fromkeys(name for names in users.values() for name in names)), "note": None,
-           "ports": [] if not port.has_port else [
-               {"port": p.device, "interface": p.interface or None, "name": names.get(p.interface),
-                "monitor": p is monitored, "in_use": users[p.device]} for p in ports]}
+           "ports": [{"port": p.device, "interface": p.number or None, "name": names.get(p.number),
+                      "monitor": p is monitored, "in_use": users[p.device]} for p in ports if p.has_port],
+           "main_connected": device is not None,
+           "links": _links(board, {p.link for p in ports})}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
                    type=board.type, note=board.note or None)
@@ -59,9 +67,10 @@ def _row(ctx, ports, collection, known_types):
 def list_all(ctx, all_=False):
     """The connected boards, known or not, each with its ports and the programs that use them; all_: also the boards
     that are not connected (port None). A board without a serial port has no ports, and port is its place on the USB
-    ("usb:3-6.2"). last_run, last_used: from the history of the board, in every profile."""
+    ("usb:3-6.2"). links, main_connected: the linked USB devices of the board, and which of its devices are there.
+    last_run, last_used: from the history of the board, in every profile."""
     collection, known_types = boards.load(), types(ctx)
-    rows = [_row(ctx, ports, collection, known_types) for ports in boards.connected(known_types)]
+    rows = [_row(ctx, ports, collection, known_types) for ports in boards.connected(known_types, collection)]
     if all_:
         connected = {r["board"] for r in rows}
         for board in collection.values():
@@ -69,7 +78,8 @@ def list_all(ctx, all_=False):
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
                              "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
                              "type": board.type, "types": [], "id": None,
-                             "candidates": None, "in_use": [], "note": board.note or None, "ports": []})
+                             "candidates": None, "in_use": [], "note": board.note or None, "ports": [],
+                             "main_connected": False, "links": _links(board)})
     latest = history.latest(ctx, [r["board"] for r in rows if r["board"]])
     for row in rows:
         run, used = latest.get(row["board"], (None, None))
@@ -85,12 +95,16 @@ def type_rows(ctx):
             for t in types(ctx).values()]
 
 
-def find_port(ctx, device):
-    for ports in boards.connected(types(ctx)):
-        for port in ports:
-            if port.device == device:
-                return port
+def _ports_with(ctx, device):
+    """All the ports of the board that has this one."""
+    for ports in boards.connected(types(ctx), boards.load()):
+        if device in [p.device for p in ports]:
+            return ports
     raise UsageError(f"no USB serial port {device} now; see: familiar board list")
+
+
+def find_port(ctx, device):
+    return next(p for p in _ports_with(ctx, device) if p.device == device)
 
 
 def type_for(known_types, port, name):
@@ -124,8 +138,12 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
     if name in collection:
         raise UsageError(f"board '{name}' is in the collection already")
     found = find_port(ctx, port) if port else None
+    if found is not None and found.link:
+        owner = boards.board_of(found, collection).name
+        raise UsageError(f"{port} is of a device linked with board '{owner}': unlink it first: "
+                         f"familiar board unlink {owner} {found.link}")
     if found is None and board_id is None:
-        unknown = [ports[0] for ports in boards.connected(known_types)
+        unknown = [ports[0] for ports in boards.connected(known_types, collection)
                    if ports[0].serial and boards.board_of(ports[0], collection) is None]
         if len(unknown) != 1:
             what = "no unknown board" if not unknown else "several unknown boards"
@@ -414,7 +432,7 @@ def set_port(ctx, name, number, monitor=False, port_name=None, clear=False):
         raise UsageError("give --monitor, --name NAME or both, or --clear")
     interface = boards.interface_of(number)
     if interface is None:
-        raise UsageError(f"'{number}' is not the number of a port, e.g. 04; see: familiar board list")
+        raise UsageError(f"'{number}' is not the number of a port, e.g. 04 or usb/00; see: familiar board list")
     names = {n: text for n, text in board.port_names.items() if n != interface or not (clear or port_name)}
     if port_name is not None:
         problem = boards.check_port_name(port_name)
@@ -425,16 +443,73 @@ def set_port(ctx, name, number, monitor=False, port_name=None, clear=False):
         names[interface] = port_name
     chosen = interface if monitor else "" if clear and board.monitor_port == interface else board.monitor_port
     collection[name] = dataclasses.replace(board, monitor_port=chosen, port_names=names)
-    now = next((found for found in boards.connected(known_types)
+    now = next((found for found in boards.connected(known_types, collection)
                 if boards.board_of(found[0], collection) == collection[name]), ())
-    if now and not clear and interface not in [p.interface for p in now]:
-        there = ", ".join(p.interface or p.device for p in now if p.has_port) or "none"
+    if now and not clear and interface not in [p.number for p in now]:
+        there = ", ".join(p.number or p.device for p in now if p.has_port) or "none"
         ctx.ui.notice(f"warning: board '{name}' has no port {interface} now (its ports: {there})")
     boards.save(collection)
     ctx.log.info("board port %s: %s %s", "cleared" if clear else "changed", name, interface)
     board_type = known_types.get(board.type)
     return {"name": name, "port": interface, "port_name": names.get(interface),
             "monitor": (chosen or (board_type.monitor_port if board_type else "")) == interface}
+
+
+def link(ctx, name, device, link_name):
+    """Link the USB device with the port device with a board: from now on its ports are ports of the board. The same
+    link_name again: another way the same device presents itself (it depends on the program of the processor)."""
+    collection, known_types = boards.load(), types(ctx)
+    board = _board(collection, name)
+    boards.check_name(link_name, "link")
+    found = find_port(ctx, device)
+    owner = boards.board_of(found, collection)
+    if found.link:
+        raise UsageError(f"{device} is linked with board '{owner.name}' already, as '{found.link}'")
+    if owner is not None:
+        raise UsageError(f"{device} is a port of board '{owner.name}' of the collection, so it cannot be linked")
+    if not found.has_port:
+        raise UsageError(f"{device} has no serial port: only a device with one can be linked")
+    for other in collection.values():
+        if any(known.identity == found.identity for known in other.links):
+            raise UsageError(f"a device that presents itself the same way is linked with board '{other.name}' already: "
+                             "familiar cannot tell them apart; connect only one of them")
+    now = next((p.device for ports in boards.connected(known_types, collection) for p in ports
+                if p.link == link_name and boards.board_of(p, collection) == board), None)
+    if now:
+        raise UsageError(f"'{link_name}' of board '{name}' is connected now, on {now}: {device} is another device, "
+                         "give it another name")
+    if boards.looks_like_id(link_name, found.serial):
+        ctx.ui.notice(f"warning: the name '{link_name}' looks like an identifier (MAC or serial number); the name goes "
+                      "to the logs, so a name like usb or uart is safer")
+    if not found.serial or found.serial.upper() in boards.COMMON_SERIALS:
+        ctx.ui.notice(f"warning: {device} has {'a common' if found.serial else 'no'} USB serial number: any device "
+                      f"like it is taken for '{link_name}' of board '{name}'; with two of them connected, neither is")
+    collection[name] = board = dataclasses.replace(
+        board, links=(*board.links, boards.Link(link_name, found.vid, found.pid, found.serial or "")))
+    boards.save(collection)
+    ctx.log.info("board linked: %s + %s", name, link_name)
+    ctx.log.debug("board %s: %s is id %s", name, link_name, found.serial)
+    ports = next(p for p in boards.connected(known_types, collection) if device in [port.device for port in p])
+    monitored = boards.monitor_port(ports, board, known_types)
+    return {"name": name, "link": link_name, "ports": [p.number for p in ports if p.link == link_name],
+            "monitor": monitored.number or monitored.device if monitored else None}
+
+
+def unlink(ctx, name, link_name):
+    """Take a linked USB device away from a board, with what was set for its ports."""
+    collection = boards.load()
+    board = _board(collection, name)
+    if link_name not in board.link_names:
+        has = f" (linked: {', '.join(board.link_names)})" if board.links else " (nothing is linked with it)"
+        raise UsageError(f"no '{link_name}' is linked with board '{name}'{has}")
+    its = f"{link_name}/"
+    collection[name] = dataclasses.replace(
+        board, links=tuple(known for known in board.links if known.name != link_name),
+        monitor_port="" if board.monitor_port.startswith(its) else board.monitor_port,
+        port_names={number: text for number, text in board.port_names.items() if not number.startswith(its)})
+    boards.save(collection)
+    ctx.log.info("board unlinked: %s - %s", name, link_name)
+    return {"name": name, "link": link_name}
 
 
 def details(ctx, key, show_id=False):
@@ -446,7 +521,7 @@ def details(ctx, key, show_id=False):
         raise UsageError(f"no board '{key}'; see: familiar board list --all")
     type_name = row["type"] or (row["types"][0] if len(row["types"]) == 1 else None)
     board_type = types(ctx).get(type_name)
-    port = find_port(ctx, row["port"]) if row["port"] else None
+    port = boards.main_device(_ports_with(ctx, row["port"])) if row["port"] else None
     board = boards.load().get(row["board"]) if row["board"] else None
     identifier = board.id if board else (port.serial if port else None)
     if show_id and identifier is not None:
@@ -479,9 +554,12 @@ def target(ctx, command=None, board=None, role=None, port=None, also_extra=False
 
 def no_probe(command, chosen):
     """Why the command cannot have the {probe} it uses, or None."""
-    if project.uses(command, "probe") and not chosen.port.serial:
-        return f"{chosen.describe()} has no USB serial number, so {{probe}} of '{command.name}' is not known"
-    return None
+    if not project.uses(command, "probe") or chosen.probe:
+        return None
+    if chosen.port.link and chosen.device is None:
+        return (f"the main USB device of {chosen.describe()} is not connected, only '{chosen.port.link}', so {{probe}} "
+                f"of '{command.name}' is not known")
+    return f"{chosen.describe()} has no USB serial number, so {{probe}} of '{command.name}' is not known"
 
 
 def which_board_warnings(ctx, command, chosen):
@@ -489,9 +567,13 @@ def which_board_warnings(ctx, command, chosen):
     of the same USB maker is connected: a tool that finds its board or its probe by itself may take the other one."""
     if project.uses(command, *project.BOARD_VALUES):
         return []
+    device = chosen.device or chosen.port
+    if device.link:
+        return [f"'{command.name}' does not say which board it works on, and the main USB device of this one is not "
+                f"connected, only '{device.link}': it may work on another board."]
     collection, others = boards.load(), []
-    for found in boards.connected(types(ctx)):
-        if found[0].vid == chosen.port.vid and chosen.port.device not in [p.device for p in found]:
+    for found in boards.connected(types(ctx), collection):
+        if found[0].vid == device.vid and not found[0].link and chosen.port.device not in [p.device for p in found]:
             known = boards.board_of(found[0], collection)
             others.append(known.name if known else found[0].describe())
     if not others:
@@ -553,6 +635,9 @@ def identify(ctx, device, type_name=None, yes=False):
     for most types it resets the board. (runner.Result, the port, the board type); the identifier itself is only
     in the output of read_id, never in a message or the log."""
     port = find_port(ctx, device)
+    known = boards.board_of(port, boards.load())
+    if port.link:  # its USB IDs are not those of the board
+        type_name = type_name or known.type
     board_type = type_for(types(ctx), port, type_name)
     if not port.has_port:
         raise UsageError(f"the board on {port.device} has no serial port: its identifier is its USB serial number")
@@ -560,7 +645,6 @@ def identify(ctx, device, type_name=None, yes=False):
         hint = f"; read it by hand: {board_type.id_hint.replace('{port}', port.device)}" if board_type.id_hint else ""
         raise UsageError(f"type '{board_type.name}' has no read_id{hint}")
     step = [a.replace("{port}", port.device) for a in board_type.read_id]  # {port} is its only value
-    known = boards.board_of(port, boards.load())
     who = f"board {known.name}" if known else port.describe()
     effect = ("The board resets: what runs on it stops, e.g. a test or a monitor." if board_type.read_id_resets
               else "The port is used for a moment: close other programs on it first, e.g. a monitor.")
