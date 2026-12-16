@@ -434,6 +434,17 @@ def test_a_board_in_use_is_busy_with_what_uses_it(open_ctx, lab, monkeypatch):
     drive(open_ctx(), scenario)
 
 
+def test_a_board_with_several_ports_is_one_row_with_their_number(open_ctx, lab):
+    lab[:] = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
+              for n in range(3)]
+
+    async def scenario(app, pilot):
+        assert [(r[0], r[4]) for r in panel(app, "boards").rows()][0] == ("unknown (3)", "/dev/ttyACM0")
+        assert app.connected == 1
+
+    drive(open_ctx(), scenario)
+
+
 def test_the_boards_are_read_again_by_themselves(open_ctx, lab):
     ctx = open_ctx()
     ctx.boards_refresh = 0.1  # [tui] boards_refresh takes whole seconds: shorter only here

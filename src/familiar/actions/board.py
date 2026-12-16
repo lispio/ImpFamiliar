@@ -32,12 +32,15 @@ def in_use(device):
     return ["familiar monitor" if h.familiar_monitor else h.name for h in ports.holders(device)]
 
 
-def _port_row(ctx, port, collection, known_types):
+def _row(ctx, ports, collection, known_types):
+    """The row of a connected board: ports are all of its own, port is the first of them."""
+    port, users = ports[0], {p.device: in_use(p.device) for p in ports}
     board = boards.board_of(port, collection)
     matching = boards.types_of(port, known_types)
     row = {"port": port.device, "manufacturer": port.manufacturer, "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
-           "in_use": in_use(port.device), "note": None}
+           "in_use": list(dict.fromkeys(name for names in users.values() for name in names)), "note": None,
+           "ports": [{"port": p.device, "interface": p.interface or None, "in_use": users[p.device]} for p in ports]}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
                    type=board.type, note=board.note or None)
@@ -50,10 +53,11 @@ def _port_row(ctx, port, collection, known_types):
 
 
 def list_all(ctx, all_=False):
-    """The connected ports, each with its board if it is known and the programs that use it; all_: also the boards
-    that are not connected (port None). last_run, last_used: from the history of the board, in every profile."""
+    """The connected boards, known or not, each with its ports and the programs that use them; all_: also the boards
+    that are not connected (port None, no ports). last_run, last_used: from the history of the board, in every
+    profile."""
     collection, known_types = boards.load(), types(ctx)
-    rows = [_port_row(ctx, port, collection, known_types) for port in boards.scan()]
+    rows = [_row(ctx, ports, collection, known_types) for ports in boards.by_device(boards.scan())]
     if all_:
         connected = {r["board"] for r in rows}
         for board in collection.values():
@@ -61,7 +65,7 @@ def list_all(ctx, all_=False):
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
                              "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
                              "type": board.type, "types": [], "id": None,
-                             "candidates": None, "in_use": [], "note": board.note or None})
+                             "candidates": None, "in_use": [], "note": board.note or None, "ports": []})
     latest = history.latest(ctx, [r["board"] for r in rows if r["board"]])
     for row in rows:
         run, used = latest.get(row["board"], (None, None))
@@ -115,7 +119,8 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
         raise UsageError(f"board '{name}' is in the collection already")
     found = find_port(port) if port else None
     if found is None and board_id is None:
-        unknown = [p for p in boards.scan() if p.serial and boards.board_of(p, collection) is None]
+        unknown = [ports[0] for ports in boards.by_device(boards.scan())
+                   if ports[0].serial and boards.board_of(ports[0], collection) is None]
         if len(unknown) != 1:
             what = "no unknown board" if not unknown else "several unknown boards"
             raise UsageError(f"{what} connected: give --port PORT (see: familiar board list), or --id ID")
@@ -427,7 +432,8 @@ def target(ctx, command=None, board=None, role=None, port=None, also_extra=False
     if also_extra and role is None:
         raise UsageError("--extra goes with --role: e.g. --role nexus --extra also takes the boards with nexus as an "
                          "extra role")
-    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra)
+    return pick.pick(ctx.profile, ctx.project, board, role, port, ctx.ui, also_extra,
+                     one_port=command is None or project.uses_port(command))
 
 
 def port_state(ctx, chosen):

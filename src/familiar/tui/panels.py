@@ -208,7 +208,8 @@ def last_run(row):
 
 def board_rows(rows):
     """The rows of familiar board list --all: (board, type, role, state, port, note, last run), a key for each, in
-    sections (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown."""
+    sections (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown. A board
+    with several ports has their number after its name, e.g. "nordic (3)"."""
     sections = {name: [] for name in SECTIONS}
     for r in rows:
         if r["board"]:
@@ -217,6 +218,8 @@ def board_rows(rows):
             name = f"one of {', '.join(r['candidates'])}"
         else:
             name = "unknown"
+        if len(r["ports"]) > 1:
+            name += f" ({len(r['ports'])})"
         board_type = r["type"] or " or ".join(r["types"]) or "-"
         note = r["note"] or ""
         if len(note) > NOTE_SHOWN:

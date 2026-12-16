@@ -284,13 +284,20 @@ def _last_run(row):
     return f"; last run: {actions.history.run_text(run)}, {actions.history.time_text(run['time'])}" if run else ""
 
 
-def _port_line(row):
-    return (_port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _last_run(row)
-            + _note(row))
+def _used(row):
+    return f", in use by {', '.join(row['in_use'])}" if row["in_use"] else ""
+
+
+def _board_lines(row):
+    """The line of a connected board; one with several ports has a line for each under it."""
+    several = row["ports"] if len(row["ports"]) > 1 else []
+    return [_port_text(row) + ("" if several else _used(row)) + _last_run(row) + _note(row)] + [
+        f"    port {p['interface']}: {p['port']}{_used(p)}" for p in several]
 
 
 def _port_text(row):
-    where = f"{row['port']}:"
+    count = f" ({len(row['ports'])} ports)" if len(row["ports"]) > 1 else ""
+    where = f"{row['port']}{count}:"
     if row["board"]:
         return f"{where} {row['board']} ({row['type']}{_role(row)})"
     maker = f" ({row['manufacturer']})" if row["manufacturer"] else ""
@@ -305,7 +312,7 @@ def _port_text(row):
 
 def board_list(ctx, args):
     rows = actions.board.list_all(ctx, args.all)
-    lines = [_port_line(r) for r in rows if r["port"]] or ["no USB serial port connected"]
+    lines = [line for r in rows if r["port"] for line in _board_lines(r)] or ["no USB serial port connected"]
     for row in rows:
         if row["port"] is None:
             lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_last_run(row)}{_note(row)}")

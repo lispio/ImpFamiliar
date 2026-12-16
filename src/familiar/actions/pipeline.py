@@ -177,10 +177,10 @@ def _fits(name, step, roles, extra):
 
 
 def _connected(ctx, collection, wanted):
-    """{name of a board: its port}. wanted: the names the pipeline may use. A board that does not present itself is
-    asked about once, not at every step; only when it may be one of those."""
+    """{name of a board: its port, the first of several}. wanted: the names the pipeline may use. A board
+    that does not present itself is asked about once, not at every step; only when it may be one of those."""
     known_types, found, unsure = board.types(ctx), {}, []
-    for port in boards.scan():
+    for port, *_ in boards.by_device(boards.scan()):
         known = boards.board_of(port, collection)
         if known is not None:
             found[known.name] = port

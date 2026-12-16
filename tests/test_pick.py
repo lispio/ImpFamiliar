@@ -10,7 +10,8 @@ import time
 import pytest
 import serial
 
-from familiar import ask, boards, log, monitor, paths, pick, ports, profiles
+from conftest import FakeUi
+from familiar import ask, boards, log, monitor, paths, pick, ports, profiles, project
 from familiar.cli import main
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError
 
@@ -18,6 +19,9 @@ ESP_ID = "AA:BB:CC:00:00:01"
 ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
 ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
 CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
+# One board with three ports: the J-Link of a Nordic board. Its serial number is the same on every port.
+JLINK = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", interface, "3-6.2")
+         for n, interface in ((3, "00"), (4, "02"), (5, "04"))]
 
 LAB = """\
 [familiar]
@@ -108,6 +112,24 @@ def test_several_boards_need_a_choice(lab, home):
     assert pick.pick("default", project_of(home), board_name="shelf").board.name == "shelf"
     assert pick.pick("default", project_of(home), role="nexus").board.name == "desk"
     assert pick.pick("default", project_of(home), device="/dev/ttyACM1").board.name == "shelf"
+
+
+def test_a_board_with_several_ports_is_one_choice_and_its_port_is_asked_only_when_it_matters(lab, home):
+    boards.save(boards.load() | {"nordic": boards.Board("nordic", "nrf", JLINK[0].serial)})
+    lab += JLINK
+    assert pick.pick("default", project_of(home)).board.name == "nordic"  # no question: one board
+    with pytest.raises(UsageError, match="choose it with --port PORT"):
+        pick.pick("default", project_of(home), one_port=True)
+    ui = FakeUi([2])
+    assert pick.pick("default", project_of(home), ui=ui, one_port=True).port == JLINK[2]
+    assert ui.asked == [("Which port of nordic?", [f"{p.device} (interface {p.interface})" for p in JLINK])]
+    target = pick.pick("default", project_of(home), device="/dev/ttyACM4", one_port=True)
+    assert (target.board.name, target.port) == ("nordic", JLINK[1])
+
+
+def test_only_a_command_with_the_port_in_it_needs_one(lab, home):
+    commands = project_of(home).commands
+    assert project.uses_port(commands["flash"]) and not project.uses_port(commands["plain"])
 
 
 def test_nothing_fits(lab, home):

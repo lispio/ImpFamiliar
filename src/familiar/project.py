@@ -255,6 +255,11 @@ def paths_used(proj, command):
     return found
 
 
+def uses_port(command):
+    """Whether command gives the port of the board ({port}) to what it runs."""
+    return any("port" in placeholders(template) for template, _ in _templates(command))
+
+
 def holds_home(folder):
     """Whether the home folder would go with this one: it is never an output, as outputs can be removed."""
     home = Path.home()

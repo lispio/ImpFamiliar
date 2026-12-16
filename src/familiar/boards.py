@@ -29,6 +29,9 @@ familiar (familiar board add, rename, remove, note), readable only by the user:
 
 The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.profiles.
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
+
+A board may have several ports: the ports of one USB device are one board (by_device), e.g. the J-Link of a Nordic
+board. The name of a port (/dev/ttyACM0) changes; the number of its USB interface ("00", "02") does not.
 """
 
 import re
@@ -90,6 +93,8 @@ class Port:
     pid: str
     serial: str | None
     manufacturer: str | None
+    interface: str = ""  # the number of its USB interface, e.g. "02": the same on every connection; "": not known
+    usb: str = ""  # the USB device it belongs to, now (its place, e.g. "3-6.2"): the same for all its ports
 
     def describe(self):
         """For messages and the log: the port and the maker, never the identifier."""
@@ -214,15 +219,31 @@ def scan():
     """The USB serial ports connected now, sorted by device (ports without USB, e.g. ttyS0, are left out)."""
     from serial.tools import list_ports
 
-    ports = [Port(p.device, f"{p.vid:04x}", f"{p.pid:04x}", p.serial_number or None, p.manufacturer or None)
-             for p in list_ports.comports() if p.vid is not None]
-    return sorted(ports, key=lambda p: p.device)
+    return sorted((_port(p) for p in list_ports.comports() if p.vid is not None), key=lambda p: p.device)
+
+
+def _port(info):
+    """A Port from what pyserial says of it; its location: "3-6.2:1.4" (the device 3-6.2, its interface 4), or
+    only "3-6.2" for a device with one interface."""
+    usb, _, interface = (info.location or "").partition(":")
+    number = interface.rpartition(".")[2]
+    return Port(info.device, f"{info.vid:04x}", f"{info.pid:04x}", info.serial_number or None,
+                info.manufacturer or None, f"{int(number):02x}" if number.isdigit() else "", usb)
+
+
+def by_device(ports):
+    """The ports in groups, one for each USB device: the ports of one board, in the order of their interfaces."""
+    groups = {}
+    for port in ports:
+        groups.setdefault(port.usb or port.device, []).append(port)
+    return [tuple(sorted(group, key=lambda p: p.interface)) for group in groups.values()]
 
 
 def find_again(port):
     """The port of the same board now, or None: a board that connects again may get another port. It is known by its
-    USB serial number; one that does not present itself only by the port it was on."""
-    return next((p for p in scan() if (p.serial == port.serial if port.serial else p.device == port.device)), None)
+    USB serial number, and its port by the interface; one that does not present itself only by the port it was on."""
+    return next((p for p in scan() if ((p.serial, p.interface) == (port.serial, port.interface) if port.serial
+                                       else p.device == port.device)), None)
 
 
 def types_of(port, types):

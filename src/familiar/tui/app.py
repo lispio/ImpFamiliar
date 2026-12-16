@@ -183,9 +183,10 @@ class FamiliarApp(App):
         with self.port_lock:
             taken = dict(self.taken)
         for row in rows:
-            ui = taken.get(row["port"])
-            if ui is not None:
-                row["in_use"] = row["in_use"] + [f"{ui.here} here"]
+            for port in row["ports"]:
+                ui = taken.get(port["port"])
+                if ui is not None:
+                    row["in_use"] = row["in_use"] + [f"{ui.here} here"]
         panel.show(board_rows(rows), "" if self.connected else "no USB serial port connected")
 
     def refresh_panels(self):

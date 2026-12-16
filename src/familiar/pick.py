@@ -10,6 +10,9 @@ Without any of them: the board that is connected, if there is only one. A board 
 its USB serial number. A board that does not cannot be told apart from others of its type, so familiar asks which
 board of the collection it is, every time (unless --board says it). Whenever more than one board fits, familiar
 asks; without a terminal it refuses and says which option would choose. Never by the USB socket.
+
+A board with several ports is one choice. Which of them is asked only when the port matters (one_port): for the
+monitor, and for a command that uses {port}; --port says it.
 """
 
 from dataclasses import dataclass
@@ -46,10 +49,11 @@ def _has_role(board, role, roles, extra, also_extra):
     return roles.get(board.name) == role or (also_extra and role in extra.get(board.name, []))
 
 
-def _matches(ports, collection, types, roles, extra, board_name, role, also_extra):
-    """[(port, board or None, sure)]: sure is False when the board was not told by the port itself."""
+def _matches(devices, collection, types, roles, extra, board_name, role, also_extra):
+    """[(the ports of a board, board or None, sure)]: sure is False when the board was not told by the port itself."""
     found = []
-    for port in ports:
+    for ports in devices:
+        port = ports[0]
         known = boards.board_of(port, collection)
         options = [(known, True)] if known else [(b, False) for b in boards.candidates(port, collection, types)]
         if known is None and board_name is None and role is None:
@@ -61,7 +65,7 @@ def _matches(ports, collection, types, roles, extra, board_name, role, also_extr
             if role is not None and (board is None or not _has_role(board, role, roles, extra, also_extra)):
                 continue
             # A board that does not present itself, named with --board: the user said which board it is.
-            found.append((port, board, sure or board_name is not None))
+            found.append((ports, board, sure or board_name is not None))
     return found
 
 
@@ -79,9 +83,18 @@ def _roles_text(board, roles, extra):
     return f", role {roles[board.name]}" + "".join(f" +{r}" for r in extra.get(board.name, []))
 
 
-def pick(profile, project, board_name=None, role=None, device=None, ui=None, also_extra=False):
+def _one_port(ports, board, ui):
+    """The port of a board with several: the user says which."""
+    options = [f"{p.device} (interface {p.interface})" for p in ports]
+    return ports[ui.choose(f"Which port of {board.name if board else 'the board'}?", options,
+                           "choose it with --port PORT")]
+
+
+def pick(profile, project, board_name=None, role=None, device=None, ui=None, also_extra=False, one_port=False):
     """The Target of a command: UsageError when nothing fits, a question when more than one does. also_extra: --role
-    also takes a board with that role as an extra role (--extra)."""
+    also takes a board with that role as an extra role (--extra). one_port: the port matters, so for a board with
+    several it asks which; else the Target has the first of them."""
+    ui = ui or TerminalUi()
     collection = boards.load()
     if board_name is not None and board_name not in collection:
         raise UsageError(f"no board '{board_name}' in the collection; see: familiar board list --all")
@@ -92,7 +105,7 @@ def pick(profile, project, board_name=None, role=None, device=None, ui=None, als
         ports = [p for p in ports if p.device == device]
         if not ports:
             raise UsageError(f"no USB serial port {device} now; see: familiar board list")
-    found = _matches(ports, collection, types, roles, extra, board_name, role, also_extra)
+    found = _matches(boards.by_device(ports), collection, types, roles, extra, board_name, role, also_extra)
     if not found:
         hint = ""
         if role is not None and not also_extra and any(role in listed for listed in extra.values()):
@@ -100,15 +113,16 @@ def pick(profile, project, board_name=None, role=None, device=None, ui=None, als
         raise UsageError(f"no connected board fits ({_what(board_name, role, device, also_extra)}){hint}; "
                          "see: familiar board list")
     if len(found) == 1 and found[0][2]:
-        port, board, _ = found[0]
+        ports, board, _ = found[0]
     else:
         options = []
-        for port, board, sure in found:
+        for ports, board, sure in found:
             name = board.name if board else "a board not in the collection"
-            options.append(f"{name} on {port.device}{_roles_text(board, roles, extra)}"
+            options.append(f"{name} on {', '.join(p.device for p in ports)}{_roles_text(board, roles, extra)}"
                            + ("" if sure else " (it does not present itself)"))
-        index = (ui or TerminalUi()).choose("Which board?", options, "choose it with --board NAME or --port PORT")
-        port, board, _ = found[index]
+        index = ui.choose("Which board?", options, "choose it with --board NAME or --port PORT")
+        ports, board, _ = found[index]
+    port = _one_port(ports, board, ui) if one_port and len(ports) > 1 else ports[0]
     if board is None:
         return Target(port, None, None)
     main = roles.get(board.name)

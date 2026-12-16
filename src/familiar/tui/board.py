@@ -32,6 +32,9 @@ def board_sections(data):
         identifier = "hidden: Show id (i) shows it here"
     else:
         identifier = None
+    several = data["ports"] if len(data["ports"]) > 1 else []
+    ports = [Row(f"port {p['interface']}", p["port"], f"in use by {', '.join(p['in_use'])}" if p["in_use"] else None)
+             for p in several] or [Row("port", data["port"] or None)]
     ids = [Row("identified", ID_KINDS.get(data["id_kind"]))]
     if data["id_hint"]:
         ids.append(Row("read the id", data["id_hint"]))
@@ -40,7 +43,7 @@ def board_sections(data):
                           Row("role", data["role"] or None),
                           Row("extra roles", ", ".join(data["extra_roles"]) or None),
                           Row("note", data["note"] or None))),
-        Section("CONNECTION", (Row("state", board_state(data)), Row("port", data["port"] or None),
+        Section("CONNECTION", (Row("state", board_state(data)), *ports,
                                Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
     ]
     if data["board"]:

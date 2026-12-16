@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
 """Boards with ports put in place of the real ones; recognising real boards is a manual test."""
 
+import dataclasses
 import json
 import stat
 import tomllib
+from types import SimpleNamespace
 
 import pytest
+from serial.tools import list_ports
 
 from familiar import boards, log, profiles
+from familiar import ports as familiar_ports
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
 
@@ -15,6 +19,9 @@ ESP_ID = "AA:BB:CC:00:00:01"
 ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
 ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
 CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
+# One board with three ports: the J-Link of a Nordic board. Its serial number is the same on every port.
+JLINK = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", interface, "3-6.2")
+         for n, interface in ((3, "00"), (4, "02"), (5, "04"))]
 
 TYPES = """\
 [familiar]
@@ -168,6 +175,28 @@ def test_matching(types_file):
     assert boards.board_of(ESP2, collection) is None and boards.board_of(CH, collection) is None
     assert [t.name for t in boards.types_of(CH, types)] == ["ch340"]
     assert [b.name for b in boards.candidates(CH, collection, types)] == ["old"]
+
+
+def test_the_ports_of_one_usb_device_are_one_board():
+    assert boards.by_device([ESP, JLINK[2], JLINK[0], JLINK[1], CH]) == [(ESP,), tuple(JLINK), (CH,)]
+
+
+@pytest.mark.parametrize("location, usb, interface", [("3-6.2:1.4", "3-6.2", "04"), ("3-6.2:1.10", "3-6.2", "0a"),
+                                                      ("3-6.2", "3-6.2", ""), (None, "", "")])
+def test_a_port_knows_its_usb_device_and_interface(monkeypatch, location, usb, interface):
+    info = SimpleNamespace(device="/dev/ttyACM4", vid=0x1366, pid=0x1065, serial_number="1", manufacturer="SEGGER",
+                           location=location)
+    monkeypatch.setattr(list_ports, "comports", lambda: [info])
+    [port] = boards.scan()
+    assert (port.usb, port.interface, port.vid, port.pid) == (usb, interface, "1366", "1065")
+
+
+def test_a_board_that_connects_again_gets_the_port_of_the_same_interface(ports):
+    ports += [dataclasses.replace(p, device=device)
+              for p, device in zip(JLINK, ("/dev/ttyACM8", "/dev/ttyACM6", "/dev/ttyACM7"))]
+    assert boards.find_again(JLINK[2]).device == "/dev/ttyACM7"
+    ports.pop()  # its port is not there yet: not another one of the board
+    assert boards.find_again(JLINK[2]) is None
 
 
 @pytest.mark.parametrize("name, looks", [("aa:bb:cc:dd:ee:ff", True), ("aabbccddeeff", True),
@@ -330,6 +359,20 @@ def test_roles_are_added_changed_and_removed_from_the_command_line(capfd, ports,
     assert code == EXIT_USAGE and "role 'hub' is used by: desk" in err
     assert cli(capfd, "role", "remove", "spare")[1].strip() == "role 'spare' removed from profile default"
     assert profiles.defined_roles("default") == {"hub": "the hub"}
+
+
+def test_a_board_with_several_ports_is_one_board_with_a_line_for_each_port(capfd, ports, types_file, monkeypatch):
+    types_file.write_text(TYPES + '[[types]]\nname = "nrf"\nvid = "1366"\npid = "1065"\nid = "usb-serial"\n')
+    monkeypatch.setattr(familiar_ports, "holders", lambda device: (
+        [familiar_ports.Holder(7, "picocom", False)] if device == "/dev/ttyACM5" else []))
+    ports += JLINK
+    assert "added (nrf)" in cli(capfd, "board", "add", "nordic")[1]  # the only unknown board, not one of three
+    assert cli(capfd, "board", "list")[1].splitlines() == [
+        "/dev/ttyACM3 (3 ports): nordic (nrf)", "    port 00: /dev/ttyACM3", "    port 02: /dev/ttyACM4",
+        "    port 04: /dev/ttyACM5, in use by picocom"]
+    [row] = json.loads(cli(capfd, "--json", "board", "list")[1])
+    assert (row["board"], row["port"], row["in_use"]) == ("nordic", "/dev/ttyACM3", ["picocom"])
+    assert row["ports"][2] == {"port": "/dev/ttyACM5", "interface": "04", "in_use": ["picocom"]}
 
 
 def test_list_all_shows_boards_not_connected(capfd, ports, types_file):
