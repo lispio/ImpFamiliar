@@ -11,7 +11,7 @@ from .. import actions
 from ..boards import NOTE_MAX
 from .dialogs import Dialog
 from .info import InfoScreen, Row, Section
-from .panels import board_state
+from .panels import board_state, has_parts, missing_parts
 from .pipeline import RUNS_SHOWN, run_rows
 
 ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
@@ -32,13 +32,14 @@ def board_sections(data):
         identifier = "hidden: Show id (i) shows it here"
     else:
         identifier = None
-    several = data["ports"] if len(data["ports"]) > 1 else []
+    several = data["ports"] if has_parts(data) else []
     ports = [Row(f"port {p['interface']}", p["port"] + (f"  {p['name']}" if p["name"] else ""),
                  "; ".join(text for text in ("the monitor opens it" if p["monitor"] else "",
                                              f"in use by {', '.join(p['in_use'])}" if p["in_use"] else "") if text)
                  or None)
              for p in several] or [
                  Row("port", data["port"] if data["ports"] or not data["port"] else "none: no serial port, no monitor")]
+    missing = [Row(name, "not connected") for name in missing_parts(data)] if data["port"] else []
     ids = [Row("identified", ID_KINDS.get(data["id_kind"]))]
     if data["id_hint"]:
         ids.append(Row("read the id", data["id_hint"]))
@@ -47,7 +48,7 @@ def board_sections(data):
                           Row("role", data["role"] or None),
                           Row("extra roles", ", ".join(data["extra_roles"]) or None),
                           Row("note", data["note"] or None))),
-        Section("CONNECTION", (Row("state", board_state(data)), *ports,
+        Section("CONNECTION", (Row("state", board_state(data)), *ports, *missing,
                                Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
     ]
     if data["board"]:

@@ -37,8 +37,8 @@ from .keys import KEYS
 from .menu import MenuScreen, TopBar
 from .new_pipeline import PipelineScreen
 from .output import Output, TabOutput, Tile
-from .panels import (Panel, board_rows, command_rows, command_sections, is_port, script_details, script_path,
-                     script_rows, variant_rows)
+from .panels import (BoardsPanel, Panel, board_key, command_rows, command_sections, is_port, script_details,
+                     script_path, script_rows, variant_rows)
 from .pipeline import pipeline_rows, pipeline_sections, step_rows
 from .project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from .tabs import FAILED, MAX_TABS, Tab
@@ -122,8 +122,7 @@ class FamiliarApp(App):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Horizontal(id="panels"):
-            yield Panel("Boards", ("Board", "Type", "Role", "State", "Port", "Note", "Last run"),
-                        id="boards")
+            yield BoardsPanel(id="boards")
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
@@ -168,7 +167,7 @@ class FamiliarApp(App):
         also while the app closes: its widgets go one by one then (a table before its panel), nothing to refresh."""
         if not self.is_running:
             return
-        panel = self.query_one("#boards", Panel)
+        panel = self.query_one(BoardsPanel)
         try:
             rows = actions.board.list_all(self.ctx, all_=True)
         except FamiliarError as e:
@@ -176,18 +175,20 @@ class FamiliarApp(App):
                 self._failed("boards", e)
             self.boards_error, self.connected = str(e), None
             self._show_state()
-            panel.show([], str(e))
+            panel.show_boards([], str(e))
             return
         self.boards_error, self.connected = None, sum(1 for r in rows if r["port"])
         self._show_state()
         with self.port_lock:
             taken = dict(self.taken)
         for row in rows:
-            for port in dict.fromkeys([row["port"], *(p["port"] for p in row["ports"])]):
-                ui = taken.get(port)
+            for part in row["ports"] or [row]:  # a board without a serial port: its place
+                ui = taken.get(part["port"])
                 if ui is not None:
-                    row["in_use"] = row["in_use"] + [f"{ui.here} here"]
-        panel.show(board_rows(rows), "" if self.connected else "no USB serial port connected")
+                    part["in_use"] = part["in_use"] + [f"{ui.here} here"]
+                    if part is not row:
+                        row["in_use"] = row["in_use"] + [f"{ui.here} here"]
+        panel.show_boards(rows, "" if self.connected else "no USB serial port connected")
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
@@ -312,7 +313,7 @@ class FamiliarApp(App):
 
     def on_panel_opened(self, event):
         if event.panel.id == "boards":
-            self.show_board(event.key)
+            self.show_board(board_key(event.key))
         elif event.panel.id == "commands":
             self.show_command(event.key)
         elif event.panel.id == "scripts":
@@ -396,7 +397,7 @@ class FamiliarApp(App):
                          answered)
 
     def action_board_history(self):
-        key = self.query_one("#boards", Panel).current()
+        key = self.query_one(BoardsPanel).board()
         if key is None or is_port(key):
             self.notify("only a board of your collection has a history", severity="warning")
             return
@@ -423,7 +424,7 @@ class FamiliarApp(App):
     # --- the boards: add, remove, rename, their roles ----------------------------------------------------------------
 
     def action_add_board(self):
-        key = self.query_one("#boards", Panel).current()
+        key = self.query_one(BoardsPanel).board()
         if key is None:
             self.notify("no board to add", severity="warning")
             return
@@ -479,7 +480,7 @@ class FamiliarApp(App):
         self.push_screen(RoleDefScreen(f"a new role in profile {self.ctx.profile}"), answered)
 
     def action_remove_board(self):
-        key = self.query_one("#boards", Panel).current()
+        key = self.query_one(BoardsPanel).board()
         if key is None or is_port(key):
             self.notify("no board of your collection is highlighted", severity="warning")
             return
@@ -496,8 +497,10 @@ class FamiliarApp(App):
             if options is not None:
                 self.last_options["monitor", new] = options
             self.notify(f"board '{data['old']}' is now '{data['new']}' (its roles in every profile too)")
+            panel = self.query_one(BoardsPanel)
+            panel.renamed(old, new)
             self.refresh_boards()
-            self.query_one("#boards", Panel).choose(new)
+            panel.choose(new)
             self.show_board(new)
 
         self.work("board rename", lambda ctx: actions.board.rename(ctx, old, new), done)
@@ -1313,7 +1316,7 @@ class FamiliarApp(App):
         variant = self.query_one("#variants", Panel).current()
         board = port = None
         if self.ctx.project.commands[command].board:
-            key = self.query_one("#boards", Panel).current()
+            key = self.query_one(BoardsPanel).board()
             board, port = (None, key) if is_port(key) else (key, None)
         return command, variant, board, port
 
@@ -1417,17 +1420,32 @@ class FamiliarApp(App):
         self.push_screen(OptionsScreen(f"run {command} with options", self._save_folder(),
                                        self.last_options.get(("run", command)), takes), chosen)
 
-    def _monitor(self, reset, save=None, duration=None, duration_text=None):
-        """The monitor of the highlighted board; save, duration: as --save and --duration. It always connects again
-        when the board comes back ([monitor] reconnect: how long it waits), and after another action on the board."""
-        key = self.query_one("#boards", Panel).current()
+    def _monitored(self):
+        """(board, port, what it is called) of the highlighted row: a board, with the port set for its monitor (port
+        None), or one port of it. None, and the user is told why, when there is nothing to monitor."""
+        panel = self.query_one(BoardsPanel)
+        key = panel.board()
         if key is None:
             self.notify("no board to monitor", severity="warning")
-            return
+            return None
         board, port = (None, key) if is_port(key) else (key, None)
+        is_part, part = panel.part()
+        if not is_part:
+            return board, port, key
+        if part is None:
+            self.notify(f"this part of {key} is not connected", severity="warning")
+            return None
+        return board, part["port"], f"{board} {part['interface']}" if board and part["interface"] else part["port"]
+
+    def _monitor(self, which, reset, save=None, duration=None, duration_text=None):
+        """The monitor of which (_monitored); save, duration: as --save and --duration. It always connects again
+        when the board comes back ([monitor] reconnect: how long it waits), and after another action on the board."""
+        if which is None:
+            return
+        board, port, name = which
 
         def action(ctx):
-            out = self.from_thread(self._new_output, ctx.ui, f"monitor {key}")
+            out = self.from_thread(self._new_output, ctx.ui, f"monitor {name}")
             try:
                 status = actions.monitor.watch(ctx, board, None, port, reset=reset, save=save, duration=duration,
                                                duration_text=duration_text, reconnect="")
@@ -1445,28 +1463,28 @@ class FamiliarApp(App):
             out, state = result
             self.mark_output(out.output, state)
 
-        self.work(f"monitor {key}", action, done, here="monitor", yields=True)
+        self.work(f"monitor {name}", action, done, here="monitor", yields=True)
 
     def action_monitor(self):
-        self._monitor(reset=False)
+        self._monitor(self._monitored(), reset=False)
 
     def action_monitor_reset(self):
-        self._monitor(reset=True)
+        self._monitor(self._monitored(), reset=True)
 
     def action_monitor_options(self):
         """o: the options of a monitor in a dialog (with those of the last time of the board), then the monitor."""
-        key = self.query_one("#boards", Panel).current()
-        if key is None:
-            self.notify("no board to monitor", severity="warning")
+        which = self._monitored()
+        if which is None:
             return
+        name = which[2]
 
         def chosen(answer):
             if answer is not None:
-                self.last_options["monitor", key] = answer["fields"]
-                self._monitor(answer["reset"], answer["save"], answer["duration"], answer["duration_text"])
+                self.last_options["monitor", name] = answer["fields"]
+                self._monitor(which, answer["reset"], answer["save"], answer["duration"], answer["duration_text"])
 
-        self.push_screen(OptionsScreen(f"monitor {key} with options", self._save_folder(),
-                                       self.last_options.get(("monitor", key)), monitor=True), chosen)
+        self.push_screen(OptionsScreen(f"monitor {name} with options", self._save_folder(),
+                                       self.last_options.get(("monitor", name)), monitor=True), chosen)
 
     def action_stop(self):
         output = self.selected

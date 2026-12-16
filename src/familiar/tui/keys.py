@@ -36,9 +36,11 @@ KEYS = (  # a tab for each
           ("s", "stop the action of the tile chosen (a pipeline on several boards at once has a tile for "
                 "each: any of them that runs stops it all)")),
     _keys("Boards",
-          ("m", "the monitor of the highlighted board, in a new tile (it never restarts the board); when the board "
-                "goes away, it waits (↻) and goes on when it is back ([monitor] reconnect: at most how long); a "
-                "flash of the board: it waits too, and goes on after it"),
+          ("Right, Left", "open, close a board with several ports or linked devices (▸; a click on it too): a row for "
+                          "each port. m and o on a port: the monitor of this port; the other keys: the whole board"),
+          ("m", "the monitor of the highlighted board (the port set for it), in a new tile (it never restarts the "
+                "board); when the board goes away, it waits (↻) and goes on when it is back ([monitor] reconnect: at "
+                "most how long); a flash of the board: it waits too, and goes on after it"),
           ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
           ("o", "the monitor with options: save the output, stop after a time, a restart first"),
           ("a", "add the highlighted unknown board to your collection, with a role"),

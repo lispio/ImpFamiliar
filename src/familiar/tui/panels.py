@@ -4,6 +4,8 @@
 A table may have sections (the Boards panel; the Commands panel when the commands have a group; the Scripts panel):
 a heading row over the rows of each. The cursor never stays on a heading: Up and Down go over it, and a heading is
 never "the highlighted row".
+
+In the Boards panel a board with several ports, or with linked devices, opens into a row for each (BoardsPanel).
 """
 
 from rich.text import Text
@@ -19,6 +21,7 @@ from .info import Row, Section
 
 NOTE_SHOWN = 20  # characters of a note in the Boards panel; the whole note is in the details
 SECTION = "§"  # the key of a heading row starts with it (a board name or a port never does)
+PART = "|"  # the key of a row of a part of a board: the key of the board, PART, the number of the port (no name has it)
 SECTIONS = ("connected", "busy", "unknown", "not connected")  # of the Boards panel, in this order
 
 
@@ -32,6 +35,11 @@ def is_port(key):
     return key is not None and key.startswith(("/", NO_PORT))
 
 
+def board_key(key):
+    """The key of the board a row of the Boards panel is of: its own row, or the one of its part."""
+    return key and key.partition(PART)[0]
+
+
 class Table(DataTable):
     """A table of a panel: Enter or a double click opens the highlighted row (Panel.Opened)."""
 
@@ -40,7 +48,18 @@ class Table(DataTable):
     def action_open(self):
         self.parent.opened()
 
+    def action_cursor_right(self):
+        if not self.parent.fold(True):
+            super().action_cursor_right()
+
+    def action_cursor_left(self):
+        if self.scroll_x > 0 or not self.parent.fold(False):  # what was scrolled to the right goes back first
+            super().action_cursor_left()
+
     def on_click(self, event):
+        row = event.style.meta.get("row", -1)
+        if event.x + self.scroll_x <= 2 and self.parent.fold(None, row):  # on the arrow, or the spaces around it
+            return
         if getattr(event, "chain", 1) == 2:  # the first click has highlighted the row
             self.parent.opened()
 
@@ -105,6 +124,11 @@ class Panel(Vertical):
         keys = [shown for shown, _ in self.shown]
         if key in keys:
             self.query_one(DataTable).move_cursor(row=keys.index(key))
+
+    def fold(self, opened, row=None):
+        """Open (True), close (False) or turn (None) the highlighted row, or the one given; False: there is nothing to
+        open or close here."""
+        return False
 
     def opened(self):
         key = self.current()
@@ -181,6 +205,17 @@ def command_sections(data):
     return sections
 
 
+def has_parts(row):
+    """Whether a connected board has a row for each of its ports: it has several, or linked devices."""
+    return row["port"] is not None and (len(row["ports"]) > 1 or bool(row["links"]))
+
+
+def missing_parts(row):
+    """The USB devices of a connected board that are not there now: "main device", the names of the linked ones."""
+    return ([] if row["main_connected"] else ["main device"]) + [
+        link["name"] for link in row["links"] if not link["connected"]]
+
+
 def board_state(row):
     if row["port"] is None:
         return "not connected"
@@ -202,10 +237,21 @@ def role_text(row):
     return row["role"] + "".join(f" +{r}" for r in row.get("extra_roles", []))
 
 
+def short_port(device):
+    """"ttyACM0": without /dev/, which is the same for every port; the details have the whole name."""
+    return device.removeprefix("/dev/")
+
+
 def port_text(row):
+    """The Port column: the port, and what uses the board now, e.g. "ttyACM0  picocom"; what uses another port of it has
+    the number of that port: "ttyACM0  04: picocom". "-" when not connected."""
     if row["port"] is None:
         return "-"
-    return row["port"] if row["ports"] else "no port"
+    if not row["ports"]:
+        return "  ".join(["no port"] + ([", ".join(row["in_use"])] if row["in_use"] else []))
+    users = [("" if p["port"] == row["port"] else f"{p['interface'] or short_port(p['port'])}: ")
+             + ", ".join(p["in_use"]) for p in row["ports"] if p["in_use"]]
+    return "  ".join([short_port(row["port"])] + ([", ".join(users)] if users else []))
 
 
 def last_run(row):
@@ -214,33 +260,113 @@ def last_run(row):
     return f"{actions.history.run_text(run)}, {actions.history.time_text(run['time'])[5:]}" if run else ""
 
 
-def board_rows(rows):
-    """The rows of familiar board list --all: (board, type, role, state, port, note, last run), a key for each, in
-    sections (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown. A board
-    with several ports has their number after its name, e.g. "nordic (3)"."""
+def _count(row):
+    """After the name of a board: " (2)", its ports; " (1/2)", its USB devices, when some of them are not there."""
+    missing = len(missing_parts(row)) if row["port"] is not None else 0
+    if missing:
+        total = 1 + len(row["links"])
+        return f" ({total - missing}/{total})"
+    return f" ({len(row['ports'])})" if len(row["ports"]) > 1 else ""
+
+
+def _part_rows(key, row):
+    """The rows of the parts of a board: its ports, then its USB devices that are not there."""
+    found = []
+    for port in row["ports"]:
+        number = port["interface"] or short_port(port["port"])
+        text = short_port(port["port"]) + (" (monitor)" if port["monitor"] else "")
+        if port["in_use"]:
+            text += f"  {', '.join(port['in_use'])}"
+        name = f" {port['name']}" if port["name"] else ""
+        found.append((f"{key}{PART}{number}", (f"    {number}{name}", "", text, "", "", "")))
+    return found + [(f"{key}{PART}{name}", (f"    {name}", "", "not connected", "", "", ""))
+                    for name in missing_parts(row)]
+
+
+def board_rows(rows, opened=()):
+    """The rows of familiar board list --all: (board, role, port, last run, note, type), a key for each, in sections
+    (SECTIONS), each under its heading, e.g. "── busy (1) ──"; a section without boards is not shown. A board with
+    several ports, or with linked devices, has an arrow; under one of opened (keys) there is a row for each part."""
     sections = {name: [] for name in SECTIONS}
+    arrows = any(has_parts(r) for r in rows)  # none: no place is left for them
     for r in rows:
+        key = r["board"] or r["port"]
         if r["board"]:
             name = r["board"]
         elif r["candidates"]:
             name = f"one of {', '.join(r['candidates'])}"
         else:
             name = "unknown"
-        if len(r["ports"]) > 1:
-            name += f" ({len(r['ports'])})"
+        is_open = has_parts(r) and key in opened
+        if arrows:
+            name = ("▾ " if is_open else "▸ " if has_parts(r) else "  ") + name
         board_type = r["type"] or " or ".join(r["types"]) or "-"
         note = r["note"] or ""
         if len(note) > NOTE_SHOWN:
             note = note[:NOTE_SHOWN - 1] + "…"
-        sections[board_section(r)].append((r["board"] or r["port"],
-                                           (name, board_type, role_text(r), board_state(r), port_text(r),
-                                            note, last_run(r))))
+        cells = (name + _count(r), role_text(r), port_text(r), last_run(r), note, board_type)
+        sections[board_section(r)].append([(key, cells)] + (_part_rows(key, r) if is_open else []))
     found = []
     for name, entries in sections.items():
         if entries:
-            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "", "")))
-            found.extend(entries)
+            found.append((SECTION + name, (f"── {name} ({len(entries)}) ──", "", "", "", "", "")))
+            for entry in entries:
+                found.extend(entry)
     return found
+
+
+class BoardsPanel(Panel):
+    """The Boards panel: which boards are open stays until the TUI ends, also while they are not connected."""
+
+    def __init__(self, id):
+        super().__init__("Boards", ("Board", "Role", "Port", "Last run", "Note", "Type"), id)
+        self.read = []  # the rows of actions.board.list_all shown now
+        self.opened_boards = set()  # their keys
+
+    def show_boards(self, rows, note=""):
+        """Put the boards in the table. When the row of a part is there no more, the cursor goes to its board."""
+        before = self.current()
+        self.read = rows
+        self.show(board_rows(rows, self.opened_boards), note)
+        if before is not None and self.current() != before:
+            self.choose(board_key(before))
+
+    def board(self):
+        """The key of the highlighted board, also when the row of its part is highlighted; or None."""
+        return board_key(self.current())
+
+    def part(self):
+        """(whether the row of a part is highlighted, its port as in the ports of actions.board.list_all, or None when
+        this part is not connected)."""
+        current = self.current()
+        if current is None or PART not in current:
+            return False, None
+        key, _, number = current.partition(PART)
+        row = next(r for r in self.read if (r["board"] or r["port"]) == key)
+        return True, next((p for p in row["ports"] if (p["interface"] or short_port(p["port"])) == number), None)
+
+    def renamed(self, old, new):
+        if old in self.opened_boards:
+            self.opened_boards.remove(old)
+            self.opened_boards.add(new)
+
+    def fold(self, opened, row=None):
+        if row is None:
+            key = self.board()
+        else:
+            shown = self.shown[row][0] if 0 <= row < len(self.shown) else None
+            key = None if shown is None or PART in shown else shown
+        if not any((r["board"] or r["port"]) == key and has_parts(r) for r in self.read):
+            return False
+        is_open = key in self.opened_boards
+        if opened is is_open:
+            return False
+        if is_open:
+            self.opened_boards.remove(key)
+        else:
+            self.opened_boards.add(key)
+        self.show_boards(self.read, self.note)
+        return True
 
 
 LAST_USED = 5  # how many scripts the section "last used" shows

@@ -2,6 +2,7 @@
 """The TUI, driven as a person would: keys and clicks (Textual's run_test, no real terminal). Needs [tui]."""
 
 import asyncio
+import dataclasses
 import threading
 import time
 
@@ -350,9 +351,9 @@ def panel(app, name):
 def test_the_panels_show_the_boards_the_commands_and_the_variants_of_the_first(open_ctx, lab):
     async def scenario(app, pilot):
         assert panel(app, "boards").rows() == [
-            ["desk", "esp32c6-usb", "nexus", "connected", "/dev/ttyACM0", "", ""],
-            ["unknown", "-", "-", "connected", "/dev/ttyUSB0", "", ""],
-            ["old", "esp32c6-usb", "-", "not connected", "-", "", ""]]
+            ["desk", "nexus", "ttyACM0", "", "", "esp32c6-usb"],
+            ["unknown", "-", "ttyUSB0", "", "", "-"],
+            ["old", "-", "-", "", "", "esp32c6-usb"]]
         assert [r[0] for r in panel(app, "commands").rows()] == ["build", "flash", "hello", "two", "say"]
         assert panel(app, "variants").border_title == "Variants of build"
         small, big = panel(app, "variants").rows()
@@ -407,7 +408,7 @@ def test_f5_reads_again_and_the_highlighted_command_stays(open_ctx, lab):
         lab.remove(CH)  # unplugged
         await pilot.press("f5")
         await pilot.pause()
-        assert [r[3] for r in panel(app, "boards").rows()] == ["connected", "not connected"]
+        assert [r[:3] for r in panel(app, "boards").rows()] == [["desk", "nexus", "ttyACM0"], ["old", "-", "-"]]
         assert panel(app, "commands").current() == "flash"
         assert panel(app, "variants").border_title == "Variants of flash"
 
@@ -429,7 +430,7 @@ def test_a_board_in_use_is_busy_with_what_uses_it(open_ctx, lab, monkeypatch):
                         lambda device: [ports.Holder(123, "picocom", False)] if device == "/dev/ttyACM0" else [])
 
     async def scenario(app, pilot):
-        assert [r[3] for r in panel(app, "boards").rows()] == ["busy (picocom)", "connected", "not connected"]
+        assert [r[2] for r in panel(app, "boards").rows()] == ["ttyACM0  picocom", "ttyUSB0", "-"]
 
     drive(open_ctx(), scenario)
 
@@ -439,8 +440,103 @@ def test_a_board_with_several_ports_is_one_row_with_their_number(open_ctx, lab):
               for n in range(3)]
 
     async def scenario(app, pilot):
-        assert [(r[0], r[4]) for r in panel(app, "boards").rows()][0] == ("unknown (3)", "/dev/ttyACM0")
+        assert panel(app, "boards").rows()[0][0] == "▸ unknown (3)" and panel(app, "boards").rows()[1][0] == "  desk"
         assert app.connected == 1
+
+    drive(open_ctx(), scenario)
+
+
+# desk with two USB devices: its own one (ESP) and a linked one, as the two cables of an ESP32-S3.
+USB = boards.Port("/dev/ttyACM3", "303a", "4001", "USB-1", "Espressif", "00", "3-2")
+
+
+@pytest.fixture
+def linked(lab):
+    """desk with a linked device, both connected; the cursor is on the table."""
+    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, port_names={"usb/00": "logs"},
+                                      links=(boards.Link("usb", "303a", "4001", "USB-1"),))})
+    lab[:] = [dataclasses.replace(ESP, interface="00"), USB]
+    return lab
+
+
+def names(app):
+    return [row[0] for row in panel(app, "boards").rows()]
+
+
+def test_right_opens_a_board_with_its_ports_and_left_closes_it(open_ctx, linked):
+    async def scenario(app, pilot):
+        table = panel(app, "boards").query_one(DataTable)
+        table.focus()
+        assert names(app) == ["▸ desk (2)"]
+        await pilot.press("right")
+        assert names(app) == ["▾ desk (2)", "    00", "    usb/00 logs"]
+        assert [r[2] for r in panel(app, "boards").rows()[1:]] == ["ttyACM0", "ttyACM3"]
+        assert panel(app, "boards").headings() == ["── connected (1) ──"]  # the ports are not counted
+        await pilot.press("down", "down")
+        await pilot.pause()
+        app.refresh_boards()
+        assert panel(app, "boards").current() == "desk|usb/00"  # open, and the cursor where it was
+        linked.remove(USB)
+        app.refresh_boards()
+        assert names(app) == ["▾ desk (1/2)", "    00", "    usb"]
+        assert panel(app, "boards").rows()[2][2] == "not connected"
+        assert panel(app, "boards").current() == "desk"  # the row of the port is gone
+        await pilot.press("down", "left")
+        assert names(app) == ["▸ desk (1/2)"] and panel(app, "boards").current() == "desk"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_click_on_the_arrow_opens_and_closes_and_one_on_the_name_does_not(open_ctx, linked):
+    async def scenario(app, pilot):
+        for x, rows in ((6, 1), (1, 3), (1, 1)):
+            await pilot.click(panel(app, "boards").query_one(DataTable), offset=(x, 2))  # under the titles, a heading
+            await pilot.pause()
+            assert len(names(app)) == rows
+            await pilot.pause(0.6)  # the next one is not a double click
+
+    drive(open_ctx(), scenario)
+
+
+def test_m_on_a_port_opens_that_port_and_the_other_keys_work_on_the_board(open_ctx, linked, board_writes):
+    board_writes()
+
+    async def scenario(app, pilot):
+        boards_panel = panel(app, "boards")
+        boards_panel.query_one(DataTable).focus()
+        await pilot.press("right", "down", "down")
+        await pilot.pause()
+        await pilot.press("m")
+        await until(pilot, lambda: shown_tab(app) is not None and shown_tab(app).lines())
+        assert shown_tab(app).title_text == "monitor desk usb/00"
+        assert "on /dev/ttyACM3" in shown_tab(app).lines()[0]
+        await until(pilot, lambda: boards_panel.rows()[2][2] == "ttyACM3  monitor here")
+        assert boards_panel.rows()[1][2] == "ttyACM0"  # the other port is free
+        assert boards_panel.rows()[0][2] == "ttyACM0  usb/00: monitor here"
+        boards_panel.query_one(DataTable).focus()
+        await pilot.press("h")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen))
+        assert app.screen.title_text == "history of board desk"
+        await pilot.press("escape")
+        await pilot.pause()
+        linked.remove(USB)
+        app.refresh_boards()
+        boards_panel.choose("desk|usb")
+        await pilot.press("m")
+        assert "this part of desk is not connected" in app.notified
+        await pilot.press("s")
+        await ended(pilot, app)
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_details_say_which_device_of_a_board_is_not_connected(open_ctx, linked):
+    linked.remove(USB)
+
+    async def scenario(app, pilot):
+        screen = await open_board(app, pilot, "desk")
+        assert "usb: not connected" in screen.lines
+        assert any(line.startswith("port 00: /dev/ttyACM0") for line in screen.lines)
 
     drive(open_ctx(), scenario)
 
@@ -458,7 +554,7 @@ serial_port = false
     boards.save(boards.load() | {"disco": boards.Board("disco", "stm", "PROBE-1")})
 
     async def scenario(app, pilot):
-        assert ["disco", "stm", "-", "connected", "no port", "", ""] in panel(app, "boards").rows()
+        assert ["disco", "-", "no port", "", "", "stm"] in panel(app, "boards").rows()
 
     drive(open_ctx(), scenario)
 
@@ -472,8 +568,7 @@ def test_the_boards_are_read_again_by_themselves(open_ctx, lab):
         table.focus()
         await pilot.press("down")  # the unknown board
         lab.remove(ESP)  # desk unplugged: it moves to the end, not connected
-        await until(pilot, lambda: [r[3] for r in panel(app, "boards").rows()] ==
-                    ["connected", "not connected", "not connected"])
+        await until(pilot, lambda: [r[2] for r in panel(app, "boards").rows()] == ["ttyUSB0", "-", "-"])
         assert panel(app, "boards").current() == "/dev/ttyUSB0"  # the highlighted row is still the same board
 
     drive(ctx, scenario)
@@ -811,7 +906,7 @@ def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
     boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "the USB socket is loose, hold the cable")})
 
     async def scenario(app, pilot):
-        assert panel(app, "boards").rows()[0][5] == "the USB socket is l…"  # 19 characters and …
+        assert panel(app, "boards").rows()[0][4] == "the USB socket is l…"  # 19 characters and …
 
     drive(open_ctx(), scenario)
 
@@ -910,7 +1005,7 @@ def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab)
         await edit_note(app, pilot, "loose")
         assert boards.load()["desk"].note == "loose"
         assert "note: loose" in app.screen.lines
-        assert panel(app, "boards").rows()[0][5] == "loose"
+        assert panel(app, "boards").rows()[0][4] == "loose"
         assert "board 'desk' has a new note" in app.notified
 
     drive(open_ctx(), scenario)
@@ -1014,7 +1109,7 @@ def past(lab):
 
 def test_the_last_run_is_in_the_panel_and_in_the_details(open_ctx, past):
     async def scenario(app, pilot):
-        assert panel(app, "boards").rows()[0][6].startswith("flash small, ")
+        assert panel(app, "boards").rows()[0][3].startswith("flash small, ")
         screen = await open_board(app, pilot, "desk")
         assert any(line.startswith("last run: flash small, ") for line in screen.lines)
         await pilot.press("h")
@@ -1110,11 +1205,11 @@ def test_m_shows_what_the_board_writes_in_whole_lines_and_the_board_is_busy(open
         assert shown_tab(app).lines() == [
             "familiar: monitor of desk (role nexus) on /dev/ttyACM0, 115200 baud; s ends it",
             "Hello World! zażółć", "second"]
-        assert panel(app, "boards").rows()[0][3] == "busy (monitor here)"
+        assert panel(app, "boards").rows()[0][2] == "ttyACM0  monitor here"
         await pilot.press("s")
         tab = await ended(pilot, app)
         assert tab.state == "interrupted" and tab.lines()[-1] == "familiar: monitor ended (s)"
-        assert port.closed and panel(app, "boards").rows()[0][3] == "connected"
+        assert port.closed and panel(app, "boards").rows()[0][2] == "ttyACM0"
 
     drive(open_ctx(), scenario)
 
@@ -1152,7 +1247,7 @@ def test_flash_on_a_board_with_its_monitor_warns_no_keeps_it_yes_makes_it_wait(o
 
     async def scenario(app, pilot):
         await pilot.press("m")
-        await until(pilot, lambda: panel(app, "boards").rows()[0][3] == "busy (monitor here)")
+        await until(pilot, lambda: panel(app, "boards").rows()[0][2] == "ttyACM0  monitor here")
         monitor = app.selected
         await flash_desk(app, pilot)
         assert app.screen.source == "run flash small on desk"
@@ -1490,7 +1585,7 @@ def test_a_adds_the_new_board_with_a_role_chosen_with_what_it_means(open_ctx, la
         assert boards.load()["bench"].id == "AA:BB:CC:00:00:02"
         assert profiles.roles("default")["bench"] == "node"
         assert "board 'bench' added (esp32c6-usb), role node" in app.notified
-        assert ["bench", "esp32c6-usb", "node", "connected", "/dev/ttyACM1", "", ""] in panel(app, "boards").rows()
+        assert ["bench", "node", "ttyACM1", "", "", "esp32c6-usb"] in panel(app, "boards").rows()
 
     drive(open_ctx(), scenario)
 
@@ -1584,7 +1679,7 @@ def test_extra_roles_are_chosen_in_the_details_from_the_roles_of_the_project(ope
         assert profiles.extra_roles("default") == {"desk": ["node"]}
         assert "board 'desk' is nexus in profile default, extra roles: node" in app.notified
         assert "extra roles: node" in app.screen.lines
-        assert panel(app, "boards").rows()[0][2] == "nexus +node"
+        assert panel(app, "boards").rows()[0][1] == "nexus +node"
         await pilot.click("#extra")
         await until(pilot, lambda: isinstance(app.screen, ExtraRolesScreen))
         assert app.screen.query_one(SelectionList).selected == ["node"]
@@ -1810,7 +1905,7 @@ def test_p_switches_the_profile_of_this_tui_with_its_roles_and_its_log(open_ctx,
         assert state(app)[0] == "other"
         assert app.ctx.chosen_by == "switched in the TUI"
         desk = [row for row in panel(app, "boards").rows() if row[0] == "desk"][0]
-        assert desk[2] == "node"
+        assert desk[1] == "node"
         assert "tui: profile switched to other" in log.path_of("default").read_text()
         assert "tui: profile switched from default" in log.path_of("other").read_text()
 
@@ -2398,7 +2493,7 @@ def test_square_brackets_are_shown_as_they_are_in_the_panels_and_the_titles(open
     boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
 
     async def scenario(app, pilot):
-        assert panel(app, "boards").rows()[0][5] == "[old] [/] cable"
+        assert panel(app, "boards").rows()[0][4] == "[old] [/] cable"
         app.notify("[/] said")  # an error may name a file with [ ]
         await pilot.pause()
         assert panel(app, "scripts").rows()[1] == ["hello.sh", "Say [hello] to the arguments."]
