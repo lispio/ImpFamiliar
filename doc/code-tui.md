@@ -48,6 +48,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.menu
 ```
 
+## tui.new_command
+
+```{eval-rst}
+.. automodule:: familiar.tui.new_command
+```
+
 ## tui.new_pipeline
 
 ```{eval-rst}

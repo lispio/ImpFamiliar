@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The dialogs with a form: what is common to all of them (Dialog), and the ones of a profile, of the name of a tab, of
 the outputs and of the options of a run. The others are with what they are about: familiar.tui.board,
-familiar.tui.paths, familiar.tui.project and familiar.tui.new_pipeline."""
+familiar.tui.paths, familiar.tui.project, familiar.tui.new_command and familiar.tui.new_pipeline."""
 
 import shlex
 

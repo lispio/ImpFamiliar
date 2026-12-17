@@ -132,11 +132,12 @@ class BoardScreen(InfoScreen):
         self.buttons, self.reveal, self.history = list(buttons), reveal, history
 
     def button_rows(self):
-        """What changes the board in a row of its own; Ports opens another window, and the row has no place for it."""
-        ports = [button for button in self.buttons if button[0] == "ports"]
-        first = [button for button in self.buttons if button not in ports]
+        """What changes the board in a row of its own; Ports and New command open another window, and the row has no
+        place for them."""
+        windows = [button for button in self.buttons if button[0] in ("ports", "command")]
+        first = [button for button in self.buttons if button not in windows]
         last = ([("show-id", "Show id")] if self.reveal else []) + (
-            [("history", "History")] if self.history else []) + ports + [("close", "Close")]
+            [("history", "History")] if self.history else []) + windows + [("close", "Close")]
         return ([first] if first else []) + [last]
 
     async def pressed(self, button_id):

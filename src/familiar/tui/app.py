@@ -35,6 +35,7 @@ from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
 from .keys import KEYS
 from .menu import MenuScreen, TopBar
+from .new_command import CommandScreen
 from .new_pipeline import PipelineScreen
 from .output import Output, TabOutput, Tile
 from .panels import (BoardsPanel, Panel, board_key, command_rows, command_sections, is_port, script_details,
@@ -376,6 +377,8 @@ class FamiliarApp(App):
                 self._link_device(data["port"])
             elif choice == "ports":
                 self._board_ports(data)
+            elif choice == "command":
+                self.action_command_create("flash")
             elif choice == "rename":
                 self.push_screen(RenameScreen(name), lambda new: self._rename_board(name, new))
             elif choice == "remove":
@@ -396,6 +399,8 @@ class FamiliarApp(App):
                 ("edit", "Edit note"), ("rename", "Rename"), ("remove", "Remove")]
             if len(data["ports"]) > 1 or data["links"]:
                 buttons.append(("ports", "Ports"))
+            if self.ctx.project:
+                buttons.append(("command", "New command"))
         else:
             buttons = ([("add", "Add board")] if data["types"] else []) + (
                 [("link", "Link with a board")] if data["ports"] else [])
@@ -738,6 +743,44 @@ class FamiliarApp(App):
                 lambda yes: self._ask_profile((name, tilde(path.parent), tilde(path))) if yes else None)
 
         self.push_screen(NewProjectScreen(typed), answered)
+
+    def action_command_create(self, kind="build"):
+        """familiar command create: the command pasted in a window, then what would be written, then a yes."""
+        try:
+            proj = actions.config.need_project(self.ctx)
+        except FamiliarError as e:
+            self._tell("command create", e)
+            return
+
+        def save(fields, written):
+            def create(yes):
+                if not yes:
+                    return
+                try:
+                    data = actions.command.create(self.ctx, **fields)
+                except FamiliarError as e:
+                    self._failed("command create", e)
+                    screen.error(str(e))
+                    return
+                written()
+                self.notify(f"command '{data['name']}' added to {tilde(data['file'])}")
+                self._reload_project()
+                self.action_show_panel("commands")
+                self.query_one("#commands", Panel).choose(data["name"])
+
+            try:
+                fields["run"] = actions.command.read(fields.pop("text"))
+                data = actions.command.create(self.ctx, **fields, dry_run=True)
+            except FamiliarError as e:
+                screen.error(str(e))
+                return
+            first, *entry = actions.command.create_lines(data)
+            self.push_screen(ConfirmScreen(f"Write it to {Path(data['file']).name}?",
+                                           [*(f"warning: {text}" for text in data["warnings"]), tilde(first), *entry]),
+                             create)
+
+        screen = CommandScreen(proj.workdir, save, kind)
+        self.push_screen(screen)
 
     def action_pipeline_create(self):
         """familiar pipeline create: the steps chosen in a window, then what would be written, then a yes."""

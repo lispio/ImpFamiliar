@@ -171,6 +171,8 @@ def run(ctx, args):
 
 def command_create(ctx, args):
     data = actions.command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    for warning in data["warnings"]:
+        ctx.ui.notice(f"warning: {warning}")
     ctx.emit(data, "\n".join(actions.command.create_lines(data)))
 
 

@@ -21,12 +21,14 @@ from familiar.tui.paths import PathsScreen, PathScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
 from familiar.tui.library import LibraryScreen  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
+from familiar.tui.new_command import FLASH_STOPS, CommandScreen  # noqa: E402
 from familiar.tui.new_pipeline import PipelineScreen, StepScreen, WhatScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.tabs import TILE_LINES  # noqa: E402
 from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
-from textual.widgets import Button, DataTable, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
+from textual.widgets import (Button, DataTable, Input, OptionList, RadioButton, SelectionList, Static,  # noqa: E402
+                             TabbedContent, TextArea)
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, LinkScreen, NoteScreen,  # noqa: E402
                                 PortScreen, RenameScreen, RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
@@ -916,7 +918,7 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
         screen = await open_board(app, pilot, "desk")
         assert screen.title_text == "board desk" and screen.buttons == [
             ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("rename", "Rename"),
-            ("remove", "Remove")]
+            ("remove", "Remove"), ("command", "New command")]
         assert "role: nexus" in screen.lines
         assert "extra roles: -" in screen.lines
         assert "state: connected" in screen.lines and "USB: 303a:1001" in screen.lines
@@ -1089,7 +1091,7 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         rows = [[button.id for button in row.query("Button")] for row in screen.query(".buttons")]
-        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "history", "close"]]
+        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "history", "command", "close"]]
         box = screen.query_one("Vertical").content_region
         assert all(box.contains_region(button.region) for button in screen.query("Button"))
         for button in screen.query("Button"):  # a frame that is not in the colour of the background
@@ -3676,3 +3678,110 @@ def test_the_first_pipeline_of_a_project_makes_the_file(open_ctx, runs):
 
     drive(open_ctx(), scenario)
     assert 'pipelines = "pipelines.toml"' in (runs / "familiar.toml").read_text()
+
+
+# --- a new command ----------------------------------------------------------------------------------------------------
+
+async def new_command(app, pilot):
+    await from_menu(app, pilot, "command_create")
+    await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+    await pilot.pause()
+
+
+def command_error(app):
+    return str(app.screen.query_one("#error", Static).content)
+
+
+def test_a_new_command_is_written_after_a_yes_and_is_in_the_panel(open_ctx, runs):
+    path = runs / "familiar.toml"
+    before = path.read_text()
+
+    async def scenario(app, pilot):
+        await new_command(app, pilot)
+        await pilot.press(*"mine")
+        app.screen.query_one(TextArea).text = "echo 'a b' \\\n  -- x"
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Write it to familiar.toml?" and path.read_text() == before
+        await pilot.press("n")  # back to the window, with all of it
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        assert app.screen.query_one("#name", Input).value == "mine"
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1 and panel(app, "commands").current() == "mine")
+
+    drive(open_ctx(), scenario)
+    assert path.read_text() == before + (
+        '\n[[commands]]\nname = "mine"\ngroup = "build"\nrun = ["echo", "a b", "--", "x"]\n')
+
+
+def test_a_flash_from_the_details_of_a_board_asks_before_it_runs(open_ctx, runs):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "desk")
+        await press_button(app, pilot, "command")
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        await pilot.pause()
+        assert app.screen.query_one("#interrupts").display
+        await fill(app, pilot, name="put", group="nordic")
+        text = app.screen.query_one(TextArea)
+        text.insert("flash --to ")
+        await press_button(app, pilot, "port")
+        assert text.text == "flash --to {port}" and app.focused is text
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert not any("warning" in line for line in app.screen.details)
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        command = app.ctx.project.commands["put"]
+        assert command.board and command.interrupts == FLASH_STOPS and command.group == "nordic"
+
+    drive(open_ctx(), scenario)
+
+
+def test_what_it_is_changes_the_fields_and_a_warning_is_in_the_question(open_ctx, runs):
+    async def scenario(app, pilot):
+        await new_command(app, pilot)
+        screen = app.screen
+        assert not screen.query_one("#interrupts").display
+        assert screen.query_one("#group", Input).placeholder == "its tag (empty: build)"
+        screen.query(RadioButton)[2].value = True
+        await until(pilot, lambda: screen.kind == "other")
+        await fill(app, pilot, name="look")
+        screen.query_one(TextArea).text = "cat {port}"
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert "no question before it runs" in app.screen.details[0]
+        assert not any(line.startswith("group") for line in app.screen.details)
+
+    drive(open_ctx(), scenario)
+
+
+def test_an_error_stays_in_the_new_command_and_esc_asks(open_ctx, runs):
+    before = (runs / "familiar.toml").read_text()
+
+    async def scenario(app, pilot):
+        await new_command(app, pilot)
+        await fill(app, pilot, name="talk")  # there is one
+        text = app.screen.query_one(TextArea)
+        for command, message in (("a && b", "needs a shell"), ("echo", "this name is used twice")):
+            text.text = command
+            await press_button(app, pilot, "save")
+            assert message in command_error(app) and text.text == command
+        await pilot.press("escape")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+
+    drive(open_ctx(), scenario)
+    assert (runs / "familiar.toml").read_text() == before
+
+
+def test_the_buttons_of_a_new_command_are_in_sight_in_a_small_terminal(open_ctx, runs):
+    async def scenario(app, pilot):  # 80x24, with the field of a flash
+        app.action_command_create("flash")
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        await pilot.pause()
+        assert all(app.screen.region.contains_region(button.region) for button in app.screen.query(Button))
+
+    drive(open_ctx(), scenario)

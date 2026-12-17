@@ -7,7 +7,7 @@ import pytest
 
 from familiar import actions, project, trust
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
 
 LAB = """[familiar]
 format = "v1"
@@ -88,19 +88,47 @@ def test_commands_written_in_another_way_are_left_alone(capfd, lab):
     assert code == EXIT_CONFIG and "add this yourself" in err and lab.read_text() == text
 
 
-def test_a_port_written_in_the_command_is_a_warning_only(open_ctx, lab):
-    ctx = open_ctx()
-    actions.command.create(ctx, "new", ["flash", "--port=/dev/ttyACM3"])
-    assert len(ctx.ui.notices) == 1 and "/dev/ttyACM3 may be another board" in ctx.ui.notices[0]
+def test_a_port_written_in_the_command_is_a_warning_only(capfd, lab):
+    code, out, err = cli(capfd, "command", "create", "new", "--", "flash", "--port=/dev/ttyACM3")
+    assert code == EXIT_OK and "warning: /dev/ttyACM3 may be another board" in err
     assert "new" in project.load(lab).commands
 
 
 def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):
     ctx = open_ctx()
-    actions.command.create(ctx, "quiet", ["flash", "{port}"])
-    assert len(ctx.ui.notices) == 1 and "no question before" in ctx.ui.notices[0]
-    actions.command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")
-    assert len(ctx.ui.notices) == 1
+    warnings = actions.command.create(ctx, "quiet", ["flash", "{port}"])["warnings"]
+    assert len(warnings) == 1 and "no question before" in warnings[0]
+    assert actions.command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")["warnings"] == []
+
+
+@pytest.mark.parametrize("text, run", [
+    ("west build -b 'a b' -- \"-DX=y z\"\n", ["west", "build", "-b", "a b", "--", "-DX=y z"]),
+    ("west flash \\\n  --esp-device {port}", ["west", "flash", "--esp-device", "{port}"]),
+    ("grep 'a|b $HOME' \"it's & <that>\" \\$5", ["grep", "a|b $HOME", "it's & <that>", "$5"]),
+])
+def test_a_command_is_read_as_the_terminal_does(text, run):
+    assert actions.command.read(text) == run
+
+
+def test_the_home_folder_is_put_in_as_the_shell_does(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/me")
+    assert actions.command.read("ls ~/src '--at=~/src'") == ["ls", "/home/me/src", "--at=~/src"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("west build && west flash", "& in the command needs a shell"),
+    ("ls | wc -l", "| in the command needs a shell"),
+    ("echo $HOME", "$ in the command needs a shell"),
+    ('echo "$(date)"', "$ in the command needs a shell"),
+    ("echo one\necho two", "a second line in the command needs a shell"),
+    ("BOARD=x west build", "put env before it"),
+    ("echo 'one", "a quote in the command is not closed"),
+    ("  \n", "the command is empty"),
+])
+def test_what_only_a_shell_does_is_refused(text, message):
+    with pytest.raises(UsageError) as e:
+        actions.command.read(text)
+    assert message in str(e.value)
 
 
 def test_familiar_asks_about_the_file_changed_by_a_new_command(open_ctx, lab):
