@@ -10,11 +10,22 @@ Categories: Added, Changed, Fixed, Removed, Security, Compatibility, Known limit
 
 ## Unreleased
 
-Pipelines, the card of a project, the library, the histories, and a monitor that waits for its board; the TUI now does
-almost everything the command line does. Described in [getting started](doc/getting-started.md).
+Pipelines, the card of a project, the library, the histories, and a monitor that waits for its board; boards of other
+makers, with several ports or none; commands added without writing the file; the TUI now does almost everything the
+command line does. Described in [getting started](doc/getting-started.md).
 
 ### Added
 
+- **Boards with several ports, with two cables, or without a serial port:** each is one board. `familiar board port`
+  (the port of the monitor, your names for the ports), `board link` and `board unlink` (a second cable, a USB-UART
+  adapter), `--port 04` or `--port logs`; `monitor_port` and `serial_port` in a board type.
+- **`{probe}` in a command:** the USB serial number of the board, so J-Link and ST-LINK take the right one of several.
+  familiar shows `{probe}`, not the number.
+- **`familiar command create NAME -- COMMAND`:** a new command at the end of `familiar.toml`; the rest stays as it is.
+- The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
+  boards](doc/tested-boards.md)).
+- A warning before a command that does not say which board it works on, when another one of the same USB maker is
+  connected.
 - **Pipelines:** commands, scripts and the monitor one after another, under one name, in a file of their own
   (`pipelines.toml`, named in `[project]`). `familiar pipeline list`, `pipeline run NAME` (it asks once, before the
   first step), `pipeline create NAME --step STEP`, `pipeline history`. A step works on every connected board with its
@@ -44,6 +55,9 @@ In the TUI:
   tab of its own.
 - The project, the library, the histories (`h`), the outputs to remove, the paths, the check of the configuration, the
   doctor; Create a configuration, Create a profile; Rename in the details of a board.
+- New command: the command pasted as it works in the terminal, in the menu Project and in the details of a board.
+- The ports of a board as rows (`▸`, Right, Left); Ports and Link with a board in its details.
+- Adding a board that does not present itself, with its identifier; Read id reads it, after your yes.
 
 ### Changed
 
@@ -54,7 +68,11 @@ In the TUI:
 - After the start of the TUI the panel Commands has the focus.
 - `familiar config check` shows the file of the pipelines and the folders `save` and `history`; `familiar config trust`
   asks about the file of the pipelines too.
-- JSON, new fields: `last_run` and `last_used` (`board list`), `args` (`run --list`), `folder` and `path`
+- A board with several ports is one entry in `board list` (also with `--json`), not one for each port. When none of them is
+  set for the monitor, familiar asks which one.
+- The panel Boards has other columns: name, role, port, last run, note, type.
+- JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
+  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path`
   (`script list`), `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file`
   (`config trust`). The fields that were there stay as they were.
 
@@ -75,15 +93,16 @@ In the TUI:
 
 - familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
-  of 0.0.3 work as they are.
+  of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe`.
+- familiar 0.0.3 also refuses a command with `{probe}`, a board type with `monitor_port` or `serial_port`, and a
+  `boards.toml` in which a port was set or a device linked.
 
 ### Known limitations
 
-- Only in the command line: `board identify`, adding a board that does not present itself, `--baud`, `--json` and
-  `--yes`.
-- `familiar pipeline create` only adds a pipeline; one that is in the file is changed by hand.
-- Boards of other makers (e.g. Nordic, STM32) are not checked: a board with several serial ports, or with none, is not
-  handled as one board.
+- Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
+- `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
+- Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
+  serial number (e.g. CH340).
 
 ## v0.0.3 — 2026-12-10
 

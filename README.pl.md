@@ -93,7 +93,8 @@ Te same płytki, polecenia i pipeline'y są w TUI (`familiar tui`), gdzie kilka 
 
 - **Wiele płytek naraz:** monitory, buildy i wgrywanie obok siebie, w kaflach i kartach TUI.
 - **Pipeline'y:** kroki po kolei albo naraz, z historią, jak skończyło się każde uruchomienie.
-- **Znajome płytki:** nazwa, rola w każdym projekcie, role dodatkowe i twoja notatka.
+- **Znajome płytki:** nazwa, rola w każdym projekcie, role dodatkowe i twoja notatka; płytka z kilkoma portami, dwoma
+  kablami albo bez portu szeregowego to nadal jedna płytka.
 - **Monitor, który czeka:** może działać dalej, gdy płytka wróci, w tym samym pliku.
 - **Wiadomo, co jest czym:** karta projektu, biblioteka płytek i modułów, historia każdej płytki.
 - **Nic nie przerywa pracy płytki bez twojego „tak”:** wgrywanie, restart, odczyt identyfikatora.
@@ -117,7 +118,8 @@ familiar tui                                              # to samo w oknie
 ```
 
 Przykładowa konfiguracja, dla przykładów Zephyra na Seeed XIAO ESP32-C6:
-[examples/zephyr-samples](examples/zephyr-samples/familiar.toml).
+[examples/zephyr-samples](examples/zephyr-samples/familiar.toml). Z płytkami ESP32, Nordic i STM32 w jednym projekcie:
+[examples/zephyr-boards](examples/zephyr-boards/familiar.toml).
 
 ## Co dalej
 

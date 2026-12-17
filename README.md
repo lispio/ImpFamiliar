@@ -91,7 +91,8 @@ The same boards, commands and pipelines are in the TUI (`familiar tui`), where s
 
 - **Many boards at once:** monitors, builds and flashing next to each other, in tiles and tabs of the TUI.
 - **Pipelines:** steps one after another or at once, with a history of how each run ended.
-- **Boards it knows:** a name, a role in each project, extra roles and a note of your own.
+- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports, two
+  cables or no serial port is still one board.
 - **A monitor that waits:** it can go on when the board is back, in the same file.
 - **What is what:** the card of the project, the library of boards and modules, the history of each board.
 - **Nothing interrupts a board without your yes:** a flash, a restart, reading the identifier.
@@ -115,7 +116,8 @@ familiar tui                                             # the same in a window
 ```
 
 An example configuration, for the Zephyr samples on a Seeed XIAO ESP32-C6:
-[examples/zephyr-samples](examples/zephyr-samples/familiar.toml).
+[examples/zephyr-samples](examples/zephyr-samples/familiar.toml). With ESP32, Nordic and STM32 boards in one project:
+[examples/zephyr-boards](examples/zephyr-boards/familiar.toml).
 
 ## Where to go next
 

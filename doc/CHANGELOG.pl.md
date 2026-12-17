@@ -10,11 +10,22 @@ Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność
 
 ## Unreleased
 
-Pipeline'y, karta projektu, biblioteka, historie i monitor, który czeka na swoją płytkę; TUI robi teraz prawie wszystko,
-co wiersz poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
+Pipeline'y, karta projektu, biblioteka, historie i monitor, który czeka na swoją płytkę; płytki innych producentów, z
+kilkoma portami albo bez portu; polecenia dodawane bez pisania w pliku; TUI robi teraz prawie wszystko, co wiersz
+poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 
 ### Dodane
 
+- **Płytki z kilkoma portami, z dwoma kablami albo bez portu szeregowego:** każda to jedna płytka.
+  `familiar board port` (port monitora, twoje nazwy portów), `board link` i `board unlink` (drugi kabel, przejściówka
+  USB-UART), `--port 04` albo `--port logs`; `monitor_port` i `serial_port` w typie płytki.
+- **`{probe}` w poleceniu:** numer seryjny USB płytki, dzięki któremu J-Link i ST-LINK trafiają we właściwą z kilku.
+  familiar pokazuje `{probe}`, a nie numer.
+- **`familiar command create NAZWA -- POLECENIE`:** nowe polecenie na końcu `familiar.toml`; reszta zostaje bez zmian.
+- Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
+  płytki](tested-boards.pl.md)).
+- Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego
+  producenta USB.
 - **Pipeline'y:** polecenia, skrypty i monitor jedno po drugim, pod jedną nazwą, w osobnym pliku (`pipelines.toml`,
   wskazany w `[project]`). `familiar pipeline list`, `pipeline run NAZWA` (pyta raz, przed pierwszym krokiem),
   `pipeline create NAZWA --step KROK`, `pipeline history`. Krok działa na każdej podłączonej płytce ze swoją rolą;
@@ -45,6 +56,9 @@ W TUI:
   swoją kartę.
 - Projekt, biblioteka, historie (`h`), usuwanie wyników, ścieżki, sprawdzenie konfiguracji, doctor; Create a
   configuration, Create a profile; Rename w szczegółach płytki.
+- New command: polecenie wklejone tak, jak działa w terminalu, w menu Project i w szczegółach płytki.
+- Porty płytki jako wiersze (`▸`, strzałki w prawo i w lewo); Ports i Link with a board w szczegółach płytki.
+- Dodanie płytki, która się nie przedstawia, z jej identyfikatorem; Read id odczytuje go po twoim „tak”.
 
 ### Zmienione
 
@@ -55,7 +69,11 @@ W TUI:
 - Po starcie TUI aktywny jest panel Commands.
 - `familiar config check` pokazuje plik pipeline'ów oraz katalogi `save` i `history`; `familiar config trust` pyta też o
   plik pipeline'ów.
-- JSON, nowe pola: `last_run` i `last_used` (`board list`), `args` (`run --list`), `folder` i `path` (`script list`),
+- Płytka z kilkoma portami to jeden wpis w `board list` (także z `--json`), a nie osobny dla każdego portu. Gdy żaden z
+  nich nie jest ustawiony dla monitora, familiar pyta który.
+- Panel Boards ma inne kolumny: nazwa, rola, port, ostatnie uruchomienie, notatka, typ.
+- JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
+  `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
   `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`).
   Dotychczasowe pola zostają bez zmian.
 
@@ -76,14 +94,16 @@ W TUI:
 
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
-  0.0.3 działają bez zmian.
+  0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe`.
+- familiar 0.0.3 odrzuca też polecenie z `{probe}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
+  którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia
 
-- Tylko w wierszu poleceń: `board identify`, dodanie płytki, która się nie przedstawia, `--baud`, `--json` i `--yes`.
-- `familiar pipeline create` tylko dodaje pipeline; ten, który już jest w pliku, zmienia się ręcznie.
-- Płytki innych producentów (np. Nordic, STM32) nie są sprawdzone: płytka z kilkoma portami szeregowymi albo bez żadnego
-  nie jest traktowana jak jedna płytka.
+- Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
+- `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
+- Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
+  seryjnego (np. CH340).
 
 ## v0.0.3 — 2026-12-10
 

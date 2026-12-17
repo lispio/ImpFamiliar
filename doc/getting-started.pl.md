@@ -321,6 +321,18 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 Opcje z wartością podaje się po `POLECENIE` i `WARIANT`: `familiar run monitor --save`, a nie
 `familiar run --save monitor` (tam `monitor` byłby nazwą pliku).
 
+### `familiar command create NAZWA [opcje] -- POLECENIE`
+
+Dodaje polecenie na końcu konfiguracji projektu; to, co już w niej jest, zostaje bez zmian
+([dodawanie polecenia](#dodawanie-polecenia)).
+
+| Opcja | Co robi |
+|---|---|
+| `--group GRUPA` | Grupa, w której polecenie jest na liście. |
+| `--about OPIS` | Jedna linia do listy poleceń. |
+| `--interrupts TEKST` | Dla polecenia, które zatrzymuje to, co działa na płytce, np. wgrywania: co się z nią stanie; pokazywane, z pytaniem, przed każdym uruchomieniem. |
+| `--dry-run` | Sprawdza i pokazuje, co zostałoby zapisane; niczego nie zapisuje. |
+
 ### `familiar script list`, `familiar script run NAZWA [opcje] [-- ARGUMENTY]`
 
 Skrypty projektu, w katalogach ścieżek `scripts` i `scripts_...` ([skrypty](#skrypty)).
@@ -364,14 +376,17 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 
 | Polecenie | Co robi |
 |---|---|
-| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. `--all`: także płytki z kolekcji, które nie są podłączone. |
+| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. Płytka z kilkoma portami ma linię dla każdego z nich. `--all`: także płytki z kolekcji, które nie są podłączone. |
 | `board types` | Typy płytek, skąd pochodzi każdy (`user` albo `project`) i jak odczytać identyfikator. |
-| `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. |
+| `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. Dla płytki bez portu szeregowego `PORT` to jej miejsce z listy, np. `usb:3-6.2`. |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
 | `board remove NAZWA [--yes]` | Usuwa płytkę z kolekcji razem z jej rolami we wszystkich profilach. Najpierw pyta. |
 | `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. Płytka z rolami dodatkowymi zachowuje rolę: najpierw trzeba usunąć dodatkowe. |
 | `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
+| `board port PŁYTKA PORT [--monitor] [--name NAZWA]`, `board port PŁYTKA PORT --clear` | Dla płytki z kilkoma portami: który otwiera monitor i twoja nazwa portu; `PORT` to jego numer, np. `04` albo `usb/00` ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `board link PŁYTKA PORT --name NAZWA` | Łączy z płytką inne urządzenie USB: jej drugi kabel albo przejściówkę USB-UART. Jego porty stają się portami płytki. |
+| `board unlink PŁYTKA NAZWA` | Odłącza takie urządzenie od płytki, razem z tym, co było ustawione dla jego portów. |
 | `board history [NAZWA] [--last N] [--this-project]` | Co robiono z płytką albo ze wszystkimi, od najnowszych ([historia](#historia-płytek)). `--last N`: ile wpisów (domyślnie 20). `--this-project`: tylko to, co robiono w projekcie tego uruchomienia. |
 | `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reconnect [CZAS]] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). `--reconnect`: gdy płytka zniknie, czeka na nią i działa dalej. Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
@@ -597,9 +612,10 @@ Co z tego wynika:
 | Mój własny katalog na buildy, skrypty, … | profil, `[paths]` | `familiar profile path builds KATALOG`; w TUI Settings, Paths |
 | Katalog tylko na to uruchomienie | nic nie jest zapisywane | `familiar --path builds=KATALOG run ...` |
 | Rolę, której używam tylko ja | profil, `[defined_roles]` | `familiar role add NAZWA`; w TUI Roles, Add a role |
-| Rolę, polecenie albo katalog dla wszystkich | `familiar.toml` projektu | ręcznie |
+| Dodać polecenie dla wszystkich | `familiar.toml` projektu | `familiar command create NAZWA -- POLECENIE`; w TUI Project, New command; ręcznie |
+| Rolę albo katalog dla wszystkich, polecenie, które już jest | `familiar.toml` projektu | ręcznie |
 | Nowy typ płytki | `board-types.toml`; `familiar.toml`, gdy takie płytki mają wszyscy w projekcie | ręcznie |
-| Nazwę albo notatkę płytki | `boards.toml` | `familiar board rename`, `familiar board note`; w TUI szczegóły płytki |
+| Nazwę albo notatkę płytki, port jej monitora, połączone z nią urządzenia | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; w TUI szczegóły płytki |
 
 Po ręcznej zmianie: `familiar config check`.
 
@@ -862,12 +878,37 @@ potrzebne, i sam ujmuj tam wartości w cudzysłowy.
 | `{workdir}` | Katalog, w którym ruszają polecenia. |
 | `{builds}`, `{scripts}`, `{NAZWA}` | Ścieżka: katalog na buildy i każda inna ścieżka z `[paths]` ([ścieżki](#ścieżki)). |
 | `{port}`, `{board}`, `{role}` | W poleceniu z `board = true`: port płytki, jej nazwa i rola (obie puste dla płytki spoza kolekcji). |
+| `{probe}` | W poleceniu z `board = true`: numer seryjny USB płytki, dla narzędzia, które po nim wybiera programator ([inni producenci](#płytki-innych-producentów-z-zephyrem)). familiar pokazuje `{probe}`, a nie numer. |
 | `{cpus}`, `{cpus_half}` | Liczba rdzeni CPU i jej połowa (co najmniej 1). |
 | `{ZESTAW.KLUCZ}` | Klucz wybranego wariantu, np. `{app.path}`, `{app.name}`. |
 | `{{`, `}}` | Same nawiasy klamrowe. |
 
 Każda wartość jest sprawdzana przy czytaniu pliku: nieznana wartość albo klucz, którego brakuje w którymś
 wariancie, to błąd od razu (kod 3), a nie w połowie długiego uruchomienia.
+
+### Dodawanie polecenia
+
+Polecenie możesz wpisać w pliku albo podać po `--` tak, jak uruchamiasz je w terminalu:
+
+```sh
+familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
+familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+    -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar run nrf-flash
+```
+
+- Polecenie trafia na koniec `familiar.toml`; reszta pliku, razem z komentarzami, zostaje bez zmian. Z `--dry-run`
+  familiar tylko pokazuje, co by zapisał.
+- Rusza w `workdir`, a nie w katalogu, w którym teraz jesteś.
+- `board = true` dopisuje się samo, gdy polecenie używa `{port}`, `{probe}`, `{board}` albo `{role}` lub ma
+  `--interrupts`.
+- Plik się zmienił, więc przed następnym uruchomieniem familiar pyta o [zaufanie](#zaufanie).
+- **Ostrzeżenia**, a polecenie i tak zostaje zapisane: port wpisany na stałe (`/dev/ttyACM3` może następnym razem być
+  inną płytką); `--dev-id {port}` zamiast `{probe}`; polecenie na płytce bez `--interrupts`, czyli bez pytania przed
+  uruchomieniem.
+
+Warianty, kilka kroków, `needs`, `output` i `shell = true` wpisuje się w pliku ręcznie, tak samo każdą zmianę
+polecenia, które już w nim jest. W TUI: [New command](#nowe-polecenie-w-tui).
 
 ### Grupy
 
@@ -919,7 +960,7 @@ Każda ścieżka pochodzi z ostatniego miejsca, które ją podaje:
    logs=/media/card run check-card`.
 
 Nazwy: małe litery, cyfry i `_`, nie nazwa innej wartości (`project`, `workdir`, `cpus`, `cpus_half`, `port`,
-`board`, `role`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil). `familiar config check`
+`board`, `role`, `probe`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil). `familiar config check`
 pokazuje każdą ścieżkę i to, skąd się wzięła. Katalog buildów, który jest `/` albo zawiera twój katalog domowy,
 jest odrzucany.
 
@@ -1332,6 +1373,8 @@ read_id_resets = true           # odczyt resetuje płytkę (domyślnie: true)
 | `id_hint` | Jak samodzielnie odczytać identyfikator; `{port}` to port. |
 | `read_id`, `read_id_resets` | Polecenie, które uruchamia `familiar board identify`, jako lista argumentów z `{port}`, i to, czy resetuje płytkę. |
 | `reset` | Jak `familiar board monitor --reset` restartuje płytkę: `"rts"` (familiar daje impuls na linii RTS portu, tak jak esptool: dla ESP32 i płytek z układem automatycznego resetu) albo polecenie jako lista argumentów z `{port}`, np. `["picotool", "reboot", "-f"]`. Bez tego klucza familiar nie restartuje płytek tego typu. |
+| `monitor_port` | Dla płytki z kilkoma portami: numer tego, który otwiera monitor, np. `"04"` ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `serial_port` | `false`: płytka bez portu szeregowego, np. ST-LINK/V2. Bez tego familiar takiej płytki nie widzi. Domyślnie: `true`. |
 
 Projekt może dostarczyć własne typy (`[[types]]` w swojej konfiguracji), np. płytkę, dla której powstał. Ta sama
 nazwa typu w twoim pliku i w projekcie to błąd: zmień nazwę jednego z nich.
@@ -1364,6 +1407,50 @@ odczytuje identyfikatora: odczyt resetuje wiele płytek. Płytki nigdy nie są r
 **Nazwy.** Nazwa płytki trafia do logów, jej identyfikator nie ([log](#11-log-profilu)). Nie wpisuj więc do nazwy
 adresu MAC ani numeru seryjnego: nazwa typu `nexus-desk` czy `th1-balcony` jest bezpieczniejsza. familiar ostrzega,
 gdy nazwa wygląda na identyfikator.
+
+### Kilka portów, dwa kable, brak portu
+
+Płytka to jedno urządzenie USB ze wszystkimi swoimi portami, więc płytka z kilkoma portami to jeden wpis, z linią dla
+każdego portu:
+
+```sh
+familiar board list
+#  /dev/ttyACM2 (3 ports): nordic-1 (nrf5340dk, role nrf5340)
+#      port 00: /dev/ttyACM0
+#      port 02: /dev/ttyACM1
+#      port 04: /dev/ttyACM2 (logs, monitor)
+#  /dev/ttyACM3 (2 ports): esp-1 (esp32s3-devkitc, role esp32s3)
+#      port 00: /dev/ttyACM3 (monitor)
+#      port usb/00: /dev/ttyACM4
+#  usb:3-6.2: stm-1 (stm32f429i-disc1, role stm32, no serial port)
+```
+
+**Port monitora.** Nazwa portu, `/dev/ttyACM2`, może się zmienić; jego numer na płytce, `04`, się nie zmienia:
+
+```sh
+familiar board port nordic-1 04 --monitor --name logs    # dla tej płytki
+familiar board monitor --board nordic-1                  # otwiera 04
+familiar board monitor --board nordic-1 --port 00        # tym razem inny; nazwa też działa: --port logs
+```
+
+`monitor_port = "04"` w [typie płytki](#typy-płytek) mówi to dla każdej płytki tego typu; pierwszeństwo ma to, co
+jest ustawione dla płytki. Gdy nic nie jest ustawione, familiar pyta, który port. Gdy ustawionego portu nie ma, mówi o
+tym i nigdy nie bierze innego. Ten sam port to `{port}` w poleceniu.
+
+**Drugi kabel albo przejściówka USB-UART.** Dla komputera to osobne urządzenie. Wystarczy raz połączyć je z płytką:
+
+```sh
+familiar board link esp-1 /dev/ttyACM4 --name usb        # jego port to teraz usb/00 płytki esp-1
+familiar board unlink esp-1 usb
+```
+
+familiar rozpoznaje to urządzenie w każdym gnieździe. Gdy podłączona jest tylko część płytki, lista pokazuje
+`1 of 2 devices`. To, jak przedstawia się USB samego procesora, może zależeć od programu: gdy to samo gniazdo pojawi
+się jako nieznane urządzenie, połącz je jeszcze raz pod tą samą nazwą. Przy przejściówce bez własnego numeru seryjnego
+familiar ostrzega: każde takie urządzenie zostanie uznane za to.
+
+**Bez portu szeregowego.** familiar widzi taką płytkę tylko wtedy, gdy jej typ ma `serial_port = false`. Jej miejsce na
+liście to `usb:...`; można na nią wgrywać, ma rolę i historię, ale nie ma monitora.
 
 ### Notatki
 
@@ -1488,7 +1575,7 @@ Każde polecenie, które działa na płytce (polecenie z `board = true`, `famili
 | `--board NAZWA` | Płytka z kolekcji o tej nazwie. |
 | `--role ROLA` | Płytka z tą rolą w profilu. |
 | `--role ROLA --extra` | Także płytka, która ma ją jako rolę dodatkową. |
-| `--port PORT` | Płytka na tym porcie, także spoza kolekcji. |
+| `--port PORT` | Płytka na tym porcie, także spoza kolekcji. Także numer portu płytki (`04`, `usb/00`) albo twoja nazwa portu (`logs`), samodzielnie albo z `--board` lub `--role`. |
 | brak | Podłączona płytka, gdy jest tylko jedna. |
 
 Gdy pasuje więcej niż jedna płytka, familiar pyta, która. Płytki, która się nie przedstawia, nie da się odróżnić od
@@ -1518,7 +1605,7 @@ familiar run flash hub --role nexus
 ```
 
 Jak wgrywać, decyduje projekt (west, esptool, picotool, openocd, …): familiar wybiera płytkę, ostrzega, pyta i
-podaje poleceniu `{port}`.
+podaje poleceniu `{port}` albo `{probe}`.
 
 - **Inna rola.** Gdy wariant ma `role`, której płytka nie ma ani jako swojej roli, ani jako roli dodatkowej,
   familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
@@ -1527,6 +1614,39 @@ podaje poleceniu `{port}`.
   familiar mówi który i nic nie robi („close it first”). `familiar board monitor` w innym terminalu: familiar
   proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje. W samym TUI monitor nie jest zatrzymywany:
   oddaje port poleceniu i wraca po nim ([monitor](#monitor)).
+- **Polecenie, które nie mówi, na której płytce działa.** Gdy nie używa żadnej wartości płytki, a podłączona jest też
+  inna płytka tego samego producenta USB, familiar ostrzega, że narzędzie może wziąć tamtą.
+
+### Płytki innych producentów z Zephyrem
+
+`west flash` jest taki sam dla każdej płytki; różni się to, po czym narzędzie pod spodem znajduje właściwą:
+
+| Płytka | Co ją wybiera | W poleceniu |
+|---|---|---|
+| ESP32, przez esptool | port szeregowy | `--esp-device {port}` |
+| Nordic DK, przez swój J-Link | numer seryjny programatora | `--runner jlink --dev-id {probe}` |
+| STM32F429I-DISCO, przez swój ST-LINK i OpenOCD | numer seryjny programatora | `--runner openocd --cmd-pre-init "adapter serial {probe}"` |
+
+```toml
+[[commands]]
+name = "flash-jlink"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "jlink", "--dev-id", "{probe}"]
+```
+
+`{probe}` to numer głównego urządzenia USB płytki, więc przy dwóch podłączonych J-Linkach każda płytka dostaje swój
+program. To identyfikator: familiar pokazuje w jego miejscu `{probe}`, także z `--dry-run`. **Samo narzędzie może ten
+numer wypisać**, np. `west` przy nieudanym wgraniu: sprawdź takie wyjście albo plik z `--save`, zanim je udostępnisz.
+Gdy płytka nie ma takiego numeru albo podłączone jest tylko połączone z nią urządzenie, familiar odmawia.
+
+Przykład [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ma to wszystko dla pięciu płytek: XIAO
+ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK i STM32F429I-DISCO. Jedno polecenie `build`, osobne wgrywanie dla
+każdego z trzech sposobów, typy płytek i pipeline, który wszystkie buduje, wgrywa i podgląda. Co trzeba najpierw
+zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego notatki:
+`familiar project --notes`.
 
 ### Akcje przerywające pracę płytki
 
@@ -1550,6 +1670,8 @@ familiar board monitor --board th1-balcony --save --duration 12h
   familiar wyłącza je zaraz potem, najpierw RTS, bo wyłączone DTR przy włączonym RTS to reset płytek ESP32. Dzięki
   temu samo otwarcie portu nie restartuje płytki: to, co na niej działa, działa dalej, a monitor pokazuje to, co
   przychodzi od tej chwili.
+- Płytka z kilkoma portami: [który z nich otwiera](#kilka-portów-dwa-kable-brak-portu). Płytka bez portu nie ma
+  monitora.
 - `--baud N`: prędkość portu, domyślnie 115200.
 - `--save [PLIK]`, `--duration CZAS`: jak w `familiar run` ([zapisywanie](#zapisywanie-wyjścia)); bez `PLIK` plik
   to `monitor-<płytka>-<data>T<czas>.log`. Bez `--duration` `--save` dostaje ostrzeżenie: monitor sam się nie
@@ -1655,9 +1777,11 @@ kliknięcie pokazuje szczegóły.
 
 **Panele**, w karcie Main:
 
-- **Boards**, po lewej: nazwa, typ, rola, stan, port, początek notatki i ostatnie uruchomienie, w sekcjach: connected,
-  busy, unknown, not connected. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` to inny program,
-  `busy (monitor here)` to akcja tego TUI.
+- **Boards**, po lewej: nazwa, rola, port, ostatnie uruchomienie, początek notatki i typ, w sekcjach: connected, busy,
+  unknown, not connected. Przy porcie zajętej płytki jest to, co go używa: `ttyACM0  picocom` to inny program,
+  `ttyACM0  monitor here` to akcja tego TUI. Płytka z kilkoma portami albo połączonymi urządzeniami ma strzałkę `▸`:
+  strzałka w prawo albo kliknięcie w `▸` otwiera wiersz dla każdego portu, strzałka w lewo je zamyka. `(3)` po nazwie to
+  liczba portów, a `(1/2)` mówi, że jedno z dwóch urządzeń płytki nie jest podłączone.
 - **Po prawej jeden z trzech**, zmieniany przez `c` albo kliknięcie w tytuł:
   - **Commands** w swoich grupach ([grupy](#grupy)), a pod nimi **Variants**: co jest zbudowane (czas, rozmiar) albo
     gotowe;
@@ -1682,6 +1806,7 @@ zamyka.
 |---|---|---|
 | Project | Show the project | Karta projektu ([niżej](#projekt-i-biblioteka)). |
 | | Create a configuration | Nowy `familiar.toml`, jak `familiar config init`. |
+| | New command | Okno, które dodaje polecenie ([niżej](#nowe-polecenie-w-tui)). |
 | | New pipeline | Okno, które tworzy pipeline ([niżej](#skrypty-i-pipeliney-w-tui)). |
 | | Outputs (list, remove) | Katalogi utworzone przez polecenia, do zaznaczenia i usunięcia. |
 | Profile | Show the profile | Dlaczego został wybrany, jego pliki, log i ścieżki. |
@@ -1721,6 +1846,7 @@ paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
 | `d` | Próba na sucho: co by ruszyło, w nowym kaflu; nic nie rusza. |
 | `s` | Zatrzymuje akcję wybranego kafla, tak jak Ctrl+C w terminalu. |
 | **Płytki** | |
+| `→`, `←` | Otwierają i zamykają porty płytki, która ma ich kilka. W wierszu portu `m` i `o` otwierają ten port; pozostałe klawisze działają na całej płytce. |
 | `m` | Monitor podświetlonej płytki; nigdy nie restartuje płytki. |
 | `M` | Monitor, a najpierw restart płytki, po twoim „tak”, jak `--reset` (Shift+m). |
 | `o` | Monitor z opcjami. |
@@ -1804,16 +1930,41 @@ Pipeline ma swoją kartę. Jeden kafel pokazuje cały przebieg, a na końcu pods
 
 Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeliney)).
 
+### Nowe polecenie w TUI
+
+Project → New command albo New command w szczegółach płytki (wtedy okno zaczyna od wgrywania):
+
+1. Podaj nazwę, tag ([grupę](#grupy), w której polecenie jest na liście) i to, co robi. Przy pustym tagu build trafia do
+   `build`, a wgrywanie do `flash`.
+2. Wybierz `build`, `flash` albo `other`. Wgrywanie ma jeszcze jedno pole: co stanie się z płytką. familiar pokazuje to
+   i pyta przed każdym uruchomieniem.
+3. Wklej polecenie tak, jak działa w terminalu, także w kilku liniach zakończonych `\`. Okno mówi, w którym katalogu
+   ruszy. **Insert {port}** i **Insert {probe}** wstawiają wartość płytki w miejscu kursora: port dla esptool, numer
+   programatora dla J-Linka i ST-Linka.
+4. **Save** sprawdza polecenie, pokazuje, co zostanie zapisane, razem z ostrzeżeniami, i pyta. Przy błędzie okno
+   zostaje, ze wszystkim, co w nim jest.
+
+Pod spodem nie ma powłoki, więc `|`, `&&`, `>` albo `$NAZWA` poza pojedynczymi cudzysłowami są odrzucane: takie
+polecenie wpisz w pliku, z `shell = true`. Reszta jest taka jak w wierszu poleceń
+([dodawanie polecenia](#dodawanie-polecenia)).
+
 ### Płytki w TUI
 
 - **Szczegóły** (Enter): nazwa, typ, role, notatka, stan, port, producent, identyfikatory USB, ostatnie uruchomienie i
   sposób rozpoznawania płytki. **Identyfikator jest ukryty:** Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje
   `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug` jest widoczny od razu.
 - **Przyciski w szczegółach:** Set role, Extra roles (tylko dla płytki, która ma rolę), Edit note, Rename, Remove,
-  History. Po zmianie nazwy role we wszystkich profilach idą za nią. Remove najpierw pyta.
+  History, New command ([wyżej](#nowe-polecenie-w-tui)). Po zmianie nazwy role we wszystkich profilach idą za nią.
+  Remove najpierw pyta.
+- **Ports** (dla płytki z kilkoma portami albo połączonymi urządzeniami): wybierz port, żeby nadać mu nazwę albo zrobić
+  z niego port monitora, albo odłącz urządzenie od płytki.
+- **Link with a board** (w szczegółach nieznanej płytki): drugi kabel albo przejściówka staje się częścią płytki, którą
+  już masz ([dwa kable](#kilka-portów-dwa-kable-brak-portu)).
 - **Nowa rola tam, gdzie wybiera się rolę:** `+ new role` na końcu listy pyta o jej nazwę i opis, a płytka ją dostaje.
-- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy. Płytkę, która się nie przedstawia, dodaje się w
-  wierszu poleceń, z `--id` ([dodawanie płytek](#dodawanie-płytek)).
+- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy, a gdy pasuje kilka typów, także typ. Przy
+  płytce, która się nie przedstawia, jest też pole na jej identyfikator. **Read id** (gdy jej typ ma `read_id`) go
+  odczytuje: to przerywa pracę płytki, więc najpierw pyta, a potem pokazuje w oknie to, co wypisał program
+  ([dodawanie płytek](#dodawanie-płytek)).
 - **Historia** (`h`): co robiono z płytką w tym projekcie, a w drugiej zakładce we wszystkich, po 100 ostatnich wpisów
   ([historia](#historia-płytek)).
 
@@ -1853,6 +2004,7 @@ Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektór
 | Program, który o coś pyta | tak | nie: nie dostaje wejścia |
 | Skrypty | `script list`, `script run` | panel Scripts (`c`) |
 | Pipeline'y: lista, uruchomienie | `pipeline list`, `pipeline run` | panel Pipelines (`c`) |
+| Nowe polecenie | `command create` | Project → New command; New command w szczegółach płytki |
 | Nowy pipeline | `pipeline create` | Project → New pipeline |
 | Historia pipeline'ów | `pipeline history` | Enter na pipelinie; Boards → History |
 | Monitor, z restartem | `board monitor`, `--reset` | `m`, `M` |
@@ -1861,8 +2013,11 @@ Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektór
 | Płytki | `board list [--all]` | panel Boards, sam czytany od nowa |
 | Identyfikator płytki | `board list` dla nieznanej; dla twojej jest w `boards.toml` | Enter, Show id |
 | Dodanie płytki, która się przedstawia | `board add` | `a` |
-| Dodanie płytki, która się nie przedstawia | `board add --id` | nie |
-| Odczyt identyfikatora | `board identify` | nie |
+| Dodanie płytki, która się nie przedstawia | `board add --id` | `a`, z jej identyfikatorem |
+| Odczyt identyfikatora | `board identify` | Read id w oknie `a`, dla płytki spoza kolekcji |
+| Port monitora, nazwy portów | `board port` | Ports w szczegółach |
+| Port na jedno uruchomienie | `--port` | `m` albo `o` w wierszu portu |
+| Połączenie i odłączenie urządzenia USB | `board link`, `board unlink` | Link with a board; Ports |
 | Zmiana nazwy, usunięcie płytki, jej notatka | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
 | Rola i role dodatkowe płytki | `board role` | Set role, Extra roles |
 | Płytka według roli | `--role`, `--extra` | podświetlona płytka |
@@ -1951,6 +2106,11 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 - Z `--json` wyjście programów trafia na stderr, więc na stdout jest tylko wynik. Komunikaty błędów nie są w JSON:
   sprawdzaj kod wyjścia.
 - Czasy w wynikach są w UTC (`2026-12-15T12:50:41+00:00`); listy dla ludzi pokazują czas komputera.
+- `board list` daje wiersz na każdą płytkę. `port` to port monitora albo pierwszy z portów, gdy nie wiadomo który; dla
+  płytki bez portu szeregowego to jej miejsce, `usb:3-6.2`. `ports` to wszystkie jej porty szeregowe, każdy z `port`,
+  `interface` (jego numer), `name`, `monitor` i `in_use`. `links` to połączone z nią urządzenia (`name`, `connected`), a
+  `main_connected` mówi, czy podłączone jest jej główne urządzenie USB.
+- `command create` daje treść wpisu (`text`), to, czy został zapisany (`written`), i ostrzeżenia (`warnings`).
 - `pipeline run` daje wiersz na każdy krok i płytkę: `status` to `ok`, `failed`, `stopped`, `interrupted`,
   `disconnected` albo `not run`, a `saved` to plik z jego wyjściem. Kroki jednej grupy mają ten sam `number`. `inner` to
   kroki pipeline'u, który krok uruchomił, inaczej `null`.
@@ -1974,6 +2134,16 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `step N: program not found: X` | Program nie jest zainstalowany albo nie ma go w `PATH` (np. środowisko wirtualne nie jest aktywne). |
 | `the file exists already` (`--save PLIK`) | Podaj inną nazwę; familiar nigdy nie nadpisuje pliku. |
 | `no board type for USB 303a:1001` | Opisz typ dla tych identyfikatorów USB w `~/.config/familiar/board-types.toml` ([typy płytek](#typy-płytek)). |
+| `lsusb` pokazuje płytkę, a `familiar board list` nie | Płytka bez portu szeregowego wymaga typu z `serial_port = false` ([typy płytek](#typy-płytek)). Gdy nie widać jej też w `lsusb`: kabel tylko do ładowania nie ma linii danych. |
+| `... has several ports and none is set for the monitor` | `familiar board port NAZWA PORT --monitor` albo `--port` na jedno uruchomienie ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `port ... set for the monitor, is not there now` | Jeden z kabli płytki jest odłączony; inny port, tym razem: `--port`. |
+| `... has no serial port` | Płytka nie ma monitora ani `{port}` dla polecenia: użyj `{probe}`. |
+| `the main USB device of ... is not connected` | `{probe}` to numer programatora na głównym urządzeniu płytki: podłącz ten kabel. |
+| Płytka jest na liście, choć jej gniazdo w hubie USB zostało wyłączone | Niektóre huby odcinają tylko zasilanie, bez linii danych, a płytka z drugim kablem działa dalej: wyjmij kabel. |
+| `DP initialisation failed` (OpenOCD, STM32) | Działający program przeszkadza w połączeniu: przytrzymaj wtedy procesor w resecie, tak jak `flash-stlink` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| `Failed to read memory` na końcu wgrywania (OpenOCD, STM32) | Zdarza się na STM32F429I-DISCO po udanym wgraniu: sprawdź kod wyjścia, 0 to sukces. |
+| `... in the command needs a shell` (New command) | Ujmij znak w pojedyncze cudzysłowy albo wpisz polecenie w pliku, z `shell = true` ([dodawanie polecenia](#dodawanie-polecenia)). |
+| `this name is used twice; nothing was written` | Projekt ma już polecenie o tej nazwie: podaj inną albo zmień tamto w pliku. |
 | `several unknown boards connected: give --port` | Wybierz płytkę przez `--port`; `familiar board list` pokazuje porty. |
 | `does not present itself` | Odczytaj jej identyfikator i podaj go w `--id` ([dodawanie płytek](#dodawanie-płytek)). |
 | `type 'x' is defined in ... too` | Ta sama nazwa typu w twoich typach płytek i w projekcie: zmień nazwę swojego. |

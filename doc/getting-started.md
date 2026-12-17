@@ -322,6 +322,18 @@ list of commands, in their groups when they have one ([groups](#groups)).
 Options with a value go after `COMMAND` and `VARIANT`: `familiar run monitor --save`, not
 `familiar run --save monitor` (there `monitor` would be the file name).
 
+### `familiar command create NAME [options] -- COMMAND`
+
+Adds a command to the project configuration, at its end; what is there stays as it is
+([adding a command](#adding-a-command)).
+
+| Option | What it does |
+|---|---|
+| `--group GROUP` | The group it is listed in. |
+| `--about HELP` | One line for the list of commands. |
+| `--interrupts TEXT` | For a command that stops what runs on the board, e.g. a flash: what happens to it; shown, and asked before each run. |
+| `--dry-run` | Checks it and shows what would be written; writes nothing. |
+
 ### `familiar script list`, `familiar script run NAME [options] [-- ARGS]`
 
 The scripts of the project, in the folders of the paths `scripts` and `scripts_...` ([scripts](#scripts)).
@@ -364,14 +376,17 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 
 | Command | What it does |
 |---|---|
-| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. `--all`: also the boards of the collection that are not connected. |
+| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. A board with several ports has a line for each of them. `--all`: also the boards of the collection that are not connected. |
 | `board types` | The board types, where each comes from (`user` or `project`) and how to read the identifier. |
-| `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. |
+| `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. For a board without a serial port `PORT` is its place in the list, e.g. `usb:3-6.2`. |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
 | `board remove NAME [--yes]` | Removes a board from the collection, with its roles in every profile. Asks first. |
 | `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. A board with extra roles keeps its role: they go first. |
 | `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
+| `board port BOARD PORT [--monitor] [--name NAME]`, `board port BOARD PORT --clear` | For a board with several ports: the one the monitor opens, and your name for it; `PORT` is its number, e.g. `04` or `usb/00` ([several ports](#several-ports-two-cables-no-port)). |
+| `board link BOARD PORT --name NAME` | Links another USB device with a board: its second cable, or a USB-UART adapter. Its ports become ports of the board. |
+| `board unlink BOARD NAME` | Takes a linked device away, with what you set for its ports. |
 | `board history [NAME] [--last N] [--this-project]` | What was done with a board, or with all of them, the newest first ([the history](#the-history-of-the-boards)). `--last N`: how many (default 20). `--this-project`: only what was done in the project of this run. |
 | `board monitor [--board NAME \| --role ROLE [--extra] \| --port PORT] [--baud N] [--save [FILE]] [--duration TIME] [--reconnect [TIME]] [--reset] [--yes]` | Shows what a board writes to its serial port ([the monitor](#the-monitor)). `--reconnect`: when the board goes away, waits for it and goes on. Never restarts the board, unless you give `--reset`: **with `--reset` the board restarts** (after your yes). |
 | `board identify PORT [--type TYPE] [--yes]` | Runs `read_id` of the board type to read the identifier. **Interrupts the board:** shows what happens and asks first. |
@@ -598,9 +613,10 @@ What comes of it:
 | My own folder for the builds, the scripts, … | the profile, `[paths]` | `familiar profile path builds FOLDER`; in the TUI Settings, Paths |
 | A folder for this run only | nothing is written | `familiar --path builds=FOLDER run ...` |
 | A role only I use | the profile, `[defined_roles]` | `familiar role add NAME`; in the TUI Roles, Add a role |
-| A role, a command or a folder for everyone | `familiar.toml` of the project | by hand |
+| A new command for everyone | `familiar.toml` of the project | `familiar command create NAME -- COMMAND`; in the TUI Project, New command; by hand |
+| A role or a folder for everyone, a command that is there | `familiar.toml` of the project | by hand |
 | A new type of board | `board-types.toml`; `familiar.toml` when everyone in the project has such boards | by hand |
-| The name or the note of a board | `boards.toml` | `familiar board rename`, `familiar board note`; in the TUI the details of the board |
+| The name or the note of a board, the port of its monitor, its linked devices | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; in the TUI the details of the board |
 
 After a change by hand: `familiar config check`.
 
@@ -862,12 +878,37 @@ argument and is never run as a command. Use `shell = true` only for what needs i
 | `{workdir}` | The folder the commands run in. |
 | `{builds}`, `{scripts}`, `{NAME}` | A path: the folder for builds, and every other path of `[paths]` ([paths](#paths)). |
 | `{port}`, `{board}`, `{role}` | In a command with `board = true`: the port of the board, its name and its role (both empty for a board not in the collection). |
+| `{probe}` | In a command with `board = true`: the USB serial number of the board, for a tool that chooses its programmer by it ([other makers](#boards-of-other-makers-with-zephyr)). familiar shows `{probe}`, not the number. |
 | `{cpus}`, `{cpus_half}` | The number of CPU cores, and half of it (at least 1). |
 | `{SET.KEY}` | A key of the chosen variant, e.g. `{app.path}`, `{app.name}`. |
 | `{{`, `}}` | The braces themselves. |
 
 Every value is checked when the file is read: an unknown value, or a key missing in one of the variants, is an
 error then (exit code 3), not in the middle of a long run.
+
+### Adding a command
+
+You can write a command in the file, or give it as you would run it in the terminal, after `--`:
+
+```sh
+familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
+familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+    -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar run nrf-flash
+```
+
+- The command goes to the end of `familiar.toml`; the rest of the file, with its comments, stays as it is. With
+  `--dry-run` familiar only shows what it would write.
+- It runs in `workdir`, not in the folder you are in now.
+- `board = true` is added by itself when the command uses `{port}`, `{probe}`, `{board}` or `{role}`, or has
+  `--interrupts`.
+- The file has changed, so familiar asks about [trust](#trust) before the next run.
+- **Warnings**, and the command is written all the same: a port written as it is (`/dev/ttyACM3` may be another board
+  next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a question
+  before it runs.
+
+Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand, and so is every change of
+a command that is there. In the TUI: [New command](#a-new-command-in-the-tui).
 
 ### Groups
 
@@ -918,7 +959,7 @@ Each path comes from the last place that gives it:
    check-card`.
 
 Names: lowercase letters, digits and `_`, not a name of another value (`project`, `workdir`, `cpus`, `cpus_half`,
-`port`, `board`, `role`). A command may use only the paths the project (or the profile) gives. `familiar config
+`port`, `board`, `role`, `probe`). A command may use only the paths the project (or the profile) gives. `familiar config
 check` shows every path and where it was set. A builds folder that is `/` or holds your home folder is refused.
 
 ### Arguments after `--`
@@ -1327,6 +1368,8 @@ read_id_resets = true           # reading it resets the board (default: true)
 | `id_hint` | How you read the identifier yourself; `{port}` is the port. |
 | `read_id`, `read_id_resets` | The command `familiar board identify` runs, as a list of arguments with `{port}`, and whether it resets the board. |
 | `reset` | How `familiar board monitor --reset` restarts the board: `"rts"` (familiar pulses the RTS line of the port, as esptool does: for ESP32 and boards with an auto-reset circuit), or a command as a list of arguments with `{port}`, e.g. `["picotool", "reboot", "-f"]`. Without it familiar does not restart boards of this type. |
+| `monitor_port` | For a board with several ports: the number of the one the monitor opens, e.g. `"04"` ([several ports](#several-ports-two-cables-no-port)). |
+| `serial_port` | `false`: a board without a serial port, e.g. an ST-LINK/V2. Without it familiar does not see such a board. Default: `true`. |
 
 A project may bring its own types (`[[types]]` in its configuration), e.g. the board it is made for. The same type
 name in your file and in the project is an error: rename one of them.
@@ -1359,6 +1402,49 @@ the identifier by itself: reading it resets many boards. Boards are never recogn
 **Names.** The name of a board goes to the logs; its identifier does not ([the log](#11-the-log-of-a-profile)).
 So do not put the MAC address or the serial number in the name: a name like `nexus-desk` or `th1-balcony` is
 safer. familiar warns when a name looks like an identifier.
+
+### Several ports, two cables, no port
+
+A board is one USB device with all its ports, so a board with several of them is one entry, with a line for each port:
+
+```sh
+familiar board list
+#  /dev/ttyACM2 (3 ports): nordic-1 (nrf5340dk, role nrf5340)
+#      port 00: /dev/ttyACM0
+#      port 02: /dev/ttyACM1
+#      port 04: /dev/ttyACM2 (logs, monitor)
+#  /dev/ttyACM3 (2 ports): esp-1 (esp32s3-devkitc, role esp32s3)
+#      port 00: /dev/ttyACM3 (monitor)
+#      port usb/00: /dev/ttyACM4
+#  usb:3-6.2: stm-1 (stm32f429i-disc1, role stm32, no serial port)
+```
+
+**The port of the monitor.** The name of a port, `/dev/ttyACM2`, may change; its number on the board, `04`, does not:
+
+```sh
+familiar board port nordic-1 04 --monitor --name logs    # for this board
+familiar board monitor --board nordic-1                  # opens 04
+familiar board monitor --board nordic-1 --port 00        # another one, this time; a name works too: --port logs
+```
+
+`monitor_port = "04"` in the [board type](#board-types) says it for every board of the type; what you set for a board goes
+first. When nothing is set, familiar asks which port. When the port that is set is not there, it says so, and never takes
+another one instead. The same port is `{port}` in a command.
+
+**A second cable, or a USB-UART adapter.** For the computer it is a separate device. Link it with the board once:
+
+```sh
+familiar board link esp-1 /dev/ttyACM4 --name usb        # its port is now usb/00 of esp-1
+familiar board unlink esp-1 usb
+```
+
+familiar knows the device again in any socket. When only a part of a board is connected, the list says
+`1 of 2 devices`. What the USB of the processor itself says of itself may depend on the program: when the same socket
+shows up as an unknown device, link it again under the same name. An adapter without a serial number of its own gets a
+warning: any device like it is taken for this one.
+
+**No serial port.** familiar sees such a board only when its type has `serial_port = false`. Its place in the list is
+`usb:...`; it can be flashed, has a role and a history, but no monitor.
 
 ### Notes
 
@@ -1483,7 +1569,7 @@ way:
 | `--board NAME` | The board of the collection with this name. |
 | `--role ROLE` | The board with this role in the profile. |
 | `--role ROLE --extra` | Also a board with it as an extra role. |
-| `--port PORT` | The board on this port, also one not in the collection. |
+| `--port PORT` | The board on this port, also one not in the collection. Also the number of a port of a board (`04`, `usb/00`) or your name for it (`logs`), alone or with `--board` or `--role`. |
 | none | The board that is connected, when there is only one. |
 
 When more than one board fits, familiar asks which one. A board that does not present itself cannot be told apart
@@ -1513,7 +1599,7 @@ familiar run flash hub --role nexus
 ```
 
 How to flash is up to the project (west, esptool, picotool, openocd, …): familiar chooses the board, warns and
-asks, and gives the command `{port}`.
+asks, and gives the command `{port}` or `{probe}`.
 
 - **Another role.** When the variant has a `role` that the board has neither as its role nor as an extra role,
   familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
@@ -1522,6 +1608,38 @@ asks, and gives the command `{port}`.
   says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers
   to stop it, after your yes; its saved output stays. Within the TUI a monitor is not stopped: it gives the port to the
   command and goes on after it ([the monitor](#the-monitor)).
+- **A command that does not say which board.** When it uses no value of the board and another board of the same USB maker
+  is connected, familiar warns that the tool may take that one.
+
+### Boards of other makers with Zephyr
+
+`west flash` is the same for every board; what differs is how the tool under it finds the right one:
+
+| Board | What chooses it | In the command |
+|---|---|---|
+| ESP32, with esptool | the serial port | `--esp-device {port}` |
+| Nordic DK, with its J-Link | the serial number of the programmer | `--runner jlink --dev-id {probe}` |
+| STM32F429I-DISCO, with its ST-LINK and OpenOCD | the serial number of the programmer | `--runner openocd --cmd-pre-init "adapter serial {probe}"` |
+
+```toml
+[[commands]]
+name = "flash-jlink"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "jlink", "--dev-id", "{probe}"]
+```
+
+`{probe}` is the number of the main USB device of the board, so with two J-Links connected each board gets its own
+firmware. It is an identifier: familiar shows `{probe}` in its place, also with `--dry-run`. **The tool itself may print
+the number**, e.g. `west` when a flash fails: look at such output, or a file saved with `--save`, before you share it. A
+board that has no such number, or has only its linked device connected, is refused.
+
+The example [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) has all of it for five boards: XIAO
+ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK and STM32F429I-DISCO. One `build`, a flash for each of the three
+ways, the board types, and a pipeline that builds, flashes and watches all of them. What to install first (compilers,
+modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`.
 
 ### Actions that interrupt a board
 
@@ -1545,6 +1663,8 @@ familiar board monitor --board th1-balcony --save --duration 12h
   familiar turns them off right after, RTS first, because DTR off with RTS on is the reset of ESP32 boards. So
   opening the port does not restart the board: what runs on it goes on, and the monitor shows what comes from now
   on.
+- A board with several ports: [which one it opens](#several-ports-two-cables-no-port). A board without one has no
+  monitor.
 - `--baud N`: the speed of the port, default 115200.
 - `--save [FILE]`, `--duration TIME`: as in `familiar run` ([saving](#saving-the-output)); without `FILE` the
   file is `monitor-<board>-<date>T<time>.log`. Without `--duration`, `--save` gets a warning: a monitor never
@@ -1653,9 +1773,11 @@ shows the details.
 
 **The panels**, in Main:
 
-- **Boards**, on the left: name, type, role, state, port, the start of the note and the last run, in sections:
-  connected, busy, unknown, not connected. A busy board says what uses its port: `busy (picocom)` is another program,
-  `busy (monitor here)` an action of this TUI.
+- **Boards**, on the left: name, role, port, the last run, the start of the note and type, in sections: connected, busy,
+  unknown, not connected. Next to the port of a busy board is what uses it: `ttyACM0  picocom` is another program,
+  `ttyACM0  monitor here` an action of this TUI. A board with several ports or linked devices has an arrow, `▸`: Right
+  or a click on it opens a row for each port, Left closes them. `(3)` after the name is the number of ports, `(1/2)` says
+  that one of its two devices is not connected.
 - **On the right one of three**, changed with `c` or a click on its title:
   - **Commands** in their groups ([groups](#groups)), and under them **Variants**: what is built (time, size) or ready;
   - **Scripts**: the ones used last, then every folder ([scripts](#scripts)); under them what the highlighted script
@@ -1678,6 +1800,7 @@ goes on with what it had.
 |---|---|---|
 | Project | Show the project | The card of the project ([below](#the-project-and-the-library)). |
 | | Create a configuration | A new `familiar.toml`, as `familiar config init`. |
+| | New command | A window that adds a command ([below](#a-new-command-in-the-tui)). |
 | | New pipeline | A window that makes a pipeline ([below](#scripts-and-pipelines-in-the-tui)). |
 | | Outputs (list, remove) | The folders the commands have made, to tick and remove. |
 | Profile | Show the profile | Why it was chosen, its files, its log and its paths. |
@@ -1717,6 +1840,7 @@ panels are hidden: in another tab than Main, or with a tile zoomed.
 | `d` | Dry run: what would run, in a new tile; nothing runs. |
 | `s` | Stops the action of the tile chosen, the way Ctrl+C does in the terminal. |
 | **Boards** | |
+| `Right`, `Left` | Open and close the ports of a board with several. On the row of a port `m` and `o` open this port; the other keys work on the whole board. |
 | `m` | The monitor of the highlighted board; it never restarts the board. |
 | `M` | The monitor with a restart of the board first, after your yes, as `--reset` (Shift+m). |
 | `o` | The monitor with options. |
@@ -1801,17 +1925,41 @@ A pipeline has a tab of its own. One tile shows its whole course and the summary
 
 Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 
+### A new command in the TUI
+
+Project → New command, or New command in the details of a board (then it starts as a flash):
+
+1. Give its name, its tag (the [group](#groups) it is listed in) and what it does. With an empty tag a build goes to
+   `build`, and a flash to `flash`.
+2. Choose `build`, `flash` or `other`. A flash has one more field: what happens to the board. familiar shows it and asks
+   before each run.
+3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which folder
+   it will run. **Insert {port}** and **Insert {probe}** put the value of the board at the cursor: the port for esptool,
+   the number of the programmer for J-Link and ST-Link.
+4. **Save** checks it, shows what would be written, with the warnings, and asks. At an error the window stays, with all
+   that is in it.
+
+There is no shell under it, so `|`, `&&`, `>` or `$NAME` outside single quotes are refused: write such a command in the
+file, with `shell = true`. The rest is as in the command line ([adding a command](#adding-a-command)).
+
 ### Boards in the TUI
 
 - **Details** (Enter): name, type, roles, note, state, port, maker, USB IDs, the last run, and how the board is
   identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets
   `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
 - **The buttons in the details:** Set role, Extra roles (only for a board that has a role), Edit note, Rename, Remove,
-  History. After a new name the roles in every profile follow it. Remove asks first.
+  History, New command ([above](#a-new-command-in-the-tui)). After a new name the roles in every profile follow it.
+  Remove asks first.
+- **Ports** (for a board with several ports or linked devices): choose a port to give it a name or to make it the one of
+  the monitor, or unlink a device.
+- **Link with a board** (in the details of an unknown one): its second cable or an adapter becomes a part of a board you
+  have ([two cables](#several-ports-two-cables-no-port)).
 - **A new role where a role is chosen:** `+ new role` at the end of the list asks for its name and what it means, and
   the board gets it.
-- **Add a board** (`a`, or in the details): its name, and a role from the list. A board that does not present itself is
-  added in the command line, with `--id` ([adding boards](#adding-boards)).
+- **Add a board** (`a`, or in the details): its name, and a role from the list; its type, when several fit. For a board
+  that does not present itself there is also a field for its identifier. **Read id** (when its type has `read_id`) reads
+  it: this interrupts the board, so it asks first, and then shows in the window what the program wrote
+  ([adding boards](#adding-boards)).
 - **The history** (`h`): what was done with the board in this project, and in the other tab in all of them, the last 100
   in each ([the history](#the-history-of-the-boards)).
 
@@ -1851,6 +1999,7 @@ The same core is under both, so the rules, questions and log are the same; some 
 | A program that asks something | yes | no: it gets no input |
 | The scripts | `script list`, `script run` | the panel Scripts (`c`) |
 | The pipelines: list, run | `pipeline list`, `pipeline run` | the panel Pipelines (`c`) |
+| A new command | `command create` | Project → New command; New command in the details of a board |
 | A new pipeline | `pipeline create` | Project → New pipeline |
 | The history of the pipelines | `pipeline history` | Enter on a pipeline; Boards → History |
 | The monitor, with a restart | `board monitor`, `--reset` | `m`, `M` |
@@ -1859,8 +2008,11 @@ The same core is under both, so the rules, questions and log are the same; some 
 | The boards | `board list [--all]` | the panel Boards, read again by itself |
 | The identifier of a board | `board list` for an unknown one; for yours it is in `boards.toml` | Enter, Show id |
 | Add a board that presents itself | `board add` | `a` |
-| Add a board that does not present itself | `board add --id` | no |
-| Read the identifier | `board identify` | no |
+| Add a board that does not present itself | `board add --id` | `a`, with its identifier |
+| Read the identifier | `board identify` | Read id in the window of `a`, for a board not in the collection |
+| The port of the monitor, the names of the ports | `board port` | Ports in the details |
+| A port for one run | `--port` | `m` or `o` on the row of the port |
+| Link, unlink a USB device | `board link`, `board unlink` | Link with a board; Ports |
 | Rename, remove a board, its note | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
 | The role and the extra roles of a board | `board role` | Set role, Extra roles |
 | A board by its role | `--role`, `--extra` | the highlighted board |
@@ -1950,6 +2102,11 @@ Error messages go to stderr as one line starting with `familiar:`.
 - With `--json` the output of the programs goes to stderr, so stdout has only the result. Error messages are not JSON:
   look at the exit code.
 - The times in the results are in UTC (`2026-12-15T12:50:41+00:00`); the lists for people show the time of the computer.
+- `board list` gives a row for every board. `port` is the one for the monitor, or the first when that is not known; for a
+  board without a serial port it is its place, `usb:3-6.2`. `ports` are all its serial ports, each with `port`,
+  `interface` (its number), `name`, `monitor` and `in_use`. `links` are its linked devices (`name`, `connected`), and
+  `main_connected` says whether its main USB device is there.
+- `command create` gives the `text` of the entry, whether it was `written`, and the `warnings`.
 - `pipeline run` gives a row for every step and board: `status` is `ok`, `failed`, `stopped`, `interrupted`,
   `disconnected` or `not run`, `saved` is the file of its output. The steps of a group have the same `number`. `inner`
   has the steps of a pipeline that a step has run, else it is `null`.
@@ -1973,6 +2130,16 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `step N: program not found: X` | The program is not installed, or not in `PATH` (e.g. the virtual environment is not active). |
 | `the file exists already` (`--save FILE`) | Give another name; familiar never overwrites a file. |
 | `no board type for USB 303a:1001` | Write a type for these USB IDs in `~/.config/familiar/board-types.toml` ([board types](#board-types)). |
+| `lsusb` shows the board, `familiar board list` does not | A board without a serial port needs a type with `serial_port = false` ([board types](#board-types)). When `lsusb` does not show it either: a cable only for charging has no data lines. |
+| `... has several ports and none is set for the monitor` | `familiar board port NAME PORT --monitor`, or `--port` for one run ([several ports](#several-ports-two-cables-no-port)). |
+| `port ... set for the monitor, is not there now` | A cable of the board is out; another port, this time: `--port`. |
+| `... has no serial port` | The board has no monitor, and no `{port}` for a command: use `{probe}`. |
+| `the main USB device of ... is not connected` | `{probe}` is the number of the programmer on the main device of the board: connect this cable. |
+| A board is in the list after its socket in a USB hub was switched off | Some hubs turn off only the power, not the data lines, and a board with a second cable stays on: take the cable out. |
+| `DP initialisation failed` (OpenOCD, STM32) | The running program makes connecting fail: hold the processor in reset meanwhile, as `flash-stlink` of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) does (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| `Failed to read memory` at the end of a flash (OpenOCD, STM32) | Seen on an STM32F429I-DISCO after a flash that worked: look at the exit code, 0 is a success. |
+| `... in the command needs a shell` (New command) | Put the character in single quotes, or write the command in the file, with `shell = true` ([adding a command](#adding-a-command)). |
+| `this name is used twice; nothing was written` | The project has a command with this name: give another one, or change that one in the file. |
 | `several unknown boards connected: give --port` | Choose the board with `--port`; `familiar board list` shows the ports. |
 | `does not present itself` | Read its identifier and give it with `--id` ([adding boards](#adding-boards)). |
 | `type 'x' is defined in ... too` | The same type name in your board types and in the project: rename yours. |
