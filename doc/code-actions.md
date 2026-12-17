@@ -12,6 +12,12 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions.board
 ```
 
+## actions.command
+
+```{eval-rst}
+.. automodule:: familiar.actions.command
+```
+
 ## actions.config
 
 ```{eval-rst}

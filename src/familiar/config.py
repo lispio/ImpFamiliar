@@ -25,7 +25,7 @@ import tomllib
 from pathlib import Path
 
 from . import paths
-from .errors import ConfigError
+from .errors import ConfigError, UsageError
 
 FORMAT = 1
 FORMAT_TEXT = f"v{FORMAT}"
@@ -169,6 +169,18 @@ def toml_string(value):
     return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
+def toml_value(value, indent=""):
+    """A value of an entry as it is written in the file; the tables of a list (the steps of a pipeline) each in a line
+    of its own."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, dict):
+        return "{ " + ", ".join(f"{key} = {toml_value(v, indent)}" for key, v in value.items()) + " }"
+    if isinstance(value, list) and any(isinstance(v, dict) for v in value):
+        return "[\n" + "".join(f"{indent}    {toml_value(v, indent + '    ')},\n" for v in value) + f"{indent}]"
+    return toml_string(value)
+
+
 def _changed(text, table, key, value):
     """text with key = value in [table], or without the key (value None): only its line is changed, added or taken
     away. It may be wrong for a file written in an unusual way: see set_value."""
@@ -215,6 +227,27 @@ def set_value(path, kind, table, key, value):
         paths.write_private(path, new)
     except OSError as e:
         raise ConfigError(f"{path}: cannot be changed ({e.strerror})") from None
+
+
+def new_entry(path, text, kind, table, entry, check):
+    """The text to put at the end of text, the file path of this kind, for one more entry of [[table]]; check(entries):
+    reads them all, as when the file is read. What is there stays as it is: only the end is new."""
+    data = parse(text, path, kind)
+    data[table] = [*entries(path, table, data.get(table, [])), entry]
+    try:
+        check(data[table])
+    except ConfigError as e:
+        raise UsageError(f"{e}; nothing was written") from None
+    new = ("" if not text or text.endswith("\n") else "\n") + f"\n[[{table}]]\n" + "".join(
+        f"{key} = {toml_value(value)}\n" for key, value in entry.items())
+    try:
+        same = tomllib.loads(text + new) == data
+    except tomllib.TOMLDecodeError:  # e.g. commands = [...] in place of [[commands]]
+        same = False
+    if not same:
+        raise ConfigError(f"{path}: written in a way familiar does not change; nothing was written, add this yourself:"
+                          f"\n{new}")
+    return new
 
 
 # --- the checks of the lists in a file ([[commands]], [[types]], ...), for the modules that read them ---------------

@@ -355,6 +355,22 @@ def load(path, profile_paths=None, flag_paths=None, cwd=None):
     return build(config.load(path, "project"), path, profile_paths, flag_paths, cwd)
 
 
+def needs_board(run):
+    """Whether these arguments use a value of the board, like {port}: then the command works on one."""
+    return any(key in BOARD_VALUES for argument in run for key in placeholders(argument))
+
+
+def added(project, text, name, run, about="", group=None, interrupts=None):
+    """The text to put at the end of text, the project configuration, for one more command; run: its arguments, with
+    values like {port} in them. One that uses a value of the board, or interrupts it, works on a board."""
+    board = bool(interrupts) or needs_board(run)
+    entry = {"name": name, "group": group, "help": about, "board": board, "interrupts": interrupts, "run": run}
+    entry = {key: value for key, value in entry.items() if value or key in ("name", "run")}
+    return config.new_entry(
+        project.path, text, "project", "commands", entry,
+        lambda entries: _commands(project.path, entries, project.variants, BUILTINS + tuple(project.paths)))
+
+
 def values_for(project, command, variant=None, board=None):
     """The values of a run; board: those of BOARD_VALUES, for a command with board = true."""
     cpus = os.cpu_count() or 1

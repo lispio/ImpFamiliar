@@ -18,6 +18,7 @@ GROUPS = {
     "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
     "script": "the scripts of the project: list them, run one",
+    "command": "the commands of the project: add one (familiar run lists and runs them)",
     "pipeline": "the pipelines of the project: commands, scripts and the monitor, one after another",
 }
 
@@ -166,6 +167,11 @@ def run(ctx, args):
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
+
+
+def command_create(ctx, args):
+    data = actions.command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    ctx.emit(data, "\n".join(actions.command.create_lines(data)))
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
@@ -533,6 +539,15 @@ COMMANDS = (
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
               "(for scripts)", type=bool),
     ), extra=True),
+    Command("command create", "add a command to the project configuration, written after -- as in the terminal: "
+            "familiar command create NAME -- west build ...; what is in the file stays as it is", command_create, (
+                Param("name", "its name: letters, digits, - and _", metavar="NAME"),
+                Param("--group", "the section it is shown in, e.g. build", metavar="GROUP"),
+                Param("--about", "what it does, in quotes", default="", metavar="HELP"),
+                Param("--interrupts", "for a command that stops what runs on the board (a flash): what happens to it, "
+                                      "in quotes; shown, and asked before each run", metavar="TEXT"),
+                Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
+            ), extra=True),
     Command("script list", "the scripts of the scripts folders, with what each does", script_list),
     Command("script run", "run one script of the scripts folders: familiar script run NAME -- ARGS", script_run, (
         Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "

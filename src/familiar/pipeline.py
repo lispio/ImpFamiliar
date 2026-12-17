@@ -75,7 +75,7 @@ from pathlib import Path
 
 from . import card, config, runner
 from .config import fail, known, named
-from .errors import ConfigError, UsageError
+from .errors import UsageError
 from .template import placeholders
 
 SAVED = "{saved}"  # in args: the files saved by the last step before that saves
@@ -337,17 +337,6 @@ def read_step(text):
     return data["step"]
 
 
-def _toml(value, indent=""):
-    """A value of a step as it is written in the file; the steps of a group each in a line of its own."""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, dict):
-        return "{ " + ", ".join(f"{key} = {_toml(v, indent)}" for key, v in value.items()) + " }"
-    if isinstance(value, list) and any(isinstance(v, dict) for v in value):
-        return "[\n" + "".join(f"{indent}    {_toml(v, indent + '    ')},\n" for v in value) + f"{indent}]"
-    return config.toml_string(value)
-
-
 def head_text(name):
     """The start of a new file of pipelines; name: of the project."""
     return (f"[familiar]\nformat = {config.toml_string(config.FORMAT_TEXT)}\n\n"
@@ -357,23 +346,9 @@ def head_text(name):
 def added(project, path, text, values, name, about, steps):
     """The text to put at the end of text, the file path of the pipelines of the project, for one more pipeline; steps:
     entries, as read_step gives them; values: as in load. All of it is checked first, as when the file is read."""
-    data = config.parse(text, path, "pipelines")
     entry = {"name": name} | ({"help": about} if about else {}) | {"steps": steps}
-    data["pipelines"] = [*config.entries(path, "pipelines", data.get("pipelines", [])), entry]
-    try:
-        _parse(path, data["pipelines"], project, values)
-    except ConfigError as e:
-        raise UsageError(f"{e}; nothing was written") from None
-    new = ("" if not text or text.endswith("\n") else "\n") + "\n[[pipelines]]\n" + "".join(
-        f"{key} = {_toml(value)}\n" for key, value in entry.items())
-    try:
-        same = tomllib.loads(text + new) == data
-    except tomllib.TOMLDecodeError:  # e.g. pipelines = [...] in place of [[pipelines]]
-        same = False
-    if not same:
-        raise ConfigError(f"{path}: written in a way familiar does not change; nothing was written, add this yourself:"
-                          f"\n{new}")
-    return new
+    return config.new_entry(path, text, "pipelines", "pipelines", entry,
+                            lambda entries: _parse(path, entries, project, values))
 
 
 def name_problem(project):
