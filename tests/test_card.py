@@ -204,7 +204,8 @@ def test_the_files_may_change_without_a_new_question_about_trust(capfd, lab):
     assert json.loads(cli(capfd, "--json", "project")[1])["trusted"] is True
 
 
-def test_the_card_of_the_example_is_complete():
-    path = Path(__file__).parent.parent / "examples" / "zephyr-samples" / "familiar.toml"
-    proj = project.load(path)
-    assert proj.card.name == "Zephyr samples" and card.problems(proj) == []
+@pytest.mark.parametrize("folder, name", [("zephyr-samples", "Zephyr samples"), ("zephyr-boards", "Zephyr boards")])
+def test_the_examples_are_valid_and_their_cards_complete(folder, name):
+    path = Path(__file__).parent.parent / "examples" / folder / "familiar.toml"
+    proj = project.load(path)  # its pipelines too
+    assert proj.card.name == name and card.problems(proj) == []

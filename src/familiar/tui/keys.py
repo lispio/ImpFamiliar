@@ -43,8 +43,10 @@ KEYS = (  # a tab for each
                 "most how long); a flash of the board: it waits too, and goes on after it"),
           ("M", "the monitor with a restart of the board first (asks; Shift+m)"),
           ("o", "the monitor with options: save the output, stop after a time, a restart first"),
-          ("a", "add the highlighted unknown board to your collection, with a role"),
-          ("Enter", "its details: its roles, its note, its name"),
+          ("a", "add the highlighted unknown board to your collection, with a role; one that does not present itself: "
+                "with its identifier (Read id reads it)"),
+          ("Enter", "its details: its roles, its note, its name, its ports and linked devices; of an unknown one: add "
+                    "it, or link it with a board you have"),
           ("i", "in the details: show the identifier"),
           ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
                 "boards, and of the pipelines: the menu Boards"),

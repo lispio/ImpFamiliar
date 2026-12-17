@@ -28,8 +28,8 @@ from textual.widgets import Footer, Static
 from .. import __version__, actions, boards, config, context, log, profiles, project, runner
 from ..errors import FamiliarError
 from . import library
-from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleDefScreen,
-                    RoleScreen, board_sections, history_screen, presents_itself)
+from .board import (NEW_ROLE, AddBoardScreen, BoardScreen, ExtraRolesScreen, LinkScreen, NoteScreen, PortScreen,
+                    RenameScreen, RoleDefScreen, RoleScreen, board_sections, history_screen, part_options)
 from .dialogs import OptionsScreen, OutputsScreen, ProfileScreen, TabNameScreen
 from .paths import NEW_PATH, PathsScreen, PathScreen, path_rows
 from .info import InfoScreen, Row, Section, tilde
@@ -351,7 +351,7 @@ class FamiliarApp(App):
 
     def show_board(self, key):
         """The details of the board key (a name, or the port of an unknown board), with the buttons of what can be done
-        with it: more for a board of the collection, Add board for an unknown one that presents itself."""
+        with it: more for a board of the collection; Add board and Link with a board for an unknown one."""
         try:
             data = actions.board.details(self.ctx, key)
         except FamiliarError as e:
@@ -372,6 +372,10 @@ class FamiliarApp(App):
                                  lambda chosen: self._set_extra_roles(name, data["extra_roles"], chosen))
             elif choice == "add":
                 self._add_board(data["port"])
+            elif choice == "link":
+                self._link_device(data["port"])
+            elif choice == "ports":
+                self._board_ports(data)
             elif choice == "rename":
                 self.push_screen(RenameScreen(name), lambda new: self._rename_board(name, new))
             elif choice == "remove":
@@ -390,8 +394,11 @@ class FamiliarApp(App):
         if name:
             buttons = [("role", "Set role")] + ([("extra", "Extra roles")] if data["role"] else []) + [
                 ("edit", "Edit note"), ("rename", "Rename"), ("remove", "Remove")]
+            if len(data["ports"]) > 1 or data["links"]:
+                buttons.append(("ports", "Ports"))
         else:
-            buttons = [("add", "Add board")] if presents_itself(data) else []
+            buttons = ([("add", "Add board")] if data["types"] else []) + (
+                [("link", "Link with a board")] if data["ports"] else [])
         self.push_screen(BoardScreen(title, board_sections(data), buttons,
                                      reveal if can_show else None, (lambda: self._history(name)) if name else None),
                          answered)
@@ -431,36 +438,41 @@ class FamiliarApp(App):
         if not is_port(key):
             self.notify(f"board '{key}' is in your collection already", severity="warning")
             return
+        self._add_board(key)
+
+    def _add_board(self, port, values=None, said=()):
+        """The dialog that adds the unknown board on port; values, said: after Read id (AddBoardScreen)."""
         try:
-            data = actions.board.details(self.ctx, key)
+            data = actions.board.details(self.ctx, port)
+            types = [t for t in actions.board.type_rows(self.ctx) if t["name"] in data["types"]]
         except FamiliarError as e:
             self._tell("board details", e)
             return
-        if not presents_itself(data):
-            self.notify(f"the board on {key} does not present itself: add it in the command line, "
-                        f"familiar board add NAME --port {key} --id ID", severity="warning", timeout=10)
+        if not types:
+            self.notify(f"no board type for USB {data['usb']} ({port}): write one in {tilde(boards.types_path())}, or "
+                        "in [[types]] of the project", severity="warning", timeout=10)
             return
-        self._add_board(key)
 
-    def _add_board(self, port):
         def answered(found):
             if found is None:  # Esc, Cancel
                 return
-            name, role = found
-            if role == NEW_ROLE:
-                self._new_role(lambda new, meaning: add(name, new, meaning))
+            what, fields = found
+            if what == "read":
+                self._read_id(port, fields)
+            elif fields["role"] == NEW_ROLE:
+                self._new_role(lambda new, meaning: add(fields, new, meaning))
             else:
-                add(name, role)
+                add(fields, fields["role"])
 
-        def add(name, role, meaning=None):
+        def add(fields, role, meaning=None):
             def action(ctx):
                 if role:
                     boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
                 if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
                     actions.board.add_role(ctx, role, meaning)
-                data = actions.board.add(ctx, name, port=port)
+                data = actions.board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
                 if role:
-                    actions.board.set_role(ctx, name, role)
+                    actions.board.set_role(ctx, fields["name"], role)
                 return data
 
             def done(data):
@@ -469,7 +481,93 @@ class FamiliarApp(App):
 
             self.work("board add", action, done)
 
-        self.push_screen(AddBoardScreen(port, self._roles()), answered)
+        self.push_screen(AddBoardScreen(port, self._roles(), types, data["has_id"], values, said), answered)
+
+    def _read_id(self, port, fields):
+        """familiar board identify: the core asks first; its output in a tile, then in the dialog again, with fields."""
+        with self.port_lock:
+            user = self.taken.get(port)
+        if user is not None:
+            self.notify(f"port {port} is in use here by {user.name}: stop it first", severity="warning")
+            return
+
+        def done(result):
+            out, state = result
+            self.mark_output(out.output, state)
+            if state == "ok":
+                said = [line for line in out.output.lines() if line.strip() and not line.startswith("familiar:")]
+                self._add_board(port, fields, said)
+
+        self.work(f"identify {port}", lambda ctx: self._run_output(
+            ctx, f"identify {port}", f"identify {port}",
+            lambda: actions.board.identify(ctx, port, fields["type"])[0]), done, here="identify")
+
+    # --- the boards: their linked devices and their ports -------------------------------------------------------------
+
+    def _link_device(self, port):
+        names = list(boards.load())
+        if not names:
+            self.notify("no board in your collection to link it with: add one first (a)", severity="warning")
+            return
+
+        def done(data):
+            monitor = ("" if data["monitor"] else "; choose the port for its monitor: Ports")
+            self.notify(f"'{data['link']}' is linked with board '{data['name']}' (port {', '.join(data['ports'])})"
+                        f"{monitor}", timeout=10)
+            self.refresh_boards()
+            self.query_one(BoardsPanel).choose(data["name"])
+            self.show_board(data["name"])
+
+        def answered(found):
+            if found is not None:
+                self.work("board link", lambda ctx: actions.board.link(ctx, found[0], port, found[1]), done)
+
+        self.push_screen(LinkScreen(port, names), answered)
+
+    def _board_ports(self, data):
+        """Ports in the details of a board: its ports and its linked devices; one of them is changed."""
+        name, parts = data["board"], part_options(data)
+
+        def chosen(index):
+            if index is None:
+                return
+            _, port, link = parts[index]
+            if port is None:
+                self._unlink_device(name, link)
+            else:
+                self.push_screen(PortScreen(name, port), lambda answer: self._set_port(name, port["interface"], answer))
+
+        self.push_screen(ChooseScreen(f"ports of board {name}: choose one to change it", [text for text, *_ in parts]),
+                         chosen)
+
+    def _set_port(self, name, number, answer):
+        if answer is None:
+            return
+        what, text = answer
+
+        def done(data):
+            about = [f"called {data['port_name']}" if data["port_name"] else "without a name"]
+            about += ["the monitor opens it"] if data["monitor"] else []
+            self.notify(f"port {data['port']} of board '{name}': {', '.join(about)}")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board port", lambda ctx: actions.board.set_port(
+            ctx, name, number, what == "monitor", text if what == "name" else None, what == "clear"), done)
+
+    def _unlink_device(self, name, link):
+        def action(ctx):
+            if not ctx.ui.confirm(f"Unlink '{link}' from board '{name}'?",
+                                  ["What you have set for its ports (names, the monitor) goes too."]):
+                raise FamiliarError("nothing was done")
+            return actions.board.unlink(ctx, name, link)
+
+        def done(data):
+            self.notify(f"'{link}' is no longer linked with board '{name}'")
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board unlink", action, done)
 
     def _new_role(self, then):
         """The dialog of a new role; then(name, what it means) after Save (the caller defines it, in its worker)."""

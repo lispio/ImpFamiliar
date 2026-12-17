@@ -1,0 +1,57 @@
+# SPDX-License-Identifier: Apache-2.0
+# The pipelines of the boards of several makers: the commands of familiar.toml, one after another.
+# A board you do not have: take its line out of each of them.
+#
+#   familiar pipeline list
+#   familiar pipeline run all --dry-run   # what it would run, and on which boards
+#   familiar pipeline run all             # run it: it asks once, before the first step
+
+[familiar]
+format = "v1"
+
+[project]
+name = "Zephyr boards"   # the name in familiar.toml
+
+[[pipelines]]
+name = "build-all"
+help = "build the sample of every board (no board needed)"
+steps = [
+    { run = "build", variant = "xiao" },
+    { run = "build", variant = "esp32s3" },
+    { run = "build", variant = "nrf5340" },
+    { run = "build", variant = "nrf52840" },
+    { run = "build", variant = "stm32" },
+]
+
+[[pipelines]]
+name = "flash-all"
+help = "flash every board with its own sample, one after another"
+steps = [
+    { run = "flash-esp", variant = "xiao", role = "xiao" },
+    { run = "flash-esp", variant = "esp32s3", role = "esp32s3" },
+    { run = "flash-jlink", variant = "nrf5340", role = "nrf5340" },
+    { run = "flash-jlink", variant = "nrf52840", role = "nrf52840" },
+    { run = "flash-stlink", variant = "stm32", role = "stm32" },
+]
+
+# The STM32F429I-DISCO has no serial port, so it is not here.
+[[pipelines]]
+name = "watch-all"
+help = "the monitors of all the boards with a serial port at once, for 15 seconds, saved"
+steps = [
+    { parallel = [
+        { monitor = true, role = "xiao", duration = "15s", save = true },
+        { monitor = true, role = "esp32s3", duration = "15s", save = true },
+        { monitor = true, role = "nrf5340", duration = "15s", save = true },
+        { monitor = true, role = "nrf52840", duration = "15s", save = true },
+    ] },
+]
+
+[[pipelines]]
+name = "all"
+help = "build, flash and watch every board"
+steps = [
+    { pipeline = "build-all" },
+    { pipeline = "flash-all" },
+    { pipeline = "watch-all" },
+]

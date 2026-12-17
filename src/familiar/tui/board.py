@@ -1,16 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The details of a board (actions.board.details) and the dialogs that add a board, set its role and its extra roles,
-write its note, rename it, add a role or change what it means; and the window of the history."""
+"""The details of a board (actions.board.details) and the dialogs that add a board, link a USB device with it, set its
+ports, its role and its extra roles, write its note, rename it, add a role or change what it means; and the window of
+the history."""
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content  # a text as it is: it may hold [ ]
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
-from .. import actions
+from .. import actions, boards
 from ..boards import NOTE_MAX
 from .dialogs import Dialog
-from .info import InfoScreen, Row, Section
+from .info import InfoScreen, Row, Section, tilde
 from .panels import board_state, has_parts, missing_parts
 from .pipeline import RUNS_SHOWN, run_rows
 
@@ -57,13 +58,13 @@ def board_sections(data):
             Row("last run", f"{actions.history.run_text(run)}, {shown(run['time'])}" if run else None),
             Row("last used", shown(used) if used else None))))
     sections.append(Section("IDENTIFIER", (*ids, Row("id", identifier))))
-    if not data["board"] and data["has_id"]:
-        sections.append(Section("TO ADD IT", (
-            "Add board (a) puts it in your collection, with a role; then it can have a note.",)))
-    elif not data["board"] and data["port"]:
-        sections.append(Section("TO ADD IT", (
-            "It does not present itself: add it in the command line with its identifier:",
-            f"familiar board add NAME --port {data['port']} --id ID  (familiar board identify reads it)")))
+    if not data["board"]:
+        how = ["Add board (a) puts it in your collection, with a role; then it can have a note."
+               + ("" if data["has_id"] else " It does not present itself: you give its identifier.")
+               if data["types"] else f"No board type has its USB IDs: write one in {tilde(boards.types_path())}."]
+        if data["ports"]:
+            how.append("If it is the second cable of a board you have, or an adapter on its pins: Link with a board.")
+        sections.append(Section("TO ADD IT", tuple(how)))
     return sections
 
 
@@ -102,11 +103,6 @@ def history_screen(events, project, name=None, runs=None):
                       tabs=True)
 
 
-def presents_itself(data):
-    """An unknown board the TUI can add: it gives its identifier over USB."""
-    return not data["board"] and data["has_id"]
-
-
 NO_ROLE = ".none"  # the id of the option "(no role)": a role name never has a dot
 NEW_ROLE = ".new"  # the option "+ new role": a dialog defines it (RoleDefScreen), then it is given
 
@@ -136,10 +132,12 @@ class BoardScreen(InfoScreen):
         self.buttons, self.reveal, self.history = list(buttons), reveal, history
 
     def button_rows(self):
-        """What changes the board in a row of its own."""
+        """What changes the board in a row of its own; Ports opens another window, and the row has no place for it."""
+        ports = [button for button in self.buttons if button[0] == "ports"]
+        first = [button for button in self.buttons if button not in ports]
         last = ([("show-id", "Show id")] if self.reveal else []) + (
-            [("history", "History")] if self.history else []) + [("close", "Close")]
-        return ([self.buttons] if self.buttons else []) + [last]
+            [("history", "History")] if self.history else []) + ports + [("close", "Close")]
+        return ([first] if first else []) + [last]
 
     async def pressed(self, button_id):
         if button_id == "show-id":
@@ -305,43 +303,177 @@ class RoleDefScreen(Dialog):
 
 
 class AddBoardScreen(Dialog):
-    """A name and a role for an unknown board: dismissed with (name, role; "" for no role, NEW_ROLE for a new one),
-    or None (Esc). Enter in the name, or a role chosen in the list, adds it."""
+    """An unknown board: its name and role, its type when several fit, and its identifier when it may not present
+    itself. Dismissed with (what, fields), or None (Esc, Cancel). what: "add" (Add, Enter in the last field, a role
+    chosen in the list) or "read" (Read id); fields: name, role ("" for no role, NEW_ROLE for a new one), type, id (""
+    for none given). types: the rows of actions.board.type_rows that fit it; has_serial: it has a USB serial number;
+    values: the fields of the last time; said: the lines the program of Read id wrote."""
 
-    def __init__(self, port, roles):
+    DEFAULT_CSS = """
+    AddBoardScreen > Vertical { max-height: 100%; overflow-y: auto; }
+    AddBoardScreen VerticalScroll { height: auto; max-height: 8; }
+    """
+
+    def __init__(self, port, roles, types, has_serial=True, values=None, said=()):
         super().__init__()
-        self.port, self.roles = port, roles
+        self.port, self.roles, self.types, self.said = port, roles, types, list(said)
+        self.values = values or {"name": "", "role": "", "type": types[0]["name"], "id": ""}
+        self.asks_id = not has_serial or any(t["id"] == "ask" for t in types)
+        self.id_may_be_empty = has_serial and any(t["id"] == "usb-serial" for t in types)
 
     def compose(self):
         with Vertical():
             yield Static(f"add the board on {self.port} to your collection", classes="title", markup=False)
             yield Static("name: letters, digits, - and _; it goes to the logs, so not its MAC", markup=False)
-            yield Input(placeholder="e.g. xiao-2", id="name")
+            yield Input(self.values["name"], placeholder="e.g. xiao-2", id="name")
+            if len(self.types) > 1:
+                yield Static("its type (several fit its USB IDs):", classes="label", markup=False)
+                yield OptionList(*(Option(Content(f"{t['name']}: {t['help']}" if t["help"] else t["name"]))
+                                   for t in self.types), id="types")
+            if self.asks_id:
+                empty = "; empty: its USB serial number" if self.id_may_be_empty else ""
+                yield Static(f"its identifier, e.g. its MAC{empty}; it never goes to the logs:", classes="label",
+                             markup=False)
+                yield Input(self.values["id"], id="board-id")
+                for hint in dict.fromkeys(t["id_hint"] for t in self.types if t["id_hint"]):
+                    yield Static(f"by hand: {hint.replace('{port}', self.port)}", classes="hint", markup=False)
+                if self.said:
+                    yield Static("Read id gave:", classes="label", markup=False)
+                    yield VerticalScroll(Static("\n".join(self.said), markup=False))
             yield Static("role in this profile:", classes="label", markup=False)
-            yield OptionList(*role_options(self.roles))
+            yield OptionList(*role_options(self.roles), id="roles")
             with Horizontal():
                 yield Button("Add", id="add")
+                if self.asks_id and any(t["read_id"] for t in self.types):
+                    yield Button("Read id", id="read")
                 yield Button("Cancel", id="cancel")
 
     def on_mount(self):
-        self.query_one(OptionList).highlighted = 0
-        self.query_one("#name", Input).focus()
+        options = [""] + list(self.roles)
+        role = self.values["role"]
+        self.query_one("#roles", OptionList).highlighted = (
+            len(options) if role == NEW_ROLE else options.index(role) if role in options else 0)
+        for types in self.query("#types"):
+            names = [t["name"] for t in self.types]
+            types.highlighted = names.index(self.values["type"])
+        self.query_one("#board-id" if self.said else "#name", Input).focus()
 
-    def _role(self):
-        options = self.query_one(OptionList)
-        return role_of(options.get_option_at_index(options.highlighted or 0))
+    def _highlighted(self, name):
+        return self.query_one(name, OptionList).highlighted or 0
 
-    def _add(self):
-        self.dismiss((self.query_one("#name", Input).value.strip(), self._role()))
+    def _done(self, what):
+        role = self.query_one("#roles", OptionList).get_option_at_index(self._highlighted("#roles"))
+        fields = {"name": self.query_one("#name", Input).value.strip(), "role": role_of(role),
+                  "type": self.types[self._highlighted("#types") if len(self.types) > 1 else 0]["name"],
+                  "id": self.query_one("#board-id", Input).value.strip() if self.asks_id else ""}
+        self.dismiss((what, fields))
 
     def on_input_submitted(self, event):
-        self._add()
+        if event.input.id == "name" and (self.asks_id or len(self.types) > 1):
+            self.focus_next()
+        else:
+            self._done("add")
 
     def on_option_list_option_selected(self, event):
-        self._add()
+        if event.option_list.id == "types":
+            self.focus_next()
+        else:
+            self._done("add")
 
     def on_button_pressed(self, event):
-        if event.button.id == "add":
-            self._add()
+        if event.button.id == "cancel":
+            self.dismiss(None)
+        else:
+            self._done(event.button.id)
+
+
+class LinkScreen(Dialog):
+    """A board of the collection for a USB device, and the name of the link: dismissed with (board, name) (Enter in the
+    name, Link), or None (Esc, Cancel). There is one board at least: the app sees to it."""
+
+    def __init__(self, port, names):
+        super().__init__()
+        self.port, self.names = port, names
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"link the device on {self.port} with a board: its ports become ports of the board",
+                         classes="title", markup=False)
+            yield Static("the board:", markup=False)
+            yield OptionList(*self.names, markup=False)
+            yield Static("the name of the link: letters, digits, - and _; a name the board has already: the same "
+                         "device, when another program makes it present itself in another way", classes="label",
+                         markup=False)
+            yield Input(placeholder="e.g. usb, or uart for an adapter")
+            with Horizontal():
+                yield Button("Link", id="link")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        options = self.query_one(OptionList)
+        options.highlighted = 0
+        options.focus()
+
+    def _done(self):
+        self.dismiss((self.names[self.query_one(OptionList).highlighted or 0], self.query_one(Input).value.strip()))
+
+    def on_option_list_option_selected(self, event):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self._done()
+
+    def on_button_pressed(self, event):
+        if event.button.id == "link":
+            self._done()
         else:
             self.dismiss(None)
+
+
+class PortScreen(Dialog):
+    """One port of a board (a row of the ports of actions.board.list_all): dismissed with ("name", the text) (Enter,
+    Save name), ("monitor", None), ("clear", None), or None (Esc, Cancel)."""
+
+    DEFAULT_CSS = """
+    PortScreen Button { min-width: 0; }
+    """
+
+    def __init__(self, name, port):
+        super().__init__()
+        self.board_name, self.port = name, port
+
+    def compose(self):
+        monitor = "; the monitor opens it" if self.port["monitor"] else ""
+        with Vertical():
+            yield Static(f"port {self.port['interface']} of board {self.board_name}, now {self.port['port']}{monitor}",
+                         classes="title", markup=False)
+            yield Static("your name for it: letters, digits, - and _", markup=False)
+            yield Input(self.port["name"] or "", placeholder="e.g. logs")
+            yield Static("Clear takes its name away, and the choice for the monitor", classes="hint", markup=False)
+            with Horizontal():
+                yield Button("Save name", id="name")
+                yield Button("Use for the monitor", id="monitor")
+                yield Button("Clear", id="clear")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self.dismiss(("name", event.value.strip()))
+
+    def on_button_pressed(self, event):
+        if event.button.id == "cancel":
+            self.dismiss(None)
+        elif event.button.id == "name":
+            self.dismiss(("name", self.query_one(Input).value.strip()))
+        else:
+            self.dismiss((event.button.id, None))
+
+
+def part_options(data):
+    """What Ports of the details of a board lists: [(text, its port or None, the name of the linked device or None)]."""
+    found = [(f"port {p['interface']}: {p['port']}" + (f" {p['name']}" if p["name"] else "")
+              + (" (monitor)" if p["monitor"] else ""), p, None) for p in data["ports"] if p["interface"]]
+    return found + [(f"unlink {link['name']}" + ("" if link["connected"] else " (not connected)"), None, link["name"])
+                    for link in data["links"]]

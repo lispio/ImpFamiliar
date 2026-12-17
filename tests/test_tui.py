@@ -27,8 +27,8 @@ from familiar.tui.tabs import TILE_LINES  # noqa: E402
 from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.panels import Panel, script_rows  # noqa: E402
 from textual.widgets import Button, DataTable, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
-from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen,  # noqa: E402
-                                RoleDefScreen, RoleScreen)
+from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, LinkScreen, NoteScreen,  # noqa: E402
+                                PortScreen, RenameScreen, RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
 from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
 
@@ -980,7 +980,8 @@ def test_with_debug_the_details_show_the_id_and_no_button(open_ctx, lab):
 def test_an_unknown_board_has_no_note_to_edit(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "/dev/ttyUSB0")
-        assert screen.title_text == "board on /dev/ttyUSB0" and screen.buttons == []  # it does not present itself
+        assert screen.title_text == "board on /dev/ttyUSB0"
+        assert screen.buttons == [("link", "Link with a board")]  # no type for it: it cannot be added
         assert not screen.query("#edit") and not screen.query("#show-id")  # no note, and no id to show
         assert "id: -" in screen.lines
 
@@ -1625,7 +1626,7 @@ def test_a_name_that_looks_like_a_mac_is_added_with_a_warning(open_ctx, lab):
     drive(open_ctx(), scenario)
 
 
-def test_a_on_a_known_board_or_one_that_does_not_present_itself_only_says_why(open_ctx, lab):
+def test_a_on_a_known_board_or_one_without_a_type_only_says_why(open_ctx, lab):
     async def scenario(app, pilot):
         await pilot.press("a")  # desk is highlighted
         assert "board 'desk' is in your collection already" in app.notified
@@ -1633,7 +1634,150 @@ def test_a_on_a_known_board_or_one_that_does_not_present_itself_only_says_why(op
         await pilot.press("a")
         await pilot.pause()
         assert len(app.screen_stack) == 1
-        assert any("does not present itself: add it in the command line" in m for m in app.notified)
+        assert any("no board type for USB 1a86:7523" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+CH_ID = "11:22:33:44:55:66"
+CH_TYPES = f'''
+[[types]]
+name = "ch340"
+help = "a board with a CH340"
+vid = "1a86"
+pid = "7523"
+id = "ask"
+id_hint = "esptool --port {{port}} read-mac"
+read_id = ["echo", "MAC: {CH_ID}"]
+'''
+
+
+@pytest.fixture
+def ch340(lab, home):
+    """lab with a type for the board that does not present itself."""
+    (home / "work" / "familiar.toml").write_text(ROLES_PROJECT + CH_TYPES)
+    return lab
+
+
+async def add_ch340(app, pilot):
+    await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+    await pilot.press("a")
+    await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
+    return app.screen
+
+
+def test_a_board_that_does_not_present_itself_is_added_with_the_identifier_given(open_ctx, ch340):
+    async def scenario(app, pilot):
+        await add_ch340(app, pilot)
+        await pilot.press(*"bench", "enter")  # to the identifier, nothing is added yet
+        await pilot.press(*CH_ID, "enter")
+        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        assert (boards.load()["bench"].type, boards.load()["bench"].id) == ("ch340", CH_ID)
+        assert not any(CH_ID in m for m in app.notified) and CH_ID not in log.path_of("default").read_text()
+
+    drive(open_ctx(), scenario)
+
+
+def test_without_an_identifier_it_is_not_added(open_ctx, ch340):
+    async def scenario(app, pilot):
+        await add_ch340(app, pilot)
+        await pilot.press(*"bench", "enter", "enter")
+        await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
+        assert any("does not present itself" in m for m in app.notified) and "bench" not in boards.load()
+
+    drive(open_ctx(), scenario)
+
+
+def test_read_id_asks_then_shows_what_it_gave_in_the_dialog_with_the_name_kept(open_ctx, ch340):
+    async def scenario(app, pilot):
+        await add_ch340(app, pilot)
+        await pilot.press(*"bench")
+        app.screen.query_one("#read", Button).press()
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert any("The board resets" in line for line in app.screen.details)
+        await pilot.press("y")
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, AddBoardScreen))
+        assert app.screen.said == [f"MAC: {CH_ID}"] and app.screen.query_one("#name", Input).value == "bench"
+        await pilot.press(*CH_ID, "enter")  # the identifier has the focus
+        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        assert CH_ID not in log.path_of("default").read_text()
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_type_is_chosen_when_several_fit(open_ctx, ch340, home):
+    other = CH_TYPES.replace('"ch340"', '"wroom"')
+    (home / "work" / "familiar.toml").write_text(ROLES_PROJECT + CH_TYPES + other)
+
+    async def scenario(app, pilot):
+        await add_ch340(app, pilot)
+        await pilot.press(*"bench", "enter", "down", "enter")  # the types: the second one
+        await pilot.press(*CH_ID, "enter")
+        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        assert boards.load()["bench"].type == "wroom"
+
+    drive(open_ctx(), scenario)
+
+
+# --- linked devices and the ports of a board ---------------------------------------------------------------------------
+
+def test_an_unknown_device_is_linked_with_a_board_in_its_details(open_ctx, lab):
+    async def scenario(app, pilot):
+        await open_board(app, pilot, "/dev/ttyUSB0")
+        await pilot.click("#link")
+        await until(pilot, lambda: isinstance(app.screen, LinkScreen))
+        assert app.screen.names == ["desk", "old"]
+        await pilot.press("enter", *"uart", "enter")  # desk
+        await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+        assert app.screen.title_text == "board desk" and ("ports", "Ports") in app.screen.buttons
+        assert boards.load()["desk"].links == (boards.Link("uart", "1a86", "7523"),)
+        assert any("'uart' is linked with board 'desk' (port uart/00)" in m for m in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+async def open_part(app, pilot, text):
+    """The item of Ports in the details of desk that starts with text."""
+    await open_board(app, pilot, "desk")
+    app.screen.query_one("#ports", Button).press()
+    await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+    index = next(i for i, option in enumerate(app.screen.options) if option.startswith(text))
+    await pilot.press(*["down"] * index, "enter")
+
+
+def test_a_port_is_named_set_for_the_monitor_and_cleared(open_ctx, linked):
+    async def scenario(app, pilot):
+        async def change(*keys, button=None):
+            await open_part(app, pilot, "port usb/00")
+            await until(pilot, lambda: isinstance(app.screen, PortScreen))
+            if button:
+                app.screen.query_one(button, Button).press()
+            await pilot.press(*keys)
+            await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
+            await pilot.press("escape")
+            await pilot.pause()
+            return boards.load()["desk"]
+
+        assert (await change("end", "2", "enter")).port_names == {"usb/00": "logs2"}
+        assert (await change(button="#monitor")).monitor_port == "usb/00"
+        board = await change(button="#clear")
+        assert (board.monitor_port, board.port_names) == ("", {})
+
+    drive(open_ctx(), scenario)
+
+
+def test_unlink_asks_first(open_ctx, linked):
+    async def scenario(app, pilot):
+        for answer, links in (("n", 1), ("y", 0)):
+            await open_part(app, pilot, "unlink usb")
+            await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+            await pilot.press(answer)
+            await until(pilot, lambda: not app.busy)
+            await pilot.pause()
+            assert len(boards.load()["desk"].links) == links
+            while len(app.screen_stack) > 1:
+                await pilot.press("escape")
+                await pilot.pause()
 
     drive(open_ctx(), scenario)
 
@@ -1643,7 +1787,7 @@ def test_add_board_in_the_details_of_an_unknown_board(open_ctx, lab):
         lab.append(ESP2)
         app.refresh_boards()
         screen = await open_board(app, pilot, "/dev/ttyACM1")
-        assert screen.buttons == [("add", "Add board")]
+        assert screen.buttons == [("add", "Add board"), ("link", "Link with a board")]
         await pilot.click("#add")
         await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
 
