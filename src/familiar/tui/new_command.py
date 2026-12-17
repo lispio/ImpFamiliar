@@ -20,7 +20,7 @@ class CommandScreen(Dialog):
 
     BINDINGS = [("escape", "leave", "Cancel")]
     DEFAULT_CSS = """
-    CommandScreen > Vertical { width: 110; max-height: 100%; overflow-y: auto; }
+    CommandScreen > Vertical { width: 110; max-height: 100%; overflow-y: auto; padding: 0 2; }
     CommandScreen Horizontal { margin-top: 0; }
     CommandScreen Input { width: 1fr; }
     CommandScreen #about { width: 2fr; }
@@ -49,6 +49,8 @@ class CommandScreen(Dialog):
             yield Static(f"the command, as in the terminal; it runs in {tilde(self.workdir)}", classes="hint",
                          markup=False)
             yield TextArea(highlight_cursor_line=False)
+            yield Static("{port}: serial port (esptool); {probe}: USB number (J-Link, ST-Link)", classes="hint",
+                         markup=False)
             yield Static(id="error", markup=False)
             with Horizontal():
                 yield Button("Insert {port}", id="port")

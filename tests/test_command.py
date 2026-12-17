@@ -101,6 +101,16 @@ def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):
     assert actions.command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")["warnings"] == []
 
 
+@pytest.mark.parametrize("arguments, told", [
+    (["--dev-id", "{port}"], True), (["--dev-id={port}"], True), (["--dev-id", "{probe}"], False),
+    (["--esp-device", "{port}"], False),
+])
+def test_the_port_in_place_of_the_programmer_is_a_warning(open_ctx, lab, arguments, told):
+    warnings = actions.command.create(open_ctx(), "put", ["west", "flash", *arguments], interrupts="It restarts.",
+                                      dry_run=True)["warnings"]
+    assert [w.startswith("--dev-id takes") for w in warnings] == [True] * told
+
+
 @pytest.mark.parametrize("text, run", [
     ("west build -b 'a b' -- \"-DX=y z\"\n", ["west", "build", "-b", "a b", "--", "-DX=y z"]),
     ("west flash \\\n  --esp-device {port}", ["west", "flash", "--esp-device", "{port}"]),

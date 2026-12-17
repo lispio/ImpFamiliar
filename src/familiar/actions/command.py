@@ -41,6 +41,8 @@ def _warnings(run, interrupts):
     if fixed:
         found.append(f"{fixed} may be another board next time; {{port}} in its place is the port of the board you "
                      "choose")
+    if re.search(r"--dev-id[ =]\{port\}", " ".join(run)):  # west flash: J-Link, ST-Link
+        found.append("--dev-id takes the USB serial number of the programmer: {probe}, not {port}")
     if project.needs_board(run) and not interrupts:
         found.append("there will be no question before it runs on a board; if it stops what runs there (a flash), say "
                      "so: --interrupts TEXT, in the TUI: flash")
