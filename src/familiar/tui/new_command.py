@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""A new command (familiar command create): the window with its name, its tag (the group it is shown in), what it is,
-and the command itself, pasted as it works in the terminal. What it says is checked by the core, when it is saved."""
+"""A new command (familiar command create): the window with its name, the group it is shown in, what it is, and
+the command itself, pasted as it works in the terminal. What it says is checked by the core, when it is saved."""
 
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, RadioButton, RadioSet, Static, TextArea
@@ -63,10 +63,10 @@ class CommandScreen(Dialog):
         self.query_one("#name").focus()
 
     def _show_kind(self, kind):
-        """A flash says what happens to the board; the kind is the tag, when none is given."""
+        """A flash says what happens to the board; the kind is the group, when none is given."""
         self.kind = kind
         self.query_one("#interrupts").display = kind == "flash"
-        self.query_one("#group", Input).placeholder = "its tag" + ("" if kind == "other" else f" (empty: {kind})")
+        self.query_one("#group", Input).placeholder = "its group" +("" if kind == "other" else f" (empty: {kind})")
 
     def on_radio_set_changed(self, event):
         self._show_kind(KINDS[event.index])

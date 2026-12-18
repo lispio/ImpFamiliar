@@ -3744,7 +3744,7 @@ def test_what_it_is_changes_the_fields_and_a_warning_is_in_the_question(open_ctx
         await new_command(app, pilot)
         screen = app.screen
         assert not screen.query_one("#interrupts").display
-        assert screen.query_one("#group", Input).placeholder == "its tag (empty: build)"
+        assert screen.query_one("#group", Input).placeholder == "its group (empty: build)"
         screen.query(RadioButton)[2].value = True
         await until(pilot, lambda: screen.kind == "other")
         await fill(app, pilot, name="look")

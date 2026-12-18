@@ -1929,8 +1929,8 @@ Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 
 Project → New command, or New command in the details of a board (then it starts as a flash):
 
-1. Give its name, its tag (the [group](#groups) it is listed in) and what it does. With an empty tag a build goes to
-   `build`, and a flash to `flash`.
+1. Give its name, the [group](#groups) it is listed in and what it does. With an empty group a build goes to `build`, and
+   a flash to `flash`.
 2. Choose `build`, `flash` or `other`. A flash has one more field: what happens to the board. familiar shows it and asks
    before each run.
 3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which folder

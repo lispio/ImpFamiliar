@@ -1934,7 +1934,7 @@ Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeli
 
 Project → New command albo New command w szczegółach płytki (wtedy okno zaczyna od wgrywania):
 
-1. Podaj nazwę, tag ([grupę](#grupy), w której polecenie jest na liście) i to, co robi. Przy pustym tagu build trafia do
+1. Podaj nazwę, [grupę](#grupy), w której polecenie jest na liście, i to, co robi. Przy pustej grupie build trafia do
    `build`, a wgrywanie do `flash`.
 2. Wybierz `build`, `flash` albo `other`. Wgrywanie ma jeszcze jedno pole: co stanie się z płytką. familiar pokazuje to
    i pyta przed każdym uruchomieniem.
