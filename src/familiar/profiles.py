@@ -28,8 +28,8 @@ The roles a board may have are those of the project ([[roles]] in its configurat
 none defined, any name. A board is chosen by its role (--role); an extra role counts only where it is asked for
 (--extra). An extra role is never the role of the board, nor twice in the list.
 
-familiar writes this file itself (profile create, board role, board rename, board remove): changes by hand are
-kept, comments are not.
+familiar writes this file itself (profile create and path, role add, help and remove, board role, rename and remove):
+changes by hand are kept, comments are not.
 
 The profile "default" is made on the first run. Which profile a run uses is chosen on every run, never switched
 globally, so several profiles can work at the same time (e.g. in two terminals):
@@ -43,16 +43,14 @@ globally, so several profiles can work at the same time (e.g. in two terminals):
 Names: letters, digits, - and _ only (a name is part of a file name, e.g. the profile's log).
 """
 
-import json
-import re
 from pathlib import Path
 
 from . import config, paths
+from .config import NAME
 from .errors import ConfigError, UsageError
 
 DEFAULT = "default"
 ENV = "FAMILIAR_PROFILE"
-NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def check_name(name):
@@ -69,6 +67,7 @@ def path_of(name):
 
 
 def names():
+    """The profiles there are, by their files: a damaged one too."""
     if not folder().is_dir():
         return []
     return sorted(p.stem for p in folder().glob("*.toml") if NAME.fullmatch(p.stem))
@@ -79,6 +78,7 @@ def exists(name):
 
 
 def load(name):
+    """The tables of a profile, as in its file, all of them checked; ConfigError when it is damaged or not there."""
     data = config.load(path_of(name), "profile")
     folders = data.get("paths", {})
     if not isinstance(folders, dict) or not all(isinstance(v, str) for v in folders.values()):
@@ -108,18 +108,14 @@ def load(name):
     return data
 
 
-def _toml_string(value):
-    return json.dumps(value)  # a JSON string is a valid TOML basic string
-
-
 def _write(name, data):
     """The profile from its tables (profile, paths, defined_roles, roles, extra_roles); empty tables are left out."""
-    lines = ["[familiar]", f"format = {_toml_string(config.FORMAT_TEXT)}", ""]
+    lines = ["[familiar]", f"format = {config.toml_string(config.FORMAT_TEXT)}", ""]
     for table in ("profile", "paths", "defined_roles", "roles", "extra_roles"):
         values = data.get(table)
         if values:
             lines.append(f"[{table}]")
-            lines += [f"{key} = {_toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
+            lines += [f"{key} = {config.toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
             lines.append("")
     paths.write_private(path_of(name), "\n".join(lines))
 
@@ -154,7 +150,8 @@ def extra_roles(name):
 
 
 def _set(name, table, board, value):
-    """One board in a table of a profile; value None (or an empty list) takes it away."""
+    """One entry of a table of a profile (board: its key, in [paths] the name of the path); value None (or an empty
+    list) takes it away."""
     data = load(name)
     current = dict(data.get(table, {}))
     if value is None or value == []:
@@ -197,10 +194,15 @@ def set_path(name, path_name, folder):
     _set(name, "paths", path_name, folder)
 
 
+def _load_all():
+    """{name: data} of every profile, read before anything is written: a damaged file is an error while nothing has
+    changed yet."""
+    return {name: load(name) for name in names()}
+
+
 def rename_board(old, new):
-    """After a board got a new name in the collection: its roles (main and extra) in every profile follow it."""
-    for name in names():
-        data = load(name)
+    """The roles of a board (main and extra) in every profile go to its new name."""
+    for name, data in _load_all().items():
         moved = False
         for table in ("roles", "extra_roles"):
             current = dict(data.get(table, {}))
@@ -213,9 +215,8 @@ def rename_board(old, new):
 
 
 def forget_board(board):
-    """After a board left the collection: its roles (main and extra) in every profile go too."""
-    for name in names():
-        data = load(name)
+    """The roles of a board (main and extra) go from every profile."""
+    for name, data in _load_all().items():
         if any(board in data.get(table, {}) for table in ("roles", "extra_roles")):
             for table in ("roles", "extra_roles"):
                 data[table] = {b: v for b, v in data.get(table, {}).items() if b != board}

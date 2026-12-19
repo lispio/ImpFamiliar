@@ -1,9 +1,13 @@
 # SPDX-License-Identifier: Apache-2.0
 """Where familiar keeps its files (XDG base directories).
 
-    config_dir()  $XDG_CONFIG_HOME/familiar   (default ~/.config/familiar): config.toml, profiles/, trust/
-    state_dir()   $XDG_STATE_HOME/familiar    (default ~/.local/state/familiar): the logs of the profiles
-    data_dir()    $XDG_DATA_HOME/familiar     (default ~/.local/share/familiar): saved output, per profile
+    config_dir()  $XDG_CONFIG_HOME/familiar   (default ~/.config/familiar): config.toml, boards.toml,
+                                              board-types.toml, profiles/, trust/
+    state_dir()   $XDG_STATE_HOME/familiar    (default ~/.local/state/familiar): the logs of the profiles, the
+                                              scripts run last
+    data_dir()    $XDG_DATA_HOME/familiar     (default ~/.local/share/familiar): saved output, per profile; the
+                                              histories of the boards and of the pipelines ([save] and [history]
+                                              folder in config.toml: elsewhere)
 """
 
 import os
@@ -36,7 +40,7 @@ def private_dir(path):
 
 
 def write_private(path, text):
-    """Write a file readable only by its owner."""
+    """Write a file, whole. A new one is readable only by its owner; one that is there keeps its rights."""
     private_dir(path.parent)
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:

@@ -22,14 +22,15 @@ każdym nowym poleceniem.
 12. [Kody wyjścia i wynik w JSON](#12-kody-wyjścia-i-wynik-w-json)
 13. [Typowe problemy](#13-typowe-problemy)
 14. [Testy](#14-testy)
+15. [Strona z dokumentacją](#15-strona-z-dokumentacją)
 
 ## 1. Szybki start
 
-Linux, Python 3.12 lub nowszy, w środowisku wirtualnym:
+Linux, Python 3.12+, w środowisku wirtualnym:
 
 ```sh
 git clone https://github.com/lispio/ImpFamiliar
-pip install -e "ImpFamiliar[dev]"
+pip install -e "ImpFamiliar[tui]"
 familiar config check
 ```
 
@@ -37,48 +38,61 @@ Pierwsze uruchomienie tworzy profil `default` i pokazuje, których plików używ
 
 ```text
 profile:        default (chosen by default)
-profile file:   /home/usr/.config/familiar/profiles/default.toml
+profile file:   /home/ty/.config/familiar/profiles/default.toml
 user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
 project config: none found (familiar.toml here or above, or --config FILE)
+save folder:    /home/ty/.local/share/familiar (from default)
+history folder: /home/ty/.local/share/familiar (from default)
 configuration OK
 ```
 
-Profil dla projektu, wybierany sam, gdy pracujesz w jego katalogu:
+**1. Profil dla projektu**, wybierany sam, gdy pracujesz w jego katalogu:
 
 ```sh
 familiar profile create lab --project ~/src/moj-projekt
 cd ~/src/moj-projekt
-familiar config check        # profile: lab (chosen by project folder)
 ```
 
-Konfiguracja projektu: plik `familiar.toml` w katalogu projektu, z poleceniami projektu:
+**2. Konfiguracja projektu**, plik `familiar.toml` w jego katalogu. Gdy projekt już ją ma, pomiń ten krok: familiar
+nigdy jej nie nadpisuje.
+
+```sh
+familiar config init
+#  created: /home/ty/src/moj-projekt/familiar.toml
+#  it has one command: familiar run hello
+#  the rest are examples: open the file and read on
+```
+
+**3. Pierwsze polecenie:**
+
+```sh
+familiar run                 # lista poleceń
+familiar run hello --dry-run # co zostałoby uruchomione
+familiar run hello           # za pierwszym razem: pokazuje polecenia i pyta, czy ufasz plikowi
+```
+
+**4. Twoje własne polecenia.** W `familiar.toml` usuń `#` przed przykładem albo napisz własne polecenie:
 
 ```toml
-[familiar]
-format = "v1"
-
 [[commands]]
 name = "test"
 help = "run the tests"
 run = ["make", "test"]
 ```
 
-```sh
-familiar run                 # lista poleceń
-familiar run test --dry-run  # co zostałoby uruchomione
-familiar run test            # za pierwszym razem: pokazuje polecenia i pyta, czy ufasz plikowi
-```
+Po każdej zmianie pliku familiar znowu pyta, czy mu ufasz. Wszystkie klucze:
+[uruchamianie poleceń](#8-uruchamianie-poleceń).
 
-To samo w oknie, myszą albo klawiaturą ([TUI](#10-tui)):
+**5. To samo w oknie**, myszą albo klawiaturą ([TUI](#10-tui)):
 
 ```sh
-pip install -e "ImpFamiliar[dev,tui]"
 familiar tui
 ```
 
 ## 2. Instalacja
 
-- **Python 3.12 lub nowszy** (konfigurację czyta `tomllib`, część Pythona od 3.11).
+- **Python 3.12+** (konfigurację czyta `tomllib`, część Pythona od 3.11).
 - **Jeden pakiet:** `pyserial` (porty szeregowe; instaluje się razem z familiar).
 - **Tylko dla TUI:** dodatek `[tui]`, który instaluje [Textual](https://textual.textualize.io/) (MIT) i to, czego
   potrzebuje: `rich`, `Pygments`, `markdown-it-py`, `mdit-py-plugins`, `linkify-it-py`, `mdurl`, `platformdirs`,
@@ -177,26 +191,66 @@ familiar profile path scripts --clear
 ```
 
 Katalog musi istnieć; jest zapisywany jako ścieżka bezwzględna. Nazwa podlega zasadom [ścieżek](#ścieżki). Log
-dostaje nazwę (`profile path set: scripts`), katalog tylko z `--debug`. W TUI: Profile → Set a folder.
+dostaje nazwę (`profile path set: scripts`), katalog tylko z `--debug`. W TUI: Settings → Paths.
 
 ### `familiar config check`
 
-Sprawdza każdy plik konfiguracji, którego używa uruchomienie, i pokazuje, które to pliki: profil i dlaczego został
-wybrany, plik profilu, konfigurację użytkownika, konfigurację projektu, to, czy jej ufasz ([zaufanie](#zaufanie)),
-i każdą ścieżkę razem z tym, skąd się wzięła ([ścieżki](#ścieżki)):
+Sprawdza każdy plik konfiguracji, którego używa uruchomienie, i pokazuje, które to pliki, czy ufasz plikom projektu
+([zaufanie](#zaufanie)), i każdy katalog razem z tym, skąd się wziął ([ścieżki](#ścieżki)):
 
 ```text
-path builds:   /home/ty/src/build (from default)
+profile:        lab (chosen by project folder)
+profile file:   /home/ty/.config/familiar/profiles/lab.toml
+user config:    none, defaults used
+mode:           cli (a bare familiar opens it)
+project config: /home/ty/src/moj-projekt/familiar.toml
+trusted:        yes
+path builds:   /home/ty/src/moj-projekt/build (from default)
 path scripts:  /home/ty/src/moj-projekt/scripts (from project)
 path logs:     /media/card (from --path)
+save folder:    /home/ty/.local/share/familiar (from default)
+history folder: /home/ty/.local/share/familiar (from default)
+configuration OK
 ```
 
-Kod 0: wszystkie poprawne.
+Kod 0: wszystkie poprawne. W TUI: Settings → Check the configuration.
+
+### `familiar config path save|history [KATALOG] [--clear]`
+
+Gdzie trafiają wyjścia zapisane bez nazwy pliku (`save`) albo gdzie są historie płytek i pipeline'ów (`history`).
+Dotyczy każdego profilu, więc jest trzymane w konfiguracji użytkownika
+([config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml)):
+
+```sh
+familiar config path save ~/logs/familiar
+#  save folder: /home/ty/logs/familiar (from user config), for every profile
+familiar config path save --clear
+#  save folder: /home/ty/.local/share/familiar (from default), for every profile
+```
+
+- Katalog musi istnieć. Zmiana działa od następnego uruchomienia.
+- Zmienia się tylko jedna linia `config.toml`; reszta, także twoje komentarze, zostaje. Linia zapisana w nietypowy
+  sposób zostaje bez zmian: familiar mówi, co wpisać tam ręcznie.
+- Żaden plik nie jest przenoszony. Po zmianie `history` dotychczasowa historia zostaje w starym katalogu i nie jest już
+  pokazywana; familiar mówi, które to pliki. Żeby ją kontynuować, przenieś je do nowego katalogu.
+
+W TUI: Settings → Paths; TUI używa nowego katalogu od razu.
+
+### `familiar config init [KATALOG]`
+
+Tworzy nowy `familiar.toml` w `KATALOG` (bez niego: w bieżącym katalogu). Ma jedno działające polecenie, `hello`, i
+zakomentowane przykłady reszty: polecenia z wariantami, płytki, urządzenia, pipeline'y.
+
+- Plik, który już jest, nigdy nie jest zmieniany: `... is there already: nothing was changed` (kod 2).
+- Gdy profil ma własny `config`, dalej używa tamtego pliku, a nie nowego. familiar ostrzega i pokazuje polecenie, które
+  tworzy profil dla nowego ([który plik](#konfiguracja-projektu)).
+
+W TUI: Project → Create a configuration.
 
 ### `familiar config trust [--yes]`
 
-Pokazuje każde polecenie konfiguracji projektu i pyta, czy ufasz plikowi ([zaufanie](#zaufanie)). `--yes`: ufa
-bez pytania, dla skryptów.
+Pokazuje każde polecenie konfiguracji projektu i pyta, czy ufasz plikowi ([zaufanie](#zaufanie)); potem to samo dla
+pliku [pipeline'ów](#pipeliney), jeśli jest. `--yes`: ufa bez pytania, dla skryptów.
 
 ### `familiar doctor`
 
@@ -229,6 +283,23 @@ ok       serial ports: 1 accessible
   linią); błędny plik typów płytek albo kolekcji to problem na liście.
 - Do logu trafia tylko podsumowanie (`doctor: 1 problem(s), 2 warning(s)`); z `--debug` także każdy komunikat.
 
+### `familiar project [URZĄDZENIE]`, `familiar project --notes`
+
+Karta projektu: czym jest, jego urządzenia i części, dokumenty i notatki ([karta](#karta-projektu)). Tylko czyta.
+
+| Polecenie | Co pokazuje |
+|---|---|
+| `project` | Całą kartę: nazwę, katalogi, liczbę poleceń i wariantów, urządzenia w grupach, części i urządzenia, w których są, dokumenty. |
+| `project URZĄDZENIE` | Jedno urządzenie: jego płytkę, części, dokument i rysunek połączeń. |
+| `project --notes` | Notatki projektu, pierwsze 100 linii. |
+
+W TUI: Project → Show the project.
+
+### `familiar library [NAZWA]`
+
+Twoje płytki i moduły ze wszystkich twoich projektów oraz to, gdzie każde z nich jest używane
+([biblioteka](#biblioteka)). `NAZWA`: jedna płytka albo jeden moduł. Tylko czyta. W TUI: menu Library.
+
 ### `familiar run [POLECENIE] [WARIANT] [opcje]`
 
 Uruchamia polecenie z konfiguracji projektu ([uruchamianie poleceń](#8-uruchamianie-poleceń)). Bez `POLECENIE`:
@@ -250,16 +321,40 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 Opcje z wartością podaje się po `POLECENIE` i `WARIANT`: `familiar run monitor --save`, a nie
 `familiar run --save monitor` (tam `monitor` byłby nazwą pliku).
 
+### `familiar command create NAZWA [opcje] -- POLECENIE`
+
+Dodaje polecenie na końcu konfiguracji projektu; to, co już w niej jest, zostaje bez zmian
+([dodawanie polecenia](#dodawanie-polecenia)).
+
+| Opcja | Co robi |
+|---|---|
+| `--group GRUPA` | Grupa, w której polecenie jest na liście. |
+| `--about OPIS` | Jedna linia do listy poleceń. |
+| `--interrupts TEKST` | Dla polecenia, które zatrzymuje to, co działa na płytce, np. wgrywania: co się z nią stanie; pokazywane, z pytaniem, przed każdym uruchomieniem. |
+| `--dry-run` | Sprawdza i pokazuje, co zostałoby zapisane; niczego nie zapisuje. |
+
 ### `familiar script list`, `familiar script run NAZWA [opcje] [-- ARGUMENTY]`
 
-Skrypty projektu, w katalogu ścieżki `scripts` ([skrypty](#skrypty)).
+Skrypty projektu, w katalogach ścieżek `scripts` i `scripts_...` ([skrypty](#skrypty)).
 
 | Polecenie | Co robi |
 |---|---|
-| `script list` | Pliki w katalogu skryptów, każdy z pierwszą linią, która mówi, co robi. |
-| `script run NAZWA [-- ARGUMENTY]` | Uruchamia jeden skrypt z tymi argumentami, np. `familiar script run check-card -- /media/card`. `NAZWA`: nazwa pliku albo nazwa bez rozszerzenia (`check-card` dla `check-card.py`). |
+| `script list` | Skrypty, każdy z pierwszą linią swojego opisu; przy kilku katalogach pod nazwą każdego. |
+| `script run NAZWA [-- ARGUMENTY]` | Uruchamia jeden skrypt z tymi argumentami, np. `familiar script run check-card -- /media/card`. `NAZWA`: nazwa pliku albo nazwa bez rozszerzenia (`check-card` dla `check-card.py`); `KATALOG/NAZWA`, gdy mają ją dwa katalogi. |
 
 `script run` przyjmuje `--dry-run`, `--save [PLIK]` i `--duration CZAS`, jak `familiar run`.
+
+### `familiar pipeline ...`
+
+Pipeline'y projektu: jego polecenia, skrypty i monitor, jedno po drugim, pod jedną nazwą
+([pipeline'y](#pipeliney)).
+
+| Polecenie | Co robi |
+|---|---|
+| `pipeline list` | Pipeline'y: co robi każdy, jego kroki i jak się ostatnio skończył. |
+| `pipeline run NAZWA [--dry-run] [--yes]` | Uruchamia kroki jeden po drugim, do pierwszego, który się nie uda. Pyta raz, przed pierwszym krokiem. `--dry-run`: pokazuje, co ruszy i na których płytkach, nic nie uruchamia; kod 1, gdy pipeline by nie ruszył. |
+| `pipeline create NAZWA --step KROK ... [--about OPIS] [--dry-run] [--yes]` | Dopisuje pipeline do pliku pipeline'ów. `--step`, raz na każdy krok: krok zapisany tak jak w pliku, w pojedynczych cudzysłowach. `--dry-run`: sprawdza go i pokazuje, co zostałoby zapisane. |
+| `pipeline history [NAZWA] [--last N] [--all]` | Kiedy działały pipeline'y tego projektu i jak się skończyły, od najnowszych. `--last N`: ile wpisów (domyślnie 20). `--all`: ze wszystkich projektów. |
 
 ### `familiar output list [POLECENIE]`, `familiar output remove ...`
 
@@ -281,15 +376,19 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 
 | Polecenie | Co robi |
 |---|---|
-| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), i twoja notatka. `--all`: także płytki z kolekcji, które nie są podłączone. |
+| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. Płytka z kilkoma portami ma linię dla każdego z nich. `--all`: także płytki z kolekcji, które nie są podłączone. |
 | `board types` | Typy płytek, skąd pochodzi każdy (`user` albo `project`) i jak odczytać identyfikator. |
-| `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. |
+| `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. Dla płytki bez portu szeregowego `PORT` to jej miejsce z listy, np. `usb:3-6.2`. |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
 | `board remove NAZWA [--yes]` | Usuwa płytkę z kolekcji razem z jej rolami we wszystkich profilach. Najpierw pyta. |
 | `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. Płytka z rolami dodatkowymi zachowuje rolę: najpierw trzeba usunąć dodatkowe. |
 | `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
-| `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
+| `board port PŁYTKA PORT [--monitor] [--name NAZWA]`, `board port PŁYTKA PORT --clear` | Dla płytki z kilkoma portami: który otwiera monitor i twoja nazwa portu; `PORT` to jego numer, np. `04` albo `usb/00` ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `board link PŁYTKA PORT --name NAZWA` | Łączy z płytką inne urządzenie USB: jej drugi kabel albo przejściówkę USB-UART. Jego porty stają się portami płytki. |
+| `board unlink PŁYTKA NAZWA` | Odłącza takie urządzenie od płytki, razem z tym, co było ustawione dla jego portów. |
+| `board history [NAZWA] [--last N] [--this-project]` | Co robiono z płytką albo ze wszystkimi, od najnowszych ([historia](#historia-płytek)). `--last N`: ile wpisów (domyślnie 20). `--this-project`: tylko to, co robiono w projekcie tego uruchomienia. |
+| `board monitor [--board NAZWA \| --role ROLA [--extra] \| --port PORT] [--baud N] [--save [PLIK]] [--duration CZAS] [--reconnect [CZAS]] [--reset] [--yes]` | Pokazuje, co płytka wypisuje na swój port szeregowy ([monitor](#monitor)). `--reconnect`: gdy płytka zniknie, czeka na nią i działa dalej. Nigdy nie restartuje płytki, chyba że podasz `--reset`: **z `--reset` płytka się restartuje** (po twoim „tak”). |
 | `board identify PORT [--type TYP] [--yes]` | Uruchamia `read_id` typu płytki, żeby odczytać identyfikator. **Przerywa pracę płytki:** najpierw mówi, co się stanie, i pyta. |
 
 ### `familiar role ...`
@@ -318,7 +417,7 @@ format = "v1"
 project = "/home/ty/src/moj-projekt"           # opcjonalnie
 config = "/home/ty/konf/moj-projekt.toml"      # opcjonalnie
 
-[paths]                                        # opcjonalnie: twoje ścieżki, ważniejsze od projektu ([ścieżki](#ścieżki))
+[paths]                                        # opcjonalnie: twoje ścieżki, ważniejsze od projektu
 builds = "/mnt/ssd/moj-projekt-buildy"
 logs = "/home/ty/kopie-karty"
 
@@ -353,6 +452,275 @@ odrzucane.
 
 ## 7. Pliki konfiguracji
 
+### Który plik jest do czego
+
+Trzy pliki, między którymi wybierasz, i jedno pytanie: **dla kogo to jest?**
+
+| Plik | Co mówi | Dla kogo |
+|---|---|---|
+| `~/.config/familiar/config.toml` | Jak familiar działa na tym komputerze, w każdym projekcie: np. katalog zapisanych wyjść, domyślne TUI. | Dla ciebie |
+| `~/.config/familiar/profiles/<nazwa>.toml`, czyli profil | Jak pracujesz z jednym projektem na tym komputerze: role twoich płytek, twoje własne katalogi. | Dla ciebie, w jednym projekcie |
+| `familiar.toml` w projekcie | Co projekt potrafi: polecenia, warianty, typy płytek, role, jakie są. Taki sam dla każdego, trzymany w repozytorium. | Dla wszystkich w projekcie |
+
+Obok nich:
+
+| Plik | Co w nim jest | Kto go pisze |
+|---|---|---|
+| `pipelines.toml` w projekcie | Pipeline'y: polecenia jedno po drugim. Wskazuje go `familiar.toml`: `pipelines = "pipelines.toml"` w `[project]`. | Projekt |
+| `~/.config/familiar/boards.toml` | Twoje płytki: nazwa, typ, identyfikator, notatka. Jedna lista dla wszystkich projektów. | familiar |
+| `~/.config/familiar/board-types.toml` | Po czym rozpoznać twoje płytki ([typy płytek](#typy-płytek)). | Ty |
+| `~/.config/familiar/trust/<profil>.json` | Którym plikom pozwalasz uruchamiać ich polecenia ([zaufanie](#zaufanie)). | familiar, po twoim „tak” |
+
+Jak się łączą, przy dwóch projektach:
+
+```text
+~/.config/familiar/  (twoje)                     projekty  (w swoich repozytoriach)
+
+config.toml         jeden dla wszystkich projektów
+boards.toml         jeden dla wszystkich projektów
+board-types.toml    jeden dla wszystkich projektów
+
+profiles/weather.toml  ----------------------->  ~/src/weather/familiar.toml
+profiles/garden.toml   ----------------------->  ~/src/garden/familiar.toml
+```
+
+### Przykład: jedna osoba, dwa projekty
+
+Ta sama płytka, `desk`, jest stacją w jednym projekcie, a pompą w drugim. Wszystkie pliki:
+
+`~/.config/familiar/config.toml`, pisany ręcznie:
+
+```toml
+[familiar]
+format = "v1"
+default_profile = "weather"     # używany poza katalogami obu projektów
+
+[save]
+folder = "~/logs/familiar"      # zapisane wyjścia każdego projektu, każdy profil we własnym katalogu
+```
+
+`~/.config/familiar/boards.toml`, zapisany przez `familiar board add desk`:
+
+```toml
+[familiar]
+format = "v1"
+
+[[boards]]
+name = "desk"
+type = "esp32c6-usb"
+id = "AA:BB:CC:00:00:01"
+```
+
+`~/.config/familiar/board-types.toml`, pisany ręcznie:
+
+```toml
+[familiar]
+format = "v1"
+
+[[types]]
+name = "esp32c6-usb"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+```
+
+`~/src/weather/familiar.toml`, w repozytorium pierwszego projektu:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Weather"
+
+[paths]
+builds = "build"
+
+[[roles]]
+name = "station"
+help = "measures outside"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/src/garden/familiar.toml`, w repozytorium drugiego:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Garden"
+
+[[roles]]
+name = "pump"
+help = "waters the plants"
+
+[[commands]]
+name = "build"
+run = ["make", "OUT={builds}"]
+```
+
+`~/.config/familiar/profiles/weather.toml`, zapisany przez `familiar profile create weather --project ~/src/weather`, a
+potem `familiar profile path builds /mnt/ssd/weather-builds` i `familiar board role desk station`:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/ty/src/weather"
+
+[paths]
+builds = "/mnt/ssd/weather-builds"
+
+[roles]
+desk = "station"
+```
+
+`~/.config/familiar/profiles/garden.toml`, zrobiony tak samo, bez własnej ścieżki:
+
+```toml
+[familiar]
+format = "v1"
+
+[profile]
+project = "/home/ty/src/garden"
+
+[roles]
+desk = "pump"
+```
+
+Co z tego wynika:
+
+| Gdzie jesteś | Profil | Rola `desk` | `{builds}` |
+|---|---|---|---|
+| `~/src/weather` | `weather` | `station` | `/mnt/ssd/weather-builds`, z profilu |
+| `~/src/garden` | `garden` | `pump` | `/home/ty/src/garden/build`, domyślnie |
+| twój katalog domowy | `weather`, przez `default_profile` | `station` | brak: nie ma tam konfiguracji projektu ([dlaczego](#konfiguracja-projektu)) |
+
+### Chcę zmienić…
+
+| Co | Gdzie | Jak |
+|---|---|---|
+| Samo `familiar` ma otwierać TUI | `config.toml`, `[familiar] mode` | ręcznie |
+| Katalog zapisanych wyjść albo historii | `config.toml`, `[save] folder`, `[history] folder` | `familiar config path save KATALOG`, `config path history KATALOG`; w TUI Settings, Paths |
+| Rolę płytki | profil, `[roles]` | `familiar board role NAZWA ROLA`; w TUI Set role |
+| Mój własny katalog na buildy, skrypty, … | profil, `[paths]` | `familiar profile path builds KATALOG`; w TUI Settings, Paths |
+| Katalog tylko na to uruchomienie | nic nie jest zapisywane | `familiar --path builds=KATALOG run ...` |
+| Rolę, której używam tylko ja | profil, `[defined_roles]` | `familiar role add NAZWA`; w TUI Roles, Add a role |
+| Dodać polecenie dla wszystkich | `familiar.toml` projektu | `familiar command create NAZWA -- POLECENIE`; w TUI Project, New command; ręcznie |
+| Rolę albo katalog dla wszystkich, polecenie, które już jest | `familiar.toml` projektu | ręcznie |
+| Nowy typ płytki | `board-types.toml`; `familiar.toml`, gdy takie płytki mają wszyscy w projekcie | ręcznie |
+| Nazwę albo notatkę płytki, port jej monitora, połączone z nią urządzenia | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; w TUI szczegóły płytki |
+
+Po ręcznej zmianie: `familiar config check`.
+
+### Czego nie zmieniać ręcznie
+
+| Plik | Zostaw | Dlaczego |
+|---|---|---|
+| `trust/<profil>.json` | cały | Wpis tutaj omija pytanie przed uruchomieniem poleceń. Użyj `familiar config trust`. |
+| `boards.toml` | `name` | Role w profilach i historia znają płytkę po nazwie. Użyj `familiar board rename`. |
+| `boards.toml` | `id` | Płytka przestałaby być rozpoznawana. |
+| profil | nic nie jest zabronione, ale znikną twoje komentarze | familiar przy następnej zmianie zapisuje cały plik od nowa. Polecenia są bezpieczniejsze. |
+| `familiar.toml` wspólnego projektu | twoje własne katalogi, role twoich płytek | Byłyby tam dla wszystkich. Wpisz je w swoim profilu. |
+| każdy plik | `format` | Mówi, w jakiej wersji formatu jest plik; nie zmienia samego pliku. |
+
+Często mylone:
+
+- Rola płytki jest w **profilu**, a nie w `boards.toml`: tam byłaby taka sama w każdym projekcie.
+- Katalog zapisanych wyjść jest w **`config.toml`**, a nie w profilu.
+- `project` w profilu mówi, w którym katalogu ten profil jest wybierany. Nie wskazuje pliku konfiguracji: od tego jest
+  `config` ([niżej](#konfiguracja-projektu)).
+
+### Konfiguracja projektu
+
+To, co definiuje projekt: jego polecenia i ich warianty ([uruchamianie poleceń](#8-uruchamianie-poleceń)), typy płytek
+i role jego płytek ([płytki](#9-płytki)). familiar bierze pierwsze z tych:
+
+1. `--config PLIK`;
+2. `config` w profilu;
+3. najbliższy `familiar.toml` w bieżącym katalogu albo w katalogu wyżej (tak jak git szuka `.git`).
+
+Bez żadnego z nich uruchomienie działa bez konfiguracji projektu. `familiar config check` pokazuje, który plik jest
+używany.
+
+**Gdy profil ma `config`, bieżący katalog nie ma znaczenia.** Profil daje wszędzie ten sam projekt, także w `/tmp`
+i także w katalogu innego projektu z własnym `familiar.toml`:
+
+```sh
+familiar profile create samples --project-config ~/src/samples/familiar.toml
+cd ~/src/garden
+familiar --profile samples config check
+#  project config: /home/ty/src/samples/familiar.toml
+```
+
+Profil z `config` jest więc dla projektu, który ma być pod ręką wszędzie. Do pracy w katalogu projektu wystarczy samo
+`--project`: tam profil jest wybierany i tam jest znajdowany plik.
+
+### Karta projektu
+
+Czym jest projekt, dla kogoś, kto otwiera go pierwszy raz albo po roku: `familiar project`, w TUI Project → Show the
+project. Wszystko jest opcjonalne i trzymane w `familiar.toml`:
+
+```toml
+[project]
+name = "Weather"                        # domyślnie: nazwa katalogu
+help = "a hub and the sensors that report to it"
+notes = "doc/notes.txt"                 # krótki plik tekstowy
+
+[paths]
+wiring = "{project}/doc/wiring"         # gdzie są rysunki połączeń
+
+[[docs]]
+name = "Hardware"
+link = "doc/hardware.md"                # plik projektu albo adres: https://...
+
+[[devices]]
+name = "hub"
+help = "collects what the sensors send"
+group = "indoor"                        # sekcja, w której jest pokazywane
+board = "Seeed XIAO ESP32-C6"           # model, jako tekst
+parts = ["SD card reader", "AHT10 sensor"]
+docs = "doc/hardware.md#hub"            # jak link w [[docs]]
+wiring = "hub.txt"                      # rysunek, plik tekstowy w katalogu wiring
+```
+
+```sh
+familiar project hub
+#  device  hub
+#  help    collects what the sensors send
+#  group   indoor
+#  board   Seeed XIAO ESP32-C6
+#  docs    doc/hardware.md#hub
+#
+#  parts:
+#    SD card reader
+#    AHT10 sensor
+#
+#  wiring (hub.txt):
+#
+#  XIAO D4 ---- SDA  AHT10
+#       D5 ---- SCL
+```
+
+- **Urządzenie to rodzaj urządzenia**, a nie każda jego sztuka: sztuki to twoje płytki, w twojej kolekcji
+  ([płytki](#9-płytki)). `board` to tekst do przeczytania, a nie typ płytki.
+- **Lista części** powstaje z urządzeń sama: każda część i urządzenia, w których jest. `AHT10` i `aht10` to jedna część.
+- **Notatki** są na to, czego często się szuka: jak wgrać program, który przycisk przytrzymać. Pokazywane jest pierwsze
+  100 linii, więc reszta należy do dokumentacji.
+- **To wszystko trafia do repozytorium**, więc bez haseł, PIN-ów i nazw sieci: w notatkach też.
+- Pliki są w katalogu projektu. familiar tylko je pokazuje: nie otwiera żadnego linku i niczego z nich nie uruchamia,
+  więc zmiana w nich nie powoduje ponownego pytania o zaufanie. Brakujący plik to ostrzeżenie.
+- Katalog `wiring` projektu musi być wewnątrz projektu. Gdzie indziej możesz go mieć tylko ty: w `[paths]` swojego
+  profilu albo przez `--path`.
+
+### Od czego zaczyna się każdy plik
+
 Każdy plik konfiguracji to TOML i zaczyna się od:
 
 ```toml
@@ -366,7 +734,7 @@ format = "v1"
   nigdy nie zostanie przez pomyłkę wzięty za konfigurację.
 - Format nowszy, niż zna ta wersja familiar, jest odrzucany: plik zostaje bez zmian, trzeba zaktualizować familiar.
 - Nieznana tabela albo klucz albo wartość złego typu to błąd z plikiem i linią, np.
-  `familiar.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
+  `config.toml:4: unknown key 'max_kb' in [log] (allowed: backups, max_kib)`.
 
 ### Konfiguracja użytkownika: `~/.config/familiar/config.toml`
 
@@ -378,20 +746,11 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | `[familiar] mode` | `"cli"` | Co otwiera samo `familiar`: `"cli"` (pomoc wiersza poleceń) albo `"tui"` ([TUI](#10-tui)). |
 | `[log] max_kib` | `1024` | Rozmiar logu profilu w KiB, po którym następuje rotacja. Co najmniej 1. |
 | `[log] backups` | `3` | Ile logów po rotacji jest przechowywanych (`.1`, `.2`, …). |
+| `[save] folder` | `~/.local/share/familiar` | Gdzie trafiają zapisane wyjścia, w katalogu dla każdego profilu ([zapisywanie](#zapisywanie-wyjścia)). Pełna ścieżka albo zaczynająca się od `~`. |
 | `[save] warn_after` | `"24h"` | Zapis (`--save`), który może trwać dłużej, dostaje ostrzeżenie ([zapisywanie](#zapisywanie-wyjścia)). Czas, np. `12h` albo `2d`, albo `"off"`. |
+| `[history] folder` | `~/.local/share/familiar` | Gdzie są historie płytek i pipeline'ów. Pełna ścieżka albo zaczynająca się od `~`. |
+| `[monitor] reconnect` | bez limitu | Jak długo monitor czeka na płytkę, która zniknęła: czas, np. `10s` albo `5m`. W TUI czeka każdy monitor; w wierszu poleceń tylko z `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
-
-### Konfiguracja projektu
-
-To, co definiuje projekt: jego polecenia i ich warianty ([uruchamianie poleceń](#8-uruchamianie-poleceń)), typy
-płytek i role jego płytek ([płytki](#9-płytki)). Który plik:
-
-1. `--config PLIK`;
-2. `config` w profilu;
-3. najbliższy `familiar.toml` w bieżącym katalogu albo w katalogu wyżej (tak jak git szuka `.git`).
-
-Bez żadnego z nich uruchomienie działa bez konfiguracji projektu. `familiar config check` pokazuje, który plik jest
-używany.
 
 ### Gdzie są pliki
 
@@ -400,11 +759,44 @@ używany.
 | Konfiguracja użytkownika, profile | `$XDG_CONFIG_HOME/familiar/` (domyślnie `~/.config/familiar/`) |
 | Typy płytek, kolekcja płytek | `$XDG_CONFIG_HOME/familiar/board-types.toml`, `boards.toml` |
 | Zaufanie | `$XDG_CONFIG_HOME/familiar/trust/<profil>.json` |
-| Logi | `$XDG_STATE_HOME/familiar/` (domyślnie `~/.local/state/familiar/`) |
-| Zapisane wyjście | `$XDG_DATA_HOME/familiar/<profil>/` (domyślnie `~/.local/share/familiar/<profil>/`) |
+| Logi, lista ostatnio używanych skryptów | `$XDG_STATE_HOME/familiar/` (domyślnie `~/.local/state/familiar/`) |
+| Zapisane wyjście | `<profil>/` w `[save] folder` albo w `$XDG_DATA_HOME/familiar/` (domyślnie `~/.local/share/familiar/`) |
+| Historie płytek i pipeline'ów | `board-history.jsonl`, `pipeline-history.jsonl` w `[history] folder` albo w `$XDG_DATA_HOME/familiar/` |
 
 Katalogi tworzone przez familiar są dostępne tylko dla właściciela (`700`); pliki profili, kolekcja płytek, pliki
-zaufania, logi i zapisane wyjście także (`600`).
+zaufania, logi, historie i zapisane wyjście także (`600`).
+
+### Kilka osób, inny komputer
+
+**Kilka osób w jednym projekcie** ma wspólne tylko to, co jest w jego repozytorium: `familiar.toml` i `pipelines.toml`,
+gdy projekt go ma. Dlatego w tych plikach ścieżki pisze się względem projektu i tam trafiają typy płytek i role, których
+potrzebują wszyscy. Typ o tej samej nazwie w twoim `board-types.toml` to błąd: usuń jeden z nich.
+
+Każda osoba robi potem raz:
+
+```sh
+git clone <adres projektu> ~/src/weather
+familiar profile create weather --project ~/src/weather
+cd ~/src/weather
+familiar config check                 # które pliki są używane
+familiar board add moja-plytka        # podłączona płytka trafia do kolekcji
+familiar board role moja-plytka station   # jej rola w tym projekcie
+familiar run build                    # pokazuje polecenia pliku i pyta, czy mu ufasz
+```
+
+**Ta sama osoba, inny komputer.** Projekty są w swoich repozytoriach. Z `~/.config/familiar/` skopiuj `config.toml`,
+`boards.toml`, `board-types.toml` i katalog `profiles/`, te, które są, do tego samego katalogu na nowym komputerze.
+Potem:
+
+1. Popraw pełne ścieżki, jeśli katalogi są gdzie indziej: `project`, `config` i `[paths]` w każdym profilu,
+   `[save] folder` i `[history] folder` w `config.toml`.
+2. `familiar config check` w każdym projekcie, potem `familiar doctor`: czego brakuje na tym komputerze.
+
+Co pominąć i na co uważać:
+
+- **Nie kopiuj `trust/`.** Na nowym komputerze familiar pyta od nowa, raz o każdy plik.
+- `boards.toml` zawiera identyfikatory twoich płytek: kopiuj go prywatnie, nigdy nie wkładaj do repozytorium.
+- Logi, zapisane wyjścia i historie tylko wtedy, gdy ich potrzebujesz ([gdzie są](#gdzie-są-pliki)).
 
 ## 8. Uruchamianie poleceń
 
@@ -417,7 +809,7 @@ format = "v1"
 [project]
 workdir = ".."        # gdzie ruszają polecenia, względem tego pliku; domyślnie: katalog tego pliku
 
-[paths]               # katalogi, których używają polecenia, względem workdir ([ścieżki](#ścieżki))
+[paths]               # katalogi, których używają polecenia, względem workdir
 builds = "build"      # gdzie trafiają buildy; domyślnie: "build"
 scripts = "{project}/scripts"
 
@@ -486,12 +878,37 @@ potrzebne, i sam ujmuj tam wartości w cudzysłowy.
 | `{workdir}` | Katalog, w którym ruszają polecenia. |
 | `{builds}`, `{scripts}`, `{NAZWA}` | Ścieżka: katalog na buildy i każda inna ścieżka z `[paths]` ([ścieżki](#ścieżki)). |
 | `{port}`, `{board}`, `{role}` | W poleceniu z `board = true`: port płytki, jej nazwa i rola (obie puste dla płytki spoza kolekcji). |
+| `{probe}` | W poleceniu z `board = true`: numer seryjny USB płytki, dla narzędzia, które po nim wybiera programator ([inni producenci](#płytki-innych-producentów-z-zephyrem)). familiar pokazuje `{probe}`, a nie numer. |
 | `{cpus}`, `{cpus_half}` | Liczba rdzeni CPU i jej połowa (co najmniej 1). |
 | `{ZESTAW.KLUCZ}` | Klucz wybranego wariantu, np. `{app.path}`, `{app.name}`. |
 | `{{`, `}}` | Same nawiasy klamrowe. |
 
 Każda wartość jest sprawdzana przy czytaniu pliku: nieznana wartość albo klucz, którego brakuje w którymś
 wariancie, to błąd od razu (kod 3), a nie w połowie długiego uruchomienia.
+
+### Dodawanie polecenia
+
+Polecenie możesz wpisać w pliku albo podać po `--` tak, jak uruchamiasz je w terminalu:
+
+```sh
+familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
+familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+    -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar run nrf-flash
+```
+
+- Polecenie trafia na koniec `familiar.toml`; reszta pliku, razem z komentarzami, zostaje bez zmian. Z `--dry-run`
+  familiar tylko pokazuje, co by zapisał.
+- Rusza w `workdir`, a nie w katalogu, w którym teraz jesteś.
+- `board = true` dopisuje się samo, gdy polecenie używa `{port}`, `{probe}`, `{board}` albo `{role}` lub ma
+  `--interrupts`.
+- Plik się zmienił, więc przed następnym uruchomieniem familiar pyta o [zaufanie](#zaufanie).
+- **Ostrzeżenia**, a polecenie i tak zostaje zapisane: port wpisany na stałe (`/dev/ttyACM3` może następnym razem być
+  inną płytką); `--dev-id {port}` zamiast `{probe}`; polecenie na płytce bez `--interrupts`, czyli bez pytania przed
+  uruchomieniem.
+
+Warianty, kilka kroków, `needs`, `output` i `shell = true` wpisuje się w pliku ręcznie, tak samo każdą zmianę
+polecenia, które już w nim jest. W TUI: [New command](#nowe-polecenie-w-tui).
 
 ### Grupy
 
@@ -538,12 +955,12 @@ Każda ścieżka pochodzi z ostatniego miejsca, które ją podaje:
 2. `[paths]` konfiguracji projektu, względem `workdir`;
 3. `[paths]` profilu: twoje własne miejsca, np. buildy na innym dysku, twoje własne skrypty albo logi
    skopiowane z karty na komputer (bezwzględnie albo względem `workdir`); zapisuje je `familiar profile path` albo
-   Set a folder w TUI;
+   Settings → Paths w TUI;
 4. `--path NAZWA=KATALOG` dla jednego uruchomienia, względem bieżącego katalogu, np. `familiar --path
    logs=/media/card run check-card`.
 
 Nazwy: małe litery, cyfry i `_`, nie nazwa innej wartości (`project`, `workdir`, `cpus`, `cpus_half`, `port`,
-`board`, `role`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil). `familiar config check`
+`board`, `role`, `probe`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil). `familiar config check`
 pokazuje każdą ścieżkę i to, skąd się wzięła. Katalog buildów, który jest `/` albo zawiera twój katalog domowy,
 jest odrzucany.
 
@@ -602,18 +1019,65 @@ Skrypty projektu to pliki w katalogu ścieżki `scripts` (`[paths]` projektu alb
 
 ```sh
 familiar script list
-#  check-card.py   Check the logs of an SD card.
-#  check-codes.py  Check that every code is in the docs.
+#  check-card.py  Check the logs of an SD card.
+#  clean.sh       Remove the old logs.
 familiar script run check-card -- /media/card
 familiar --path scripts=~/dev/moje-skrypty script run nowe-narzedzie
 ```
 
-- Opis to pierwsza linia komentarza (po `#!` i linii licencji) albo pierwsza linia docstringu Pythona.
-- `NAZWA` to nazwa pliku albo nazwa bez rozszerzenia, gdy ma ją tylko jeden plik. Uruchamiają się tylko pliki z
-  tego katalogu: nazwa z `/` jest odrzucana. Pliki ukryte i `__pycache__` są pomijane.
+- `NAZWA` to nazwa pliku albo nazwa bez rozszerzenia, gdy ma ją tylko jeden plik. Uruchamiają się tylko pliki z tych
+  katalogów. Pliki ukryte i pliki `.pyc` są pomijane.
 - Plik wykonywalny uruchamia się taki, jaki jest; plik `.py` Pythonem familiar, plik `.sh` przez `bash`.
 - Rusza w `workdir` (bez projektu: w bieżącym katalogu). Argumenty po `--` trafiają do skryptu takie, jakie są.
 - Skrypty nie wymagają zaufania: katalog i skrypt wybierasz sam.
+
+**Kilka katalogów.** Każda ścieżka o nazwie zaczynającej się od `scripts_` to jeszcze jeden katalog skryptów, np. twój
+własny obok katalogu projektu:
+
+```sh
+familiar profile path scripts_card ~/dev/card
+familiar script list
+#  tools:
+#    check-card.py  Check the logs of an SD card.
+#    clean.sh       Remove the old logs.
+#  card:
+#    clean.sh       Remove the old logs.
+familiar script run card/clean -- -n
+```
+
+Katalog nazywa się tak, jak on sam (`card`), a nie jak ścieżka. Gdy dwa katalogi mają skrypt o tej samej nazwie,
+powiedz, który: `several scripts are named 'clean': tools/clean.sh, card/clean.sh; give the whole name`.
+
+**Jak opisać skrypt.** familiar bierze opis z samego skryptu, z jego początku. W skrypcie powłoki to pierwszy blok
+komentarzy, w Pythonie docstring:
+
+```sh
+#!/bin/bash
+# SPDX-License-Identifier: Apache-2.0
+# Remove the old logs.
+#
+# Options:
+#     -n   only show what would go
+
+# tego komentarza nie ma już w opisie
+rm ...
+```
+
+```python
+#!/usr/bin/env python3
+"""Check the logs of an SD card.
+
+Options:
+    --all    every log, not only the last one
+"""
+```
+
+- **Pierwsza linia** jest na liście, więc niech mówi, co skrypt robi.
+- Resztę, np. opcje, TUI pokazuje pod listą skryptów, razem z wcięciami.
+- `#!` i linia licencji (`SPDX-License-Identifier`) są pomijane.
+- Pusta linia kończy opis. Odstęp w środku to linia z samym `#`.
+- Czytane jest tylko pierwsze 200 linii pliku.
+- Skrypt bez opisu też działa; lista pokazuje wtedy samą nazwę.
 
 ### Buildy i inne wyniki
 
@@ -669,6 +1133,11 @@ Odpowiedź jest zapisywana dla profilu razem z SHA-256 pliku. Gdy plik się zmie
 pyta znowu. Bez terminala (skrypt, potok) nigdy nie decyduje za ciebie: uruchomienie wymaga `--yes`, inaczej jest
 odrzucane. `--dry-run` nie wymaga zaufania: niczego nie uruchamia.
 
+Plik [pipeline'ów](#pipeliney) ma osobne zaufanie: przed pierwszym uruchomieniem pipeline'u i po każdej zmianie tego
+pliku familiar pokazuje jego pipeline'y i pyta także o niego.
+
+familiar nie pilnuje tego, co jest w skryptach i programach uruchamianych przez polecenia: tylko tych dwóch plików.
+
 ### Zapisywanie wyjścia
 
 Wyjście programów trafia do terminala na bieżąco. `--save` zapisuje je też do pliku, każdą linię z czasem komputera
@@ -678,9 +1147,10 @@ na początku:
 2026-12-06T18:02:11.348+01:00 west build: making build/xiao
 ```
 
-Bez `PLIK`: nowy plik `<polecenie>[-<wariant>]-<data>T<czas>.log` w `~/.local/share/familiar/<profil>/`.
-Istniejący plik nigdy nie jest nadpisywany. Z `--save` programy piszą do potoku, nie do terminala, więc niektóre
-tracą kolory.
+Bez `PLIK`: nowy plik `<polecenie>[-<wariant>]-<data>T<czas>.log` w `~/.local/share/familiar/<profil>/` albo w
+`<profil>/` twojego własnego katalogu (`[save] folder`, `familiar config path save`). Istniejący plik nigdy nie jest
+nadpisywany: drugi z tej samej sekundy dostaje `-2` na końcu nazwy. Z `--save` programy piszą do potoku, nie do
+terminala, więc niektóre tracą kolory.
 
 `--duration CZAS` zatrzymuje polecenie po tym czasie, np. żeby zapisać 15 minut monitora bez zapełnienia dysku.
 Program dostaje prośbę o zakończenie (SIGTERM), a po 5 sekundach jest zatrzymywany na dobre (SIGKILL). Ctrl+C
@@ -693,6 +1163,169 @@ ostrzeżenia z wolnym miejscem na dysku i rusza dalej (bez pytania, nic nie jest
 - polecenie z `endless = true` bez `--duration`: jego plik rośnie, dopóki go nie zatrzymasz.
 
 `warn_after = "off"` wyłącza ostrzeżenie.
+
+### Pipeline'y
+
+Pipeline to lista kroków pod jedną nazwą, np. testy, build, wgranie, podgląd startu. Pipeline'y są w osobnym pliku, w
+katalogu projektu; wskazuje go `familiar.toml`:
+
+```toml
+[project]
+name = "Lab"
+pipelines = "pipelines.toml"
+```
+
+`pipelines.toml`:
+
+```toml
+[familiar]
+format = "v1"
+
+[project]
+name = "Lab"          # czyje to pipeline'y: nazwa z familiar.toml; wymagane
+
+[[pipelines]]
+name = "check"
+help = "test and build, flash the nodes, check their start"
+steps = [
+    { run = "test" },
+    { run = "build", variant = "node" },
+    { run = "flash", variant = "node", role = "node" },
+    { monitor = true, role = "node", duration = "20s", save = true },
+    { script = "check-log.py", args = ["{saved}"] },
+]
+```
+
+**Uruchamianie.** Najpierw zobacz, co pipeline zrobi i na których płytkach:
+
+```sh
+familiar pipeline run check --dry-run
+#  pipeline check, 5 steps, in /home/ty/src/lab:
+#  1. test
+#       west twister -T /home/ty/src/lab/tests
+#  2. build node
+#       west build -d /home/ty/src/lab/build/node /home/ty/src/lab/app/node
+#  3. flash node  on role node
+#       th1-balcony  /dev/ttyACM0
+#         west flash --no-rebuild -d /home/ty/src/lab/build/node --esp-device /dev/ttyACM0
+#       th1-desk  /dev/ttyACM1
+#         west flash --no-rebuild -d /home/ty/src/lab/build/node --esp-device /dev/ttyACM1
+#       th1-attic  not connected: skipped
+#  4. monitor, 20s, saved  on role node
+#  ...
+familiar pipeline run check
+```
+
+- familiar pyta **raz**, przed pierwszym krokiem: pokazuje tę listę i to, co stanie się z płytkami. Pipeline bez kroku
+  na płytce o nic nie pyta. Wcześniej jest pytanie o [zaufanie](#zaufanie), gdy plik jest nowy albo zmieniony. W
+  skrypcie oba wymagają `--yes`.
+- Kroki idą jeden po drugim. Pierwszy, który nie skończy się dobrze, kończy pipeline; następne już nie ruszają.
+- Na końcu jest podsumowanie: każdy krok, jego płytka, jak się skończył i ile trwał.
+- Co da się sprawdzić, jest sprawdzane przed startem: nazwy, skrypty, płytki. To, czy jest plik z `needs` polecenia,
+  familiar sprawdza dopiero przy jego kroku, bo może go zrobić wcześniejszy krok.
+- Ctrl+C kończy cały pipeline; w TUI `s`.
+
+**Krok** to jedna z czterech rzeczy:
+
+| Krok | Co robi | Jakie inne klucze przyjmuje |
+|---|---|---|
+| `run = "NAZWA"` | Polecenie projektu. | `variant`, `args`, `role`, `extra`, `duration`, `save`, `parallel`, `delay` |
+| `script = "NAZWA"` | Skrypt, nazwany jak w `familiar script run` ([skrypty](#skrypty)). | `args`, `duration`, `save`, `delay` |
+| `monitor = true` | Pokazuje, co wypisuje płytka ([monitor](#monitor)). | `role`, `extra`, `reset`, `duration`, `save`, `parallel`, `delay` |
+| `pipeline = "NAZWA"` | Inny pipeline z tego pliku, wszystkie jego kroki. | `delay` |
+
+| Klucz | Znaczenie |
+|---|---|
+| `variant` | Wariant, dla polecenia, które go wymaga. |
+| `args` | Lista argumentów, dla skryptu i dla polecenia z `args = true`. Można w niej użyć [wartości](#8-uruchamianie-poleceń), np. `{project}` i `{builds}`, oraz `"{saved}"` (niżej). |
+| `role` | Płytki, na których działa krok. Bez niego: rola wariantu. |
+| `extra` | `true`: także płytki, które mają tę rolę jako dodatkową. |
+| `reset` | `true`: monitor najpierw restartuje płytkę, jak `--reset`. |
+| `duration` | Kończy krok po tym czasie, np. `"20s"`. |
+| `save` | `true`: zapisuje wyjście do nowego pliku, jak `--save`. |
+| `parallel` | `true`: na wszystkich jego płytkach naraz. |
+| `delay` | Czeka tyle przed krokiem, np. `"10s"`. |
+
+**Płytki.** Krok wskazuje rolę, nigdy płytkę, więc ten sam plik działa u każdego w projekcie. Krok wykonuje się na
+**każdej** podłączonej płytce, która ma tę rolę jako główną, na jednej po drugiej. Niepodłączona płytka jest pomijana i
+lista to mówi; gdy nie ma żadnej, pipeline nie rusza. Po wgraniu płytka może na chwilę zniknąć i wrócić na innym porcie:
+następny krok na nią czeka, najwyżej 10 sekund.
+
+**`duration`** ma dwa znaczenia:
+
+- Monitor i polecenie z `endless = true` same się nie kończą: dla nich `duration` mówi, jak długo działają, a po tym
+  czasie pipeline idzie dalej. Muszą je mieć, chyba że są ostatnim krokiem: wtedy kończysz je ty. Na kilku
+  płytkach po kolei potrzebuje go też ostatni krok.
+- Dla każdego innego kroku to limit: krok, który trwa dłużej, jest zatrzymywany, a pipeline na nim się kończy.
+
+**Kilka rzeczy naraz.** `parallel = true` wykonuje jeden krok na wszystkich jego płytkach naraz. `parallel = [...]` to
+grupa: jej kroki ruszają razem, a następny krok pipeline'u rusza, gdy skończą się wszystkie:
+
+```toml
+steps = [
+    { run = "flash", variant = "node", role = "node", parallel = true },
+    { parallel = [
+        { monitor = true, role = "hub", duration = "60s", save = true },
+        { monitor = true, role = "node", duration = "50s", save = true, delay = "10s" },
+    ] },
+]
+```
+
+- Każda linia wyjścia ma z przodu nazwę swojej płytki albo polecenia: `th1-desk | ...`.
+- Gdy jeden się nie uda, pozostałe działają do swojego końca; potem pipeline się kończy.
+- Płytka może być tylko w jednym kroku grupy, a w grupie nie ma kolejnych grup.
+- W tym czasie familiar o nic nie pyta: gdy w trakcie inny program zajmie port, ten krok się nie uda.
+- **familiar nie wie, czy polecenie może działać kilka razy naraz; wiesz to ty.** Przykład: `west flash` może przed
+  wgraniem budować od nowa, a kilka naraz w jednym katalogu builda może sobie przeszkodzić. Dodaj mu `--no-rebuild`.
+
+**`delay`** to tylko czas: po nim nic nie jest sprawdzane. Liczy się raz dla kroku, a nie dla każdej jego płytki; w
+grupie od startu grupy. Obok `parallel = [...]` czeka cała grupa, a `delay` kroku w niej dodaje się do tego czasu. Czas
+`duration` zaczyna się po nim.
+
+**`{saved}`** oznacza pliki zapisane przez ostatni wcześniejszy krok z `save = true`, np. dla skryptu, który je
+sprawdza. To osobny argument (`"{saved}"`, a nie `"--file={saved}"`) i zamienia się w tyle argumentów, ile jest
+plików: po jednym na płytkę; po grupie są to pliki wszystkich jej kroków, w kolejności z pliku.
+
+**Pipeline w pipelinie.** `{ pipeline = "check" }` uruchamia wszystkie kroki innego pipeline'u, także w grupie: wtedy
+każdy przechodzi przez swoje kroki sam i nie czeka na pozostałe.
+
+```toml
+[[pipelines]]
+name = "all"
+steps = [
+    { parallel = [{ pipeline = "hub" }, { pipeline = "nodes" }] },
+    { run = "report" },
+]
+```
+
+- Kroki mają numery `1.1`, `1.2` i tak dalej.
+- Pipeline'u, który uruchamia inne, nie może uruchomić kolejny.
+- Pipeline, którego ostatni krok się nie kończy (monitor bez `duration`), może być tylko ostatnim krokiem.
+- `{saved}` w środku to tylko jego własne pliki; po nim: pliki z jego ostatniego kroku, który zapisuje.
+
+**Nowy pipeline** można napisać ręcznie albo przez `familiar pipeline create`:
+
+```sh
+familiar pipeline create quick --about "test and build the hub" \
+    --step '{ run = "test" }' --step '{ run = "build", variant = "hub" }'
+#  pipeline 'quick' added to /home/ty/src/lab/pipelines.toml
+#  see what it would run: familiar pipeline run quick --dry-run
+```
+
+Najpierw jest sprawdzany, a potem dopisywany na końcu pliku; reszta pliku zostaje bez zmian. Projekt bez takiego pliku
+dostaje go po twoim „tak”: familiar tworzy `pipelines.toml` i wskazuje go w `familiar.toml`. Plik się zmienił, więc
+następne uruchomienie pyta o [zaufanie](#zaufanie). Pipeline zmienia się i usuwa ręcznie, w pliku.
+
+**Historia.** `familiar pipeline history` pokazuje, jak skończyły się pipeline'y i na którym kroku:
+
+```text
+2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk
+2026-12-15 13:20  builds  ok         41s
+```
+
+To jeden plik dla wszystkich profili ([gdzie są pliki](#gdzie-są-pliki)). Nie ma w nim argumentów, katalogów ani
+identyfikatorów płytek. Pipeline uruchomiony przez inny ma swój osobny wpis. To, co pipeline robił z płytką, jest też w
+[historii płytek](#historia-płytek).
 
 ## 9. Płytki
 
@@ -740,6 +1373,8 @@ read_id_resets = true           # odczyt resetuje płytkę (domyślnie: true)
 | `id_hint` | Jak samodzielnie odczytać identyfikator; `{port}` to port. |
 | `read_id`, `read_id_resets` | Polecenie, które uruchamia `familiar board identify`, jako lista argumentów z `{port}`, i to, czy resetuje płytkę. |
 | `reset` | Jak `familiar board monitor --reset` restartuje płytkę: `"rts"` (familiar daje impuls na linii RTS portu, tak jak esptool: dla ESP32 i płytek z układem automatycznego resetu) albo polecenie jako lista argumentów z `{port}`, np. `["picotool", "reboot", "-f"]`. Bez tego klucza familiar nie restartuje płytek tego typu. |
+| `monitor_port` | Dla płytki z kilkoma portami: numer tego, który otwiera monitor, np. `"04"` ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `serial_port` | `false`: płytka bez portu szeregowego, np. ST-LINK/V2. Bez tego familiar takiej płytki nie widzi. Domyślnie: `true`. |
 
 Projekt może dostarczyć własne typy (`[[types]]` w swojej konfiguracji), np. płytkę, dla której powstał. Ta sama
 nazwa typu w twoim pliku i w projekcie to błąd: zmień nazwę jednego z nich.
@@ -772,6 +1407,50 @@ odczytuje identyfikatora: odczyt resetuje wiele płytek. Płytki nigdy nie są r
 **Nazwy.** Nazwa płytki trafia do logów, jej identyfikator nie ([log](#11-log-profilu)). Nie wpisuj więc do nazwy
 adresu MAC ani numeru seryjnego: nazwa typu `nexus-desk` czy `th1-balcony` jest bezpieczniejsza. familiar ostrzega,
 gdy nazwa wygląda na identyfikator.
+
+### Kilka portów, dwa kable, brak portu
+
+Płytka to jedno urządzenie USB ze wszystkimi swoimi portami, więc płytka z kilkoma portami to jeden wpis, z linią dla
+każdego portu:
+
+```sh
+familiar board list
+#  /dev/ttyACM2 (3 ports): nordic-1 (nrf5340dk, role nrf5340)
+#      port 00: /dev/ttyACM0
+#      port 02: /dev/ttyACM1
+#      port 04: /dev/ttyACM2 (logs, monitor)
+#  /dev/ttyACM3 (2 ports): esp-1 (esp32s3-devkitc, role esp32s3)
+#      port 00: /dev/ttyACM3 (monitor)
+#      port usb/00: /dev/ttyACM4
+#  usb:3-6.2: stm-1 (stm32f429i-disc1, role stm32, no serial port)
+```
+
+**Port monitora.** Nazwa portu, `/dev/ttyACM2`, może się zmienić; jego numer na płytce, `04`, się nie zmienia:
+
+```sh
+familiar board port nordic-1 04 --monitor --name logs    # dla tej płytki
+familiar board monitor --board nordic-1                  # otwiera 04
+familiar board monitor --board nordic-1 --port 00        # tym razem inny; nazwa też działa: --port logs
+```
+
+`monitor_port = "04"` w [typie płytki](#typy-płytek) mówi to dla każdej płytki tego typu; pierwszeństwo ma to, co
+jest ustawione dla płytki. Gdy nic nie jest ustawione, familiar pyta, który port. Gdy ustawionego portu nie ma, mówi o
+tym i nigdy nie bierze innego. Ten sam port to `{port}` w poleceniu.
+
+**Drugi kabel albo przejściówka USB-UART.** Dla komputera to osobne urządzenie. Wystarczy raz połączyć je z płytką:
+
+```sh
+familiar board link esp-1 /dev/ttyACM4 --name usb        # jego port to teraz usb/00 płytki esp-1
+familiar board unlink esp-1 usb
+```
+
+familiar rozpoznaje to urządzenie w każdym gnieździe. Gdy podłączona jest tylko część płytki, lista pokazuje
+`1 of 2 devices`. To, jak przedstawia się USB samego procesora, może zależeć od programu: gdy to samo gniazdo pojawi
+się jako nieznane urządzenie, połącz je jeszcze raz pod tą samą nazwą. Przy przejściówce bez własnego numeru seryjnego
+familiar ostrzega: każde takie urządzenie zostanie uznane za to.
+
+**Bez portu szeregowego.** familiar widzi taką płytkę tylko wtedy, gdy jej typ ma `serial_port = false`. Jej miejsce na
+liście to `usb:...`; można na nią wgrywać, ma rolę i historię, ale nie ma monitora.
 
 ### Notatki
 
@@ -835,6 +1514,58 @@ Gdy role są zdefiniowane, płytka może mieć tylko je, więc literówka wychod
 nexus, node); add it: familiar role add nexsu`). Gdy żadna nie jest zdefiniowana, dowolna nazwa. Opis roli to
 twój własny tekst, tak jak notatka: nigdy nie trafia do logu.
 
+### Historia płytek
+
+familiar zapisuje, co robił z każdą płytką z kolekcji, więc widać, co i gdzie było na nią ostatnio wgrywane:
+
+```sh
+familiar board history
+#  2026-12-15 13:20  xiao-2  renamed from spare               profile samples
+#  2026-12-15 12:41  xiao-1  flash blinky        failed       Zephyr samples, profile samples
+#  2026-12-15 10:05  xiao-1  monitor             interrupted  Weather, profile lab
+#  2026-12-15 10:03  xiao-1  flash hub           ok           Weather, profile lab
+familiar board history xiao-1 --last 50
+familiar board history --this-project
+```
+
+- **Jedna historia dla wszystkich profili**, bo płytki są w nich te same. Każda linia podaje projekt i profil, w którym
+  to zrobiono.
+- **Co w niej jest:** polecenia na płytce, monitor i `board identify`, każde z tym, jak się skończyło; dodanie, zmiana
+  nazwy i usunięcie płytki; zmiana jej roli. Historia idzie za płytką pod nową nazwę.
+- **Czego nie ma:** notatek, identyfikatorów, argumentów po `--`, katalogów. Płytka spoza kolekcji nie ma historii.
+- familiar wie, co uruchomił, a nie co jest teraz na płytce: od tego czasu mogło ją wgrać inne narzędzie.
+- `--this-project` to projekt tego uruchomienia, rozpoznawany po nazwie ([który projekt](#konfiguracja-projektu)).
+- To plik na twoim komputerze, `board-history.jsonl` ([gdzie](#gdzie-są-pliki)); `familiar config path history`
+  umieszcza go gdzie indziej.
+
+`familiar board list` pokazuje ostatnie polecenie na każdej płytce: `last run: flash blinky (failed), 2026-12-15 12:41`.
+W TUI: kolumna Last run, `h` na płytce i menu Boards.
+
+### Biblioteka
+
+Który projekt ma tę płytkę i gdzie jest użyty tamten czujnik? Biblioteka odpowiada ze wszystkich twoich projektów naraz:
+
+```sh
+familiar library
+#  boards:
+#    xiao-1  xiao-esp32c6  Weather (hub), profile samples (sample)
+#    xiao-2  xiao-esp32c6  profile samples (spare, +sample)
+#
+#  modules:
+#    AHT10 sensor    Weather (hub, sensor)
+#    SD card reader  Weather (hub)
+familiar library xiao-1            # jej role w każdym profilu, kiedy była ostatnio używana
+familiar library "AHT10 sensor"    # urządzenia, w których jest, ich dokumenty
+```
+
+- **Płytki** to te z twojej kolekcji, z rolami w każdym profilu.
+- **Moduły** to części urządzeń z kart projektów ([karta](#karta-projektu)). `AHT10 sensor` i `aht10 sensor` to jeden
+  moduł.
+- **Które projekty:** te, które wskazują twoje profile (`project` albo `config`), i projekt tego uruchomienia. Projektu
+  bez profilu nie widać.
+- Biblioteki nikt nie prowadzi ręcznie i niczego ona nie zmienia. Plik, którego nie da się przeczytać, to ostrzeżenie;
+  reszta jest pokazywana.
+
 ### Wybór płytki
 
 Każde polecenie, które działa na płytce (polecenie z `board = true`, `familiar board monitor`), wybiera ją tak samo:
@@ -844,7 +1575,7 @@ Każde polecenie, które działa na płytce (polecenie z `board = true`, `famili
 | `--board NAZWA` | Płytka z kolekcji o tej nazwie. |
 | `--role ROLA` | Płytka z tą rolą w profilu. |
 | `--role ROLA --extra` | Także płytka, która ma ją jako rolę dodatkową. |
-| `--port PORT` | Płytka na tym porcie, także spoza kolekcji. |
+| `--port PORT` | Płytka na tym porcie, także spoza kolekcji. Także numer portu płytki (`04`, `usb/00`) albo twoja nazwa portu (`logs`), samodzielnie albo z `--board` lub `--role`. |
 | brak | Podłączona płytka, gdy jest tylko jedna. |
 
 Gdy pasuje więcej niż jedna płytka, familiar pyta, która. Płytki, która się nie przedstawia, nie da się odróżnić od
@@ -874,14 +1605,48 @@ familiar run flash hub --role nexus
 ```
 
 Jak wgrywać, decyduje projekt (west, esptool, picotool, openocd, …): familiar wybiera płytkę, ostrzega, pyta i
-podaje poleceniu `{port}`.
+podaje poleceniu `{port}` albo `{probe}`.
 
 - **Inna rola.** Gdy wariant ma `role`, której płytka nie ma ani jako swojej roli, ani jako roli dodatkowej,
   familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
   familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
-  familiar mówi który i nic nie robi („close it first”). `familiar board monitor` albo monitor w TUI: familiar
-  proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje.
+  familiar mówi który i nic nie robi („close it first”). `familiar board monitor` w innym terminalu: familiar
+  proponuje go zatrzymać, po twoim „tak”; jego zapisane wyjście zostaje. W samym TUI monitor nie jest zatrzymywany:
+  oddaje port poleceniu i wraca po nim ([monitor](#monitor)).
+- **Polecenie, które nie mówi, na której płytce działa.** Gdy nie używa żadnej wartości płytki, a podłączona jest też
+  inna płytka tego samego producenta USB, familiar ostrzega, że narzędzie może wziąć tamtą.
+
+### Płytki innych producentów z Zephyrem
+
+`west flash` jest taki sam dla każdej płytki; różni się to, po czym narzędzie pod spodem znajduje właściwą:
+
+| Płytka | Co ją wybiera | W poleceniu |
+|---|---|---|
+| ESP32, przez esptool | port szeregowy | `--esp-device {port}` |
+| Nordic DK, przez swój J-Link | numer seryjny programatora | `--runner jlink --dev-id {probe}` |
+| STM32F429I-DISCO, przez swój ST-LINK i OpenOCD | numer seryjny programatora | `--runner openocd --cmd-pre-init "adapter serial {probe}"` |
+
+```toml
+[[commands]]
+name = "flash-jlink"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "jlink", "--dev-id", "{probe}"]
+```
+
+`{probe}` to numer głównego urządzenia USB płytki, więc przy dwóch podłączonych J-Linkach każda płytka dostaje swój
+program. To identyfikator: familiar pokazuje w jego miejscu `{probe}`, także z `--dry-run`. **Samo narzędzie może ten
+numer wypisać**, np. `west` przy nieudanym wgraniu: sprawdź takie wyjście albo plik z `--save`, zanim je udostępnisz.
+Gdy płytka nie ma takiego numeru albo podłączone jest tylko połączone z nią urządzenie, familiar odmawia.
+
+Przykład [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ma to wszystko dla pięciu płytek: XIAO
+ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK i STM32F429I-DISCO. Jedno polecenie `build`, osobne wgrywanie dla
+każdego z trzech sposobów, typy płytek i pipeline, który wszystkie buduje, wgrywa i podgląda. Co trzeba najpierw
+zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego notatki:
+`familiar project --notes`.
 
 ### Akcje przerywające pracę płytki
 
@@ -893,7 +1658,7 @@ awarię. W skrypcie wymaga `--yes`, inaczej jest odrzucane. `--dry-run` pokazuje
 
 ### Monitor
 
-`familiar board monitor` pokazuje, co płytka wypisuje na swój port szeregowy, dla dowolnej płytki:
+`familiar board monitor` pokazuje, co płytka wypisuje na swój port szeregowy:
 
 ```sh
 familiar board monitor --role nexus
@@ -905,11 +1670,14 @@ familiar board monitor --board th1-balcony --save --duration 12h
   familiar wyłącza je zaraz potem, najpierw RTS, bo wyłączone DTR przy włączonym RTS to reset płytek ESP32. Dzięki
   temu samo otwarcie portu nie restartuje płytki: to, co na niej działa, działa dalej, a monitor pokazuje to, co
   przychodzi od tej chwili.
+- Płytka z kilkoma portami: [który z nich otwiera](#kilka-portów-dwa-kable-brak-portu). Płytka bez portu nie ma
+  monitora.
 - `--baud N`: prędkość portu, domyślnie 115200.
 - `--save [PLIK]`, `--duration CZAS`: jak w `familiar run` ([zapisywanie](#zapisywanie-wyjścia)); bez `PLIK` plik
   to `monitor-<płytka>-<data>T<czas>.log`. Bez `--duration` `--save` dostaje ostrzeżenie: monitor sam się nie
   kończy.
-- Gdy płytka zniknie (odłączona albo jej USB się zrestartuje), monitor kończy się kodem 1.
+- Gdy płytka zniknie (odłączona albo jej USB się zrestartuje), monitor kończy się kodem 1, chyba że podasz
+  `--reconnect` (niżej).
 
 **`--reset`: płytka się restartuje.** Żeby zobaczyć start płytki od pierwszej linii, podaj `--reset`. Wtedy familiar
 **restartuje płytkę**, a to, co na niej działa, zatrzymuje się. Dzieje się to tylko na twoje żądanie, tak, jak mówi
@@ -930,6 +1698,34 @@ familiar board monitor --role nexus --reset
 #  Monitor with a reset on nexus-desk (role nexus)? [y/N]
 ```
 
+**`--reconnect`: monitor czeka na płytkę.** Bez tej opcji monitor się kończy, gdy płytka zniknie: przez kabel albo reset
+płytki, której USB jest w samym procesorze. Z nią monitor czeka i działa dalej, gdy płytka wróci, na dowolnym porcie:
+
+```sh
+familiar board monitor --board th1-balcony --reconnect --save     # czeka, ile trzeba
+familiar board monitor --board th1-balcony --reconnect 10s        # za każdym razem najwyżej 10 sekund
+#  familiar: monitor: th1-balcony (role node) went away: waiting for it, at most 10s (Ctrl+C ends it)
+#  familiar: monitor: th1-balcony (role node) is connected again on /dev/ttyACM1, after 1.2 s
+```
+
+- **Czas to limit jednej przerwy.** Nie mówi, jak często familiar szuka płytki, ani jak długo działa cały monitor (to
+  `--duration`, który biegnie także w czasie czekania). Po każdej przerwie liczy się od nowa.
+- Bez czasu: `[monitor] reconnect` z [config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml) albo bez limitu.
+  Samo to ustawienie nie włącza czekania w wierszu poleceń: podaj `--reconnect`.
+- Gdy płytka nie wróci na czas, kod wyjścia to 1; po `--duration` 4, jak zawsze.
+- Portu szuka tylko komputer, dziesięć razy na sekundę; do płytki nic nie jest wysyłane. Port jest w tym czasie wolny,
+  więc można wgrać program na płytkę.
+- Wyjście trafia dalej do tego samego pliku. Przerwę oznaczają dwie linie: `--- familiar: the board went away ---` i
+  `--- familiar: connected again after 1.2 s ---`.
+- **To, co płytka wypisze, zanim jej port znów jest otwarty, przepada**, często pierwsze linie startu. Żeby zobaczyć
+  cały start, użyj `--reset`. Płytka z osobnym układem USB-UART zwykle nie traci portu przy resecie, więc przerwy
+  nie ma.
+- Płytka jest rozpoznawana po numerze seryjnym USB. Taka, która się nie przedstawia, tylko po porcie: każda płytka na
+  tym porcie jest brana za nią.
+
+W TUI czeka tak każdy monitor. Oddaje też swój port innej akcji w TUI, np. wgrywaniu, i wraca, gdy się skończy. Monitor,
+który jest krokiem [pipeline'u](#pipeliney), nie czeka: gdy płytka zniknie, krok się nie udaje.
+
 Monitor, który dekoduje awarie (np. `west espressif monitor`), potrzebuje builda, który działa na płytce; to
 polecenie projektu z `board = true` i `endless = true`. **`west espressif monitor` zawsze restartuje płytkę przy
 starcie** (nie ma opcji, żeby zostawić ją działającą), więc takie polecenie potrzebuje `interrupts`, które to mówi:
@@ -948,7 +1744,7 @@ run = 'cd "{builds}/{app.name}" && west espressif monitor -p "{port}" --enable-a
 
 ## 10. TUI
 
-TUI to drugi widok tego samego familiar: te same profile, pliki konfiguracji, płytki, zaufanie, ostrzeżenia i log
+TUI to okno w terminalu nad tym samym familiar: te same profile, pliki konfiguracji, płytki, zaufanie, ostrzeżenia i log
 co w wierszu poleceń. Wymaga Textual ([instalacja](#2-instalacja)).
 
 ```sh
@@ -956,118 +1752,287 @@ familiar tui     # albo samo familiar, z [familiar] mode = "tui" w konfiguracji 
 familiar cli     # pomoc wiersza poleceń, także z mode = "tui"
 ```
 
-Wszystko działa myszą i klawiaturą; F1 pokazuje klawisze.
+### Pierwsze kroki w TUI
+
+Uruchom je w katalogu projektu. Aktywny jest panel Commands, więc klawisze działają od razu:
+
+1. Strzałki w górę i w dół wybierają polecenie. Pod nim są jego warianty: Tab przechodzi do nich, można też kliknąć.
+2. Dla polecenia, które działa na płytce, wybierz płytkę w panelu Boards po lewej.
+3. `d` pokazuje, co by ruszyło, i nic nie uruchamia.
+4. `r` uruchamia. familiar zadaje te same pytania co w terminalu; wyjście pojawia się w kaflu na dole.
+5. `m` otwiera monitor podświetlonej płytki, w osobnym kaflu.
+6. `s` zatrzymuje to, co działa w wybranym kaflu, `x` zamyka kafel, `q` kończy TUI.
+
+`F2` otwiera menu, a `F1` pokazuje wszystkie klawisze. Wszystko działa też myszą: kliknięcie wybiera, podwójne
+kliknięcie pokazuje szczegóły.
 
 ### Okno
 
-- **Pasek menu:** Familiar (About, Quit), Profile (Show the profile, Switch profile, Trust the configuration,
-  Set a folder), Roles (Show the roles, Add a role, What a role means, Remove a role), View (Refresh, Tabs or
-  tiles), Help (Keys). Po prawej: profil tego okna.
-- **Boards:** nazwa, typ, rola, stan, port i początek notatki, w sekcjach: connected, busy, unknown, not connected
-  (sekcja jest widoczna tylko wtedy, gdy ma płytki). Płytki są czytane od nowa same co `[tui] boards_refresh`
-  (domyślnie `2s`) i po F5. Zajęta płytka mówi, co używa jej portu: `busy (picocom)` dla innego programu,
-  `busy (monitor here)` albo `busy (flash here)` dla akcji tego TUI.
-- **Commands:** w swoich grupach ([grupy](#grupy)), tak jak wypisuje je `familiar run`.
-- **Variants** podświetlonego polecenia, z tym, co jest zbudowane (czas, rozmiar) albo gotowe do użycia.
-- **Wyjście:** zakładka dla każdego uruchomienia, próby (dry run) i monitora, ze znakiem: `…` działa, `✓` zrobione,
-  `✗` nieudane (albo płytka zniknęła), `■` zatrzymane. Zakładka trzyma ostatnie 10 000 linii; całe wyjście tylko
-  z `--save`, w wierszu poleceń.
+**Pasek na górze:**
+
+- `≡ Menu` ([menu](#menu)).
+- Karty: `0: Main` z panelami i pozostałe, jeśli są ([kafle i karty](#kafle-i-karty)).
+- Po prawej: profil (kliknięcie go przełącza), projekt (kliknięcie go pokazuje), liczba podłączonych płytek i liczba
+  działających akcji. W wąskim oknie część z nich znika.
+
+**Panele**, w karcie Main:
+
+- **Boards**, po lewej: nazwa, rola, port, ostatnie uruchomienie, początek notatki i typ, w sekcjach: connected, busy,
+  unknown, not connected. Przy porcie zajętej płytki jest to, co go używa: `ttyACM0  picocom` to inny program,
+  `ttyACM0  monitor here` to akcja tego TUI. Płytka z kilkoma portami albo połączonymi urządzeniami ma strzałkę `▸`:
+  strzałka w prawo albo kliknięcie w `▸` otwiera wiersz dla każdego portu, strzałka w lewo je zamyka. `(3)` po nazwie to
+  liczba portów, a `(1/2)` mówi, że jedno z dwóch urządzeń płytki nie jest podłączone.
+- **Po prawej jeden z trzech**, zmieniany przez `c` albo kliknięcie w tytuł:
+  - **Commands** w swoich grupach ([grupy](#grupy)), a pod nimi **Variants**: co jest zbudowane (czas, rozmiar) albo
+    gotowe;
+  - **Scripts**: ostatnio używane, potem każdy katalog ([skrypty](#skrypty)); pod nimi to, co podświetlony skrypt mówi o
+    sobie;
+  - **Pipelines**: każdy z tym, jak się ostatnio skończył, a pod nimi jego kroki ([pipeline'y](#pipeliney)).
+
+**Wyjście**, na dole: kafel dla każdego uruchomienia, próby na sucho i monitora.
+
+**Co i kiedy jest czytane od nowa.** Płytki są czytane same co `[tui] boards_refresh` (2 sekundy, gdy nie jest
+ustawione). `F5` czyta też to, co jest zbudowane, skrypty i to, jak ostatnio skończyły się pipeline'y. **Po ręcznej
+zmianie pliku konfiguracji** (`familiar.toml`, `pipelines.toml`, profil) `F5` nie wystarczy: wybierz Settings → Check
+the configuration. Czyta pliki od nowa i TUI od razu ich używa; gdy plik jest błędny, pokazuje dlaczego i działa dalej z
+tym, co miało.
+
+### Menu
+
+Otwiera je `F2` albo kliknięcie. Strzałki w górę i w dół wybierają, w prawo albo Enter wchodzi, w lewo wraca, Esc
+zamyka.
+
+| Menu | Pozycja | Co robi |
+|---|---|---|
+| Project | Show the project | Karta projektu ([niżej](#projekt-i-biblioteka)). |
+| | Create a configuration | Nowy `familiar.toml`, jak `familiar config init`. |
+| | New command | Okno, które dodaje polecenie ([niżej](#nowe-polecenie-w-tui)). |
+| | New pipeline | Okno, które tworzy pipeline ([niżej](#skrypty-i-pipeliney-w-tui)). |
+| | Outputs (list, remove) | Katalogi utworzone przez polecenia, do zaznaczenia i usunięcia. |
+| Profile | Show the profile | Dlaczego został wybrany, jego pliki, log i ścieżki. |
+| | Switch profile | Inny profil, tylko dla tego okna (`p`). |
+| | Create a profile | Jak `familiar profile create`; potem pyta, czy się na niego przełączyć. |
+| Roles | Show the roles | Każda rola, co znaczy i które płytki ją mają. |
+| | Add a role, What a role means, Remove a role | Role profilu. Role projektu zmienia się w jego pliku. |
+| Boards | History | Co robiono ze wszystkimi płytkami i jak skończyły się pipeline'y. |
+| Library | | Twoje płytki i moduły ze wszystkich twoich projektów ([niżej](#projekt-i-biblioteka)). |
+| View | Refresh, Zoom the output, Move the output to a tab, Close what ended, Scripts, pipelines | To samo co `F5`, `z`, `t`, `X`, `c`. |
+| | Rename the tab | Nowa nazwa pokazanej karty (nie dla Main). |
+| Settings | Paths | Każdy katalog używany przez familiar, gdzie jest ustawiony, i jego zmiana. |
+| | Check the configuration | Czyta pliki konfiguracji od nowa i je pokazuje, jak `familiar config check`. |
+| | Trust the configuration | Jak `familiar config trust`. |
+| | Check the setup (doctor) | Jak `familiar doctor`. |
+| Help | Keys, About familiar | Wszystkie klawisze (`F1`); wersja i licencja. |
+| Quit | | Jak `q`. |
 
 ### Klawisze
 
+Klawisze działające na podświetlonym wierszu (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`) nic nie robią, gdy
+paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
+
 | Klawisz | Co robi |
 |---|---|
-| `r` | Uruchamia podświetlone polecenie: jego podświetlony wariant, na podświetlonej płytce (polecenie z `board = true`). |
-| `d` | Próba (dry run): co zostałoby uruchomione, w nowej zakładce; nic nie rusza. |
-| `m`, `M` | Monitor podświetlonej płytki, w nowej zakładce; nigdy nie restartuje płytki. `M` (Shift+m): najpierw restart, po twoim „tak”, jak `--reset`. |
-| `s` | Zatrzymuje akcję wybranej zakładki albo kafla, tak jak Ctrl+C w terminalu. |
-| `x` | Zamyka wybraną zakładkę albo kafel (nie w trakcie działania). |
-| `v` | Wyjście jako zakładki albo jako kafle w dwóch kolumnach; kliknięcie wybiera kafel. |
-| `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji, z rolą. |
+| **Ogólne** | |
+| `q` | Kończy TUI. Gdy działają akcje, pyta raz, czy zatrzymać je wszystkie. |
+| `F1`, `F2`, `F5` | Klawisze; menu; odświeżenie. |
+| `p` | Przełącza profil tego okna (nie w trakcie działania akcji). |
+| `Tab`, `Shift+Tab` | Następny element, poprzedni. |
+| `Enter`, podwójne kliknięcie | Szczegóły płytki, polecenia, skryptu albo pipeline'u. |
+| `Esc` | Zamyka menu albo okno. |
+| **Uruchamianie** | |
+| `c` | Po prawej Commands, potem Scripts, potem Pipelines. |
+| `r` | Uruchamia podświetlone polecenie (jego podświetlony wariant, na podświetlonej płytce), skrypt albo pipeline. |
+| `R` | Uruchamia polecenie albo skrypt z opcjami (Shift+r). |
+| `d` | Próba na sucho: co by ruszyło, w nowym kaflu; nic nie rusza. |
+| `s` | Zatrzymuje akcję wybranego kafla, tak jak Ctrl+C w terminalu. |
+| **Płytki** | |
+| `→`, `←` | Otwierają i zamykają porty płytki, która ma ich kilka. W wierszu portu `m` i `o` otwierają ten port; pozostałe klawisze działają na całej płytce. |
+| `m` | Monitor podświetlonej płytki; nigdy nie restartuje płytki. |
+| `M` | Monitor, a najpierw restart płytki, po twoim „tak”, jak `--reset` (Shift+m). |
+| `o` | Monitor z opcjami. |
+| `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji. |
+| `h` | Historia podświetlonej płytki. |
 | `Delete` | Usuwa podświetloną płytkę z twojej kolekcji (najpierw pyta). |
-| `p` | Przełącza profil tego okna. |
-| `Enter`, podwójne kliknięcie | Na płytce: jej szczegóły, role i notatka; na poleceniu: co uruchamia, gdzie są jego skrypty i buildy. |
-| `F5`, `F1`, `q` | Odświeżenie; klawisze; wyjście. |
-| `Tab`, `Esc` | Następny element; zamyka menu albo okno dialogowe. |
+| **Widok** | |
+| `0` do `9` | Pokazuje kartę z tym numerem. |
+| `z` | Wybrany kafel w całym oknie; znowu `z`: powrót. |
+| `t` | Przenosi wybrany kafel do innej karty albo do nowej. |
+| `x`, `X` | Zamyka wybrany kafel; zamyka wszystkie zakończone kafle karty (Shift+x). |
 
-### Uruchomienia i monitory
+### Uruchomienia w TUI
 
-- **Te same pytania co w terminalu**, jako okna dialogowe: zaufanie, co stanie się z płytką, która płytka albo
-  który wariant. Fokus ma `No`, a `Esc` to „nie”, jak `[y/N]` w terminalu.
+- **Te same pytania co w terminalu**, jako okna: zaufanie, co stanie się z płytką, który wariant. Aktywne jest `No`, a
+  `Esc` to „nie”, jak `[y/N]` w terminalu; `y` to „tak”.
 - **Kilka akcji naraz**, np. monitor na każdej płytce i build, ale nie ta sama dwa razy
   (`monitor xiao-1 is running: wait until it ends`). Ich pytania przychodzą po kolei, każde z akcją, która pyta:
   `asked by: run flash hello_world on xiao-1`.
-- **Z portu korzysta naraz jedna akcja tego TUI.** Akcja na płytce, której monitor działa w tym TUI, mówi o tym
-  i pyta: `The port is used here by monitor xiao-1: it will be stopped (its saved output stays).` „Tak”
-  zatrzymuje monitor i akcja rusza; „nie” niczego nie zmienia. Każda inna akcja na tym porcie jest odrzucana:
-  `port ... is in use here by ...: wait until it ends`.
-- **`q`**, gdy działają akcje, pyta raz, czy zatrzymać je wszystkie i wyjść.
+- **Z opcjami** (`R` dla uruchomienia, `o` dla monitora): argumenty po `--`, zapis wyjścia, czas, po którym się
+  zatrzyma; dla monitora także restart na początku. Okno pamięta je dla tego polecenia, skryptu albo płytki do
+  zamknięcia TUI. Puste pole argumentów oznacza brak argumentów, a nie `default_args`. Pipeline nie ma tu opcji: są w
+  jego pliku.
+- **Programy nie dostają wejścia.** Skrypt, który o coś pyta, trzeba uruchomić w terminalu.
+- **Znak na kaflu** mówi, co się dzieje: `…` działa, `↻` czeka na płytkę, `✓` zrobione, `✗` nieudane, `■` zatrzymane.
+- Kafel trzyma ostatnie 10 000 linii. Żeby mieć całe wyjście, zapisz je do pliku ([zapisywanie](#zapisywanie-wyjścia)).
+- **Enter na poleceniu** pokazuje jego kroki tak, jak są zapisane w pliku, i każdy używany katalog z miejscem, które go
+  podaje.
 
-### Płytki
+### Monitor w TUI
 
-- **Szczegóły** (Enter, podwójne kliknięcie): nazwa, typ z tym, co znaczy, jej rola i role dodatkowe, stan, port,
-  producent, identyfikatory USB, sposób rozpoznawania płytki i twoja notatka. **Identyfikator jest ukryty:**
-  Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje `board id shown on screen: NAZWA`, bez
-  identyfikatora. Z `--debug` jest widoczny od razu.
-- **Set role**, **Extra roles**, **Edit note**, **Remove** w szczegółach. Extra roles tylko dla płytki z rolą, z
-  pozostałymi rolami do zaznaczenia. Remove najpierw pyta, z fokusem na No.
-- **Nowa rola tam, gdzie wybiera się rolę:** Set role i Add board pokazują zdefiniowane role z tym, co znaczą, a
-  na końcu `+ new role`: jej nazwa i opis, potem płytka ją dostaje.
-- **Add board** (`a` albo w szczegółach): nowa płytka, która się przedstawia, z nazwą i rolą z listy. Płytkę,
-  która się nie przedstawia, dodaje się w wierszu poleceń, z `--id` ([dodawanie płytek](#dodawanie-płytek)).
+To ten sam monitor co w wierszu poleceń ([monitor](#monitor)), z prędkością 115200. Dwie rzeczy robi sam:
 
-### Role w TUI
+- **Czeka na swoją płytkę.** Gdy płytka zniknie (kabel, restart), kafel dostaje `↻`, a monitor działa dalej, gdy płytka
+  wróci. Jak długo najwyżej czeka, mówi `[monitor] reconnect` z
+  [config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml); gdy nie jest ustawione, nie ma limitu.
+- **Oddaje port innej akcji.** Gdy wgrywasz program na płytkę, której monitor działa w tym TUI, familiar mówi o tym
+  przed pytaniem: `The port is used here by monitor xiao-1: it will wait, and go on when this ends.` Po wgraniu monitor
+  działa dalej w tym samym kaflu, także gdy wgranie się nie udało. Przy pipelinie czeka na koniec całego pipeline'u.
 
-Menu Roles: **Show the roles** (jak `familiar role list`), **Add a role**, **What a role means** i **Remove a
-role**; dwie ostatnie tylko dla ról profilu (role projektu zmienia się w jego pliku).
+`s` kończy monitor na dobre, także w czasie czekania. Pierwsze linie, które płytka wypisze po wgraniu, mogą przepaść, bo
+monitor wraca chwilę później; cały start pokazuje `M`.
 
-### Polecenia
+Port oddaje tylko monitor. Gdy używa go inna akcja, np. wgrywanie, druga jest odrzucana:
+`port ... is in use here by ...: wait until it ends`. `familiar board monitor` w innym terminalu jest zatrzymywany, po
+twoim „tak”, i nie wraca.
 
-Enter na poleceniu pokazuje jego opis, grupę, wariant i płytkę, kroki tak, jak są zapisane w pliku (bez
-wstawionych wartości), i każdą ścieżkę, której używa: gdzie jest katalog, które miejsce go podaje (domyślnie,
-projekt, profil, `--path`) i `no such folder yet`, gdy go nie ma.
+### Kafle i karty
 
-### Profile
+- **Kafel** to wyjście jednej akcji. Wybiera go kliknięcie (albo Tab) i na nim działają `s`, `x`, `t`, `z`: jego ramka
+  ma inny kolor. Strzałki, Page Up i Page Down go przewijają. Kafel można zamknąć dopiero, gdy jego akcja się skończy.
+- **Karta** to grupa kafli. `0: Main` ma panele i jest zawsze. Pozostałe, najwyżej dziewięć, mają na kafle całe okno i
+  znikają po zamknięciu ostatniego.
+- **`t` przenosi kafel** do innej karty albo do nowej, np. `monitors`; to, co w nim działa, działa dalej. Nazwa może być
+  pusta: wtedy karta ma tylko numer.
+- **Kropka** przy karcie: coś w niej działa. Czerwona: coś się nie udało; miga, dopóki tam nie przejdziesz.
+- Przejście do innej karty ani powiększenie niczego nie zatrzymuje.
 
-- **Switch profile** (`p`): inny profil tylko dla tego okna; inne okna i terminale zostają przy swoich (profil
-  nigdy nie jest przełączany dla całego systemu). Nie w trakcie działania akcji. `--config` i `--path` z
-  uruchomienia nie przechodzą dalej: decyduje nowy profil. Log każdego z profili dostaje wpis o przełączeniu.
-- **Set a folder** wpisuje katalog do `[paths]` profilu, jak `familiar profile path`; polecenia używają go od razu.
-  Pusty katalog usuwa ścieżkę.
-- **Show the profile**: dlaczego został wybrany, jego pliki, log i ścieżki.
+### Skrypty i pipeline'y w TUI
+
+**Skrypty** (`c`): `r` uruchamia podświetlony, `R` z argumentami i opcjami, `d` pokazuje, co by ruszyło. Gdy panel jest
+pusty, bo żaden katalog nie jest ustawiony, podaj go w Settings → Paths, `+ new path`, z nazwą `scripts`.
+
+**Pipeline'y** (znowu `c`): `r` uruchamia podświetlony po jednym pytaniu, `d` pokazuje każdy krok i jego płytki. Enter
+pokazuje, co uruchamia każdy krok, i historię pipeline'u.
+
+Pipeline ma swoją kartę. Jeden kafel pokazuje cały przebieg, a na końcu podsumowanie. Kroki, które działają naraz
+(`parallel`), mają też kafel na każdą płytkę albo pipeline. `s` na dowolnym z tych kafli zatrzymuje cały pipeline.
+
+**Nowy pipeline:** Project → New pipeline.
+
+1. Podaj nazwę i to, co pipeline robi.
+2. **Add step** i wybierz, co robi krok: polecenie, monitor, skrypt albo inny pipeline. Strzałki w lewo i w prawo
+   zmieniają zakładkę, Enter wybiera.
+3. Wypełnij pola: wariant, płytkę, argumenty, czasy, zapis wyjścia. **Wybierasz płytkę, ale do pliku trafia jej rola**:
+   krok ruszy na każdej podłączonej płytce z tą rolą, a okno je wymienia. Płytki bez roli nie ma na liście.
+4. `start together with the step before` łączy krok z poprzednim w jedną grupę (`parallel`); lista pokazuje go z `+`.
+5. Enter zmienia krok, Delete go usuwa, przyciski Up i Down go przesuwają.
+6. **Save** wszystko sprawdza, pokazuje, co zostanie zapisane, i pyta. Przy błędzie okno zostaje, ze wszystkim, co w nim
+   jest.
+
+Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeliney)).
+
+### Nowe polecenie w TUI
+
+Project → New command albo New command w szczegółach płytki (wtedy okno zaczyna od wgrywania):
+
+1. Podaj nazwę, [grupę](#grupy), w której polecenie jest na liście, i to, co robi. Przy pustej grupie build trafia do
+   `build`, a wgrywanie do `flash`.
+2. Wybierz `build`, `flash` albo `other`. Wgrywanie ma jeszcze jedno pole: co stanie się z płytką. familiar pokazuje to
+   i pyta przed każdym uruchomieniem.
+3. Wklej polecenie tak, jak działa w terminalu, także w kilku liniach zakończonych `\`. Okno mówi, w którym katalogu
+   ruszy. **Insert {port}** i **Insert {probe}** wstawiają wartość płytki w miejscu kursora: port dla esptool, numer
+   programatora dla J-Linka i ST-Linka.
+4. **Save** sprawdza polecenie, pokazuje, co zostanie zapisane, razem z ostrzeżeniami, i pyta. Przy błędzie okno
+   zostaje, ze wszystkim, co w nim jest.
+
+Pod spodem nie ma powłoki, więc `|`, `&&`, `>` albo `$NAZWA` poza pojedynczymi cudzysłowami są odrzucane: takie
+polecenie wpisz w pliku, z `shell = true`. Reszta jest taka jak w wierszu poleceń
+([dodawanie polecenia](#dodawanie-polecenia)).
+
+### Płytki w TUI
+
+- **Szczegóły** (Enter): nazwa, typ, role, notatka, stan, port, producent, identyfikatory USB, ostatnie uruchomienie i
+  sposób rozpoznawania płytki. **Identyfikator jest ukryty:** Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje
+  `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug` jest widoczny od razu.
+- **Przyciski w szczegółach:** Set role, Extra roles (tylko dla płytki, która ma rolę), Edit note, Rename, Remove,
+  History, New command ([wyżej](#nowe-polecenie-w-tui)). Po zmianie nazwy role we wszystkich profilach idą za nią.
+  Remove najpierw pyta.
+- **Ports** (dla płytki z kilkoma portami albo połączonymi urządzeniami): wybierz port, żeby nadać mu nazwę albo zrobić
+  z niego port monitora, albo odłącz urządzenie od płytki.
+- **Link with a board** (w szczegółach nieznanej płytki): drugi kabel albo przejściówka staje się częścią płytki, którą
+  już masz ([dwa kable](#kilka-portów-dwa-kable-brak-portu)).
+- **Nowa rola tam, gdzie wybiera się rolę:** `+ new role` na końcu listy pyta o jej nazwę i opis, a płytka ją dostaje.
+- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy, a gdy pasuje kilka typów, także typ. Przy
+  płytce, która się nie przedstawia, jest też pole na jej identyfikator. **Read id** (gdy jej typ ma `read_id`) go
+  odczytuje: to przerywa pracę płytki, więc najpierw pyta, a potem pokazuje w oknie to, co wypisał program
+  ([dodawanie płytek](#dodawanie-płytek)).
+- **Historia** (`h`): co robiono z płytką w tym projekcie, a w drugiej zakładce we wszystkich, po 100 ostatnich wpisów
+  ([historia](#historia-płytek)).
+
+### Projekt i biblioteka
+
+- **Project → Show the project** albo kliknięcie projektu na górze: karta projektu ([karta](#karta-projektu)) w
+  zakładkach: przegląd, urządzenia, części, role i płytki, dokumenty, notatki. Pustej zakładki nie widać. Enter na
+  urządzeniu pokazuje jego części i rysunek połączeń; szeroki rysunek przewijają strzałki w lewo i w prawo.
+- **Project → Create a configuration** pyta o katalog i tworzy w nim `familiar.toml`. Gdy to TUI działa już z innym
+  plikiem, proponuje utworzenie profilu dla nowego.
+- **Project → Outputs** wypisuje katalogi utworzone przez polecenia, z rozmiarem. Zaznacz te do usunięcia; najpierw
+  pyta. Nie w trakcie działania polecenia; monitor nie przeszkadza.
+- **Library** ([biblioteka](#biblioteka)): zakładki Boards i Modules. To, co wpisujesz, szuka w obu, a nazwa każdej
+  zakładki mówi, ile znaleziono. Strzałki w górę i w dół wybierają, Enter pokazuje, gdzie to jest używane. Zakładka
+  Warnings jest tylko wtedy, gdy jakiegoś pliku nie da się przeczytać.
+
+### Profile i ustawienia
+
+- **Switch profile** (`p`): inny profil tylko dla tego okna; inne okna i terminale zostają przy swoich. Nie w trakcie
+  działania akcji. `--config` i `--path` z uruchomienia nie przechodzą dalej: decyduje nowy profil. Log każdego z
+  profili dostaje wpis o przełączeniu.
+- **Settings → Paths**: każdy katalog z miejscem, które go ustawia. Enter zmienia, `+ new path` dodaje. `save` i
+  `history` są dla wszystkich profili (`config.toml`) i nie zmieniają się w trakcie działania akcji; pozostałe są dla
+  tego profilu. Katalog musi istnieć; puste pole usuwa to, co było ustawione. TUI używa zmiany od razu.
+- **Check the configuration** i **Check the setup (doctor)** najpierw czytają pliki konfiguracji od nowa, więc nie w
+  trakcie działania akcji.
 
 ### Wiersz poleceń i TUI
 
-Pod oboma jest ten sam rdzeń, więc te same zasady, pytania i log; niektóre rzeczy robi tylko jeden z nich.
+Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektóre rzeczy robi tylko jeden z nich.
 
 | Co | Wiersz poleceń | TUI |
 |---|---|---|
 | Uruchomienie polecenia, próba na sucho | `run`, `run --dry-run` | `r`, `d` |
-| Argumenty po `--` | tak | nie: `default_args` |
-| `--save`, `--duration` | tak | nie |
-| Kilka akcji naraz | po jednej w każdym terminalu | tak, w zakładkach albo kaflach |
+| Argumenty po `--`, `--save`, `--duration` | tak | `R`; dla monitora `o` |
+| Kilka akcji naraz | po jednej w każdym terminalu | tak, w kaflach i kartach |
+| Program, który o coś pyta | tak | nie: nie dostaje wejścia |
+| Skrypty | `script list`, `script run` | panel Scripts (`c`) |
+| Pipeline'y: lista, uruchomienie | `pipeline list`, `pipeline run` | panel Pipelines (`c`) |
+| Nowe polecenie | `command create` | Project → New command; New command w szczegółach płytki |
+| Nowy pipeline | `pipeline create` | Project → New pipeline |
+| Historia pipeline'ów | `pipeline history` | Enter na pipelinie; Boards → History |
 | Monitor, z restartem | `board monitor`, `--reset` | `m`, `M` |
-| Płytki | `board list [--all]` | panel Boards, czytany od nowa sam |
-| Szczegóły płytki, jej identyfikator | `board list`; identyfikator z `--debug` | Enter; Show id |
+| Monitor czeka na swoją płytkę | z `--reconnect` | zawsze |
+| Prędkość portu | `--baud` | 115200 |
+| Płytki | `board list [--all]` | panel Boards, sam czytany od nowa |
+| Identyfikator płytki | `board list` dla nieznanej; dla twojej jest w `boards.toml` | Enter, Show id |
 | Dodanie płytki, która się przedstawia | `board add` | `a` |
-| Dodanie płytki, która się nie przedstawia | `board add --id` | nie |
-| Zmiana nazwy płytki | `board rename` | nie |
-| Usunięcie płytki | `board remove` | `Delete` |
+| Dodanie płytki, która się nie przedstawia | `board add --id` | `a`, z jej identyfikatorem |
+| Odczyt identyfikatora | `board identify` | Read id w oknie `a`, dla płytki spoza kolekcji |
+| Port monitora, nazwy portów | `board port` | Ports w szczegółach |
+| Port na jedno uruchomienie | `--port` | `m` albo `o` w wierszu portu |
+| Połączenie i odłączenie urządzenia USB | `board link`, `board unlink` | Link with a board; Ports |
+| Zmiana nazwy, usunięcie płytki, jej notatka | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
 | Rola i role dodatkowe płytki | `board role` | Set role, Extra roles |
 | Płytka według roli | `--role`, `--extra` | podświetlona płytka |
-| Role: lista, dodanie, opis, usunięcie | `role ...` | menu Roles |
-| Notatka | `board note` | Edit note |
-| Odczyt identyfikatora | `board identify` | nie |
+| Historia płytek | `board history` | `h`; Boards → History |
 | Typy płytek | `board types` | typ w szczegółach płytki |
-| Profile: lista, utworzenie | `profile list`, `profile create` | lista w Switch profile (`p`); utworzenie: nie |
+| Role: lista, dodanie, opis, usunięcie | `role ...` | menu Roles |
+| Projekt, biblioteka | `project`, `library` | Project → Show the project; Library |
+| Nowa konfiguracja | `config init` | Project → Create a configuration |
+| Profile: lista, utworzenie, pokazanie | `profile list`, `create`, `show` | `p`; menu Profile |
 | Inny profil | `--profile`, na jedno uruchomienie | `p`, dla okna |
-| Pokazanie profilu, katalog w `[paths]` | `profile show`, `profile path` | Show the profile, Set a folder |
-| Zaufanie | `config trust` | Trust the configuration |
-| Sprawdzenie konfiguracji, środowiska | `config check`, `doctor` | nie |
-| Wyniki | `output list`, `output remove` | co jest zbudowane, w panelu Variants; usuwanie: nie |
-| Skrypty | `script list`, `script run` | nie |
+| Katalogi | `profile path`, `config path` | Settings → Paths |
+| Zaufanie, sprawdzenie, doctor | `config trust`, `config check`, `doctor` | menu Settings |
+| Wyniki | `output list`, `output remove` | Project → Outputs |
 | JSON | `--json` | nie |
-| Odpowiedzi dla skryptów | `--yes` | nie: pytają okna dialogowe |
+| Odpowiedzi dla skryptów | `--yes` | nie: pytają okna |
 
 ## 11. Log profilu
 
@@ -1094,6 +2059,9 @@ pojawia się w logu innego.
 - **TUI** zapisuje to, co uruchamia (`tui: run flash hello_world on xiao-1`, `tui: monitor xiao-1`), przełączenie
   profilu (`tui: profile switched to lab`, w logu obu profili) i `board id shown on screen: NAZWA` bez
   identyfikatora.
+- **Pipeline** zapisuje swój start, każdy krok z tym, jak się skończył (`pipeline check: step 2 of 3, test: ok`), i
+  koniec. **Skrypt** zapisuje nazwę i liczbę argumentów, nigdy same argumenty: `script: hi.py (0 arguments)`.
+- **Monitor**, który czeka na swoją płytkę, zapisuje, kiedy zniknęła i kiedy wróciła.
 - **Notatki** płytek nigdy: tylko `board note changed: NAZWA`. Opisy ról też nie: tylko `role added: NAZWA`.
 - Rotacja według rozmiaru: `[log] max_kib` i `backups` w konfiguracji użytkownika.
 
@@ -1102,10 +2070,10 @@ pojawia się w logu innego.
 | Kod | Znaczenie |
 |---|---|
 | 0 | zrobione |
-| 1 | polecenie się nie udało: np. krok `familiar run` zakończył się błędem albo plik nie dostał zaufania |
+| 1 | polecenie się nie udało: np. krok `familiar run` albo pipeline'u zakończył się błędem, plik nie dostał zaufania albo zniknęła płytka monitora |
 | 2 | złe argumenty, nieznany profil, polecenie albo płytka, albo potrzebna odpowiedź bez terminala (`--yes`) |
 | 3 | brakuje pliku konfiguracji albo jest on błędny lub ma nowszy format |
-| 4 | zatrzymane po czasie z `--duration` |
+| 4 | zatrzymane po czasie z `--duration`; krok pipeline'u trwał dłużej niż jego `duration` |
 | 130 | zatrzymane przez Ctrl+C (jak w powłoce) |
 
 Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `familiar:`.
@@ -1118,14 +2086,36 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
   "chosen_by": "project folder",
   "profile_file": "/home/ty/.config/familiar/profiles/lab.toml",
   "user_config": null,
+  "mode": "cli",
   "project_config": "/home/ty/src/moj-projekt/familiar.toml",
   "project_trusted": true,
+  "pipelines_config": "/home/ty/src/moj-projekt/pipelines.toml",
+  "pipelines_trusted": true,
   "paths": {
     "builds": {"path": "/home/ty/src/moj-projekt/build", "from": "default"},
     "scripts": {"path": "/home/ty/src/moj-projekt/scripts", "from": "project"}
+  },
+  "user_paths": {
+    "save": {"path": "/home/ty/.local/share/familiar", "from": "default"},
+    "history": {"path": "/home/ty/.local/share/familiar", "from": "default"}
   }
 }
 ```
+
+- `null` oznacza, że czegoś nie ma, np. pliku, albo że projekt nie ma pipeline'ów (`pipelines_config`).
+- Z `--json` wyjście programów trafia na stderr, więc na stdout jest tylko wynik. Komunikaty błędów nie są w JSON:
+  sprawdzaj kod wyjścia.
+- Czasy w wynikach są w UTC (`2026-12-15T12:50:41+00:00`); listy dla ludzi pokazują czas komputera.
+- `board list` daje wiersz na każdą płytkę. `port` to port monitora albo pierwszy z portów, gdy nie wiadomo który; dla
+  płytki bez portu szeregowego to jej miejsce, `usb:3-6.2`. `ports` to wszystkie jej porty szeregowe, każdy z `port`,
+  `interface` (jego numer), `name`, `monitor` i `in_use`. `links` to połączone z nią urządzenia (`name`, `connected`), a
+  `main_connected` mówi, czy podłączone jest jej główne urządzenie USB.
+- `command create` daje treść wpisu (`text`), to, czy został zapisany (`written`), i ostrzeżenia (`warnings`).
+- `pipeline run` daje wiersz na każdy krok i płytkę: `status` to `ok`, `failed`, `stopped`, `interrupted`,
+  `disconnected` albo `not run`, a `saved` to plik z jego wyjściem. Kroki jednej grupy mają ten sam `number`. `inner` to
+  kroki pipeline'u, który krok uruchomił, inaczej `null`.
+- W `pipeline list` grupa to jeden tekst: `flash hub + flash node`.
+- W `pipeline history` każde uruchomienie ma swoje `run`, a `parent` to uruchomienie, którego było krokiem.
 
 ## 13. Typowe problemy
 
@@ -1139,11 +2129,21 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `format N is newer than this familiar knows` | Plik powstał dla nowszego familiar: zaktualizuj familiar. |
 | `unrecognized arguments: --profile` | Opcje globalne podaje się przed poleceniem ([opcje globalne](#4-opcje-globalne)). |
 | `... needs your answer: run it in a terminal, or add --yes` | Uruchom w terminalu albo dodaj `--yes`, jeśli ufasz plikowi ([zaufanie](#zaufanie)). |
-| `familiar.toml is not trusted: nothing was run` | Odpowiedziałeś nie. Sprawdź plik; uruchom ponownie, żeby znów dostać pytanie. |
+| `... is not trusted: nothing was run` | Odpowiedź brzmiała „nie”. Sprawdź plik; uruchom ponownie, żeby znów dostać pytanie. |
 | `unknown value {x}` | Polecenie używa wartości, której familiar nie zna, albo klucza innego zestawu ([wartości](#8-uruchamianie-poleceń)). |
 | `step N: program not found: X` | Program nie jest zainstalowany albo nie ma go w `PATH` (np. środowisko wirtualne nie jest aktywne). |
 | `the file exists already` (`--save PLIK`) | Podaj inną nazwę; familiar nigdy nie nadpisuje pliku. |
 | `no board type for USB 303a:1001` | Opisz typ dla tych identyfikatorów USB w `~/.config/familiar/board-types.toml` ([typy płytek](#typy-płytek)). |
+| `lsusb` pokazuje płytkę, a `familiar board list` nie | Płytka bez portu szeregowego wymaga typu z `serial_port = false` ([typy płytek](#typy-płytek)). Gdy nie widać jej też w `lsusb`: kabel tylko do ładowania nie ma linii danych. |
+| `... has several ports and none is set for the monitor` | `familiar board port NAZWA PORT --monitor` albo `--port` na jedno uruchomienie ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
+| `port ... set for the monitor, is not there now` | Jeden z kabli płytki jest odłączony; inny port, tym razem: `--port`. |
+| `... has no serial port` | Płytka nie ma monitora ani `{port}` dla polecenia: użyj `{probe}`. |
+| `the main USB device of ... is not connected` | `{probe}` to numer programatora na głównym urządzeniu płytki: podłącz ten kabel. |
+| Płytka jest na liście, choć jej gniazdo w hubie USB zostało wyłączone | Niektóre huby odcinają tylko zasilanie, bez linii danych, a płytka z drugim kablem działa dalej: wyjmij kabel. |
+| `DP initialisation failed` (OpenOCD, STM32) | Działający program przeszkadza w połączeniu: przytrzymaj wtedy procesor w resecie, tak jak `flash-stlink` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| `Failed to read memory` na końcu wgrywania (OpenOCD, STM32) | Zdarza się na STM32F429I-DISCO po udanym wgraniu: sprawdź kod wyjścia, 0 to sukces. |
+| `... in the command needs a shell` (New command) | Ujmij znak w pojedyncze cudzysłowy albo wpisz polecenie w pliku, z `shell = true` ([dodawanie polecenia](#dodawanie-polecenia)). |
+| `this name is used twice; nothing was written` | Projekt ma już polecenie o tej nazwie: podaj inną albo zmień tamto w pliku. |
 | `several unknown boards connected: give --port` | Wybierz płytkę przez `--port`; `familiar board list` pokazuje porty. |
 | `does not present itself` | Odczytaj jej identyfikator i podaj go w `--id` ([dodawanie płytek](#dodawanie-płytek)). |
 | `type 'x' is defined in ... too` | Ta sama nazwa typu w twoich typach płytek i w projekcie: zmień nazwę swojego. |
@@ -1174,7 +2174,24 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `... is running: wait until it ends` | Ta sama akcja już działa w tym TUI: jedna naraz. |
 | `group must be a name` | Litery, cyfry, `-` i `_`, np. `group = "checks"` ([grupy](#grupy)). |
 | `a note is one line of text` / `a note has at most 200 characters` | Jedna linia, bez tabulatorów i nowych linii, najwyżej 200 znaków ([notatki](#notatki)). |
-| `... no such folder` (`profile path`) | Najpierw utwórz katalog albo podaj właściwy. |
+| `... no such folder` (`profile path`, `config path`) | Najpierw utwórz katalog albo podaj właściwy. |
+| `no project configuration: familiar.toml here or above, ...` | Przejdź do katalogu projektu albo utwórz plik: `familiar config init` ([szybki start](#1-szybki-start)). |
+| `... is there already: nothing was changed` (`config init`) | W katalogu jest już `familiar.toml`: familiar nigdy go nie nadpisuje. |
+| `... names no file of pipelines` | Dodaj `pipelines = "pipelines.toml"` do `[project]` albo utwórz pierwszy przez `familiar pipeline create` ([pipeline'y](#pipeliney)). |
+| `... is there, but familiar.toml does not name it` | Dodaj `pipelines = "pipelines.toml"` do `[project]`. |
+| `pipeline x did not start: ...` | Dalej jest powód razem z krokiem. Cała lista: `familiar pipeline run x --dry-run`. |
+| `no connected board with the role x` | Podłącz płytkę z tą rolą albo ją nadaj: `familiar board role NAZWA x`. Płytka z nią jako rolą dodatkową liczy się tylko z `extra = true` w kroku. |
+| `duration is required: the step never ends by itself` | Podaj `duration` w kroku albo daj go na koniec. |
+| `unknown key 'x' for a step with ...` | Ten rodzaj kroku nie przyjmuje tego klucza; komunikat wymienia dozwolone ([pipeline'y](#pipeliney)). |
+| `not a step: ...` (`pipeline create`) | Zapisz krok jak w pliku, w pojedynczych cudzysłowach: `--step '{ run = "build" }'`. |
+| `board x is not connected any more` | Płytka nie wróciła w ciągu 10 sekund po poprzednim kroku: sprawdź kabel i uruchom ponownie. |
+| `... cannot be asked while other boards work` | Coś zajęło port, gdy kroki działały naraz: zamknij to i uruchom pipeline ponownie. |
+| `monitor: ... did not come back within 10s` | Płytki nie było dłużej niż czas z `--reconnect` albo z `[monitor] reconnect`. |
+| `[monitor] reconnect must be a time like 10s or 5m` | Popraw w `~/.config/familiar/config.toml`; żeby nie było limitu, usuń tę linię. |
+| `[save] folder must be a full path or start with ~` | Tak samo dla `[history] folder`: np. `folder = "~/logs/familiar"`. |
+| `written in a way familiar does not change` | Linia w pliku jest zapisana w nietypowy sposób: wpisz tam ręcznie to, co mówi komunikat. |
+| `several scripts are named 'x': ...; give the whole name` | Mają go dwa katalogi: `familiar script run KATALOG/x` ([skrypty](#skrypty)). |
+| `step N: cannot be started: ...` | Program jest, ale nie da się go uruchomić, np. nie ma prawa wykonania (`chmod +x`) albo skrypt nie ma linii `#!`. |
 
 ## 14. Testy
 
@@ -1188,3 +2205,16 @@ Każde uruchomienie mierzy też pokrycie (`pytest-cov`, z `[dev]`) i wypisuje li
 procentowego: pokryta linia to jeszcze nie sprawdzony wynik. Raport HTML: `python -m pytest --cov-report=html`
 (katalog `htmlcov/`). Każdy test działa we własnym tymczasowym katalogu domowym, więc nie dotyka twojej konfiguracji
 ani logów.
+
+## 15. Strona z dokumentacją
+
+Angielską dokumentację można też czytać jako stronę, z wyszukiwarką i opisem kodu. Powstaje z tych samych plików
+`.md` i z kodu źródłowego, w programie [Sphinx](https://www.sphinx-doc.org/) (BSD):
+
+```sh
+cd ImpFamiliar
+pip install -e ".[tui,docs]"          # [docs]: Sphinx, MyST-Parser i Furo
+sphinx-build -W doc build/site        # -W: ostrzeżenie, np. błędny link, jest błędem
+```
+
+Potem otwórz `build/site/index.html`. Nowy moduł trzeba dopisać na jednej ze stron `doc/code-*.md`; pilnuje tego test.

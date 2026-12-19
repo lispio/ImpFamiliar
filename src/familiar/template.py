@@ -12,6 +12,7 @@ def placeholders(template):
 
 
 def expand(template, values):
+    """The template with its values; their names were checked when the file was read, so each must be in values."""
     def value(m):
         if m[0] == "{{":
             return "{"

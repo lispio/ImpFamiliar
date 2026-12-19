@@ -1,0 +1,156 @@
+# SPDX-License-Identifier: Apache-2.0
+"""familiar command create: a new command at the end of the project configuration."""
+
+import json
+
+import pytest
+
+from familiar import actions, project, trust
+from familiar.cli import main
+from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
+
+LAB = """[familiar]
+format = "v1"
+
+[[commands]]
+name = "hello"   # a comment
+run = ["echo", "hello"]
+
+[[roles]]
+name = "node"
+# the end, without a new line"""
+
+
+@pytest.fixture
+def lab(home):
+    path = home / "work" / "familiar.toml"
+    path.write_text(LAB)
+    return path
+
+
+def cli(capfd, *argv):
+    code = main(list(argv))
+    out, err = capfd.readouterr()
+    return code, out, err
+
+
+def test_a_new_command_is_added_and_runs(capfd, lab):
+    code, out, err = cli(capfd, "command", "create", "say", "--group", "try", "--about", 'a "quoted" [help]',
+                         "--", "echo", "a b", "ż\\", "--", "-x")
+    assert code == EXIT_OK and "command 'say' added" in out and err == ""
+    assert lab.read_text().startswith(LAB + "\n")
+    found = project.load(lab).commands
+    assert list(found) == ["hello", "say"]
+    assert found["say"].group == "try" and found["say"].help == 'a "quoted" [help]' and not found["say"].board
+    assert found["say"].steps == (("echo", "a b", "ż\\", "--", "-x"),)
+    code, out, err = cli(capfd, "run", "say", "--yes")
+    assert code == EXIT_OK and "a b ż\\ -- -x" in out
+
+
+@pytest.mark.parametrize("options, run, board", [
+    ((), ("flash", "--port", "{port}"), True),
+    ((), ("flash", "--dev-id={probe}"), True),
+    (("--interrupts", "The board restarts."), ("flash",), True),
+    ((), ("build", "{builds}/app"), False),
+])
+def test_a_command_works_on_a_board_when_it_uses_one(capfd, lab, options, run, board):
+    assert cli(capfd, "command", "create", "new", *options, "--", *run)[0] == EXIT_OK
+    command = project.load(lab).commands["new"]
+    assert command.board is board and command.interrupts == (options[1] if options else None)
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("hello", "--", "echo"), "this name is used twice"),
+    (("a b", "--", "echo"), "name is required: letters, digits, - and _"),
+    (("new", "--group", "a b", "--", "echo"), "group must be a name"),
+    (("new", "--", "echo", "{nope}"), "unknown value {nope}"),
+    (("new", "--"), "give the command after --"),
+    (("new",), "give the command after --"),
+])
+def test_a_wrong_command_is_not_written(capfd, lab, argv, message):
+    code, out, err = cli(capfd, "command", "create", *argv)
+    assert code == EXIT_USAGE and message in err and out == ""
+    assert lab.read_text() == LAB
+
+
+def test_a_dry_run_shows_what_would_be_written(capfd, lab):
+    code, out, err = cli(capfd, "command", "create", "new", "--dry-run", "--", "echo", "a b")
+    assert code == EXIT_OK and 'run = ["echo", "a b"]' in out
+    data = json.loads(cli(capfd, "--json", "command", "create", "new", "--dry-run", "--", "echo")[1])
+    assert "[[commands]]" in data["text"] and not data["written"]
+    assert lab.read_text() == LAB
+
+
+def test_commands_written_in_another_way_are_left_alone(capfd, lab):
+    text = 'commands = [{ name = "one", run = ["true"] }]\n[familiar]\nformat = "v1"\n'
+    lab.write_text(text)
+    code, out, err = cli(capfd, "command", "create", "new", "--", "echo")
+    assert code == EXIT_CONFIG and "add this yourself" in err and lab.read_text() == text
+
+
+def test_a_port_written_in_the_command_is_a_warning_only(capfd, lab):
+    code, out, err = cli(capfd, "command", "create", "new", "--", "flash", "--port=/dev/ttyACM3")
+    assert code == EXIT_OK and "warning: /dev/ttyACM3 may be another board" in err
+    assert "new" in project.load(lab).commands
+
+
+def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):
+    ctx = open_ctx()
+    warnings = actions.command.create(ctx, "quiet", ["flash", "{port}"])["warnings"]
+    assert len(warnings) == 1 and "no question before" in warnings[0]
+    assert actions.command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")["warnings"] == []
+
+
+@pytest.mark.parametrize("arguments, told", [
+    (["--dev-id", "{port}"], True), (["--dev-id={port}"], True), (["--dev-id", "{probe}"], False),
+    (["--esp-device", "{port}"], False),
+])
+def test_the_port_in_place_of_the_programmer_is_a_warning(open_ctx, lab, arguments, told):
+    warnings = actions.command.create(open_ctx(), "put", ["west", "flash", *arguments], interrupts="It restarts.",
+                                      dry_run=True)["warnings"]
+    assert [w.startswith("--dev-id takes") for w in warnings] == [True] * told
+
+
+@pytest.mark.parametrize("text, run", [
+    ("west build -b 'a b' -- \"-DX=y z\"\n", ["west", "build", "-b", "a b", "--", "-DX=y z"]),
+    ("west flash \\\n  --esp-device {port}", ["west", "flash", "--esp-device", "{port}"]),
+    ("grep 'a|b $HOME' \"it's & <that>\" \\$5", ["grep", "a|b $HOME", "it's & <that>", "$5"]),
+])
+def test_a_command_is_read_as_the_terminal_does(text, run):
+    assert actions.command.read(text) == run
+
+
+def test_the_home_folder_is_put_in_as_the_shell_does(monkeypatch):
+    monkeypatch.setenv("HOME", "/home/me")
+    assert actions.command.read("ls ~/src '--at=~/src'") == ["ls", "/home/me/src", "--at=~/src"]
+
+
+@pytest.mark.parametrize("text, message", [
+    ("west build && west flash", "& in the command needs a shell"),
+    ("ls | wc -l", "| in the command needs a shell"),
+    ("echo $HOME", "$ in the command needs a shell"),
+    ('echo "$(date)"', "$ in the command needs a shell"),
+    ("echo one\necho two", "a second line in the command needs a shell"),
+    ("BOARD=x west build", "put env before it"),
+    ("echo 'one", "a quote in the command is not closed"),
+    ("  \n", "the command is empty"),
+])
+def test_what_only_a_shell_does_is_refused(text, message):
+    with pytest.raises(UsageError) as e:
+        actions.command.read(text)
+    assert message in str(e.value)
+
+
+def test_familiar_asks_about_the_file_changed_by_a_new_command(open_ctx, lab):
+    ctx = open_ctx(True)
+    actions.config.trust(ctx)
+    assert trust.is_trusted(ctx.profile, lab)
+    actions.command.create(ctx, "new", ["echo"])
+    assert not trust.is_trusted(ctx.profile, lab)
+
+
+def test_the_log_has_the_name_and_not_the_command(open_ctx, lab, home):
+    ctx = open_ctx()
+    actions.command.create(ctx, "new", ["echo", "SECRET"], about="PRIVATE")
+    text = "".join(f.read_text() for f in (home / "state").rglob("*.log"))
+    assert "command created: new" in text and "SECRET" not in text and "PRIVATE" not in text

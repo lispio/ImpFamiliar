@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from familiar import __version__, boards, log, paths, ports, tui
+from familiar import __version__, boards, history, log, paths, ports, tui
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
 
@@ -151,6 +151,43 @@ def test_config_check_shows_the_mode(capsys):
     assert json.loads(run(capsys, "--json", "config", "check")[1])["mode"] == "tui"
 
 
+def test_config_path_sets_the_folder_of_the_saves_and_clear_gives_the_default_again(capsys, home):
+    path = user_config("# mine\n")
+    logs = (home / "logs").resolve()
+    logs.mkdir()
+    code, out, err = run(capsys, "config", "path", "save", str(logs))
+    assert code == EXIT_OK and out.strip() == f"save folder: {logs} (from user config), for every profile"
+    assert "# mine" in path.read_text()
+    text = log.path_of("default").read_text()
+    assert "config path set: save" in text and str(logs) not in text  # the folder only with --debug
+    assert f"save folder:    {logs} (from user config)" in run(capsys, "config", "check")[1]
+    folders = json.loads(run(capsys, "--json", "config", "check")[1])["user_paths"]
+    assert folders == {"save": {"path": str(logs), "from": "user config"},
+                       "history": {"path": str(paths.data_dir()), "from": "default"}}
+    code, out, err = run(capsys, "config", "path", "save", "--clear")
+    assert code == EXIT_OK and out.strip() == f"save folder: {paths.data_dir()} (from default), for every profile"
+
+
+def test_another_history_folder_says_where_the_history_until_now_stays(capsys, home):
+    logs = (home / "logs").resolve()
+    logs.mkdir()
+    assert "stays" not in run(capsys, "config", "path", "history", str(logs))[1]  # no history yet
+    history.add("added", "desk", logs)
+    code, out, err = run(capsys, "config", "path", "history", "--clear")
+    assert code == EXIT_OK and f"stays where it was and is not shown any more: {logs / history.FILE}" in out
+    assert (logs / history.FILE).is_file()
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("save", "nope"), "no such folder"),
+    (("save",), "give a FOLDER, or --clear"),
+    (("save", ".", "--clear"), "give a FOLDER, or --clear"),
+])
+def test_config_path_is_checked(capsys, argv, message):
+    code, out, err = run(capsys, "config", "path", *argv)
+    assert code == EXIT_USAGE and message in err and not (paths.config_dir() / "config.toml").exists()
+
+
 def test_board_list_says_what_uses_a_port(capsys, monkeypatch):
     monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", None, "Espressif")])
     monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "picocom", False)])
@@ -170,6 +207,15 @@ def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
     user_config(f"[tui]\nboards_refresh = {value}\n")
     code, out, err = run(capsys, "profile", "list")
     assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
+
+
+def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):
+    assert open_ctx().reconnect == ""
+    user_config('[monitor]\nreconnect = "10s"\n')
+    assert open_ctx().reconnect == "10s"
+    user_config('[monitor]\nreconnect = "5"\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[monitor] reconnect must be a time like 10s or 5m" in err
 
 
 def test_board_note_and_board_list_with_it(capsys, monkeypatch):
