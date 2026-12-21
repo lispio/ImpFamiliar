@@ -8,8 +8,8 @@ from textual.widgets import Button, DataTable
 
 from familiar.errors import UsageError
 from familiar.tui.app import FamiliarApp
-from familiar.tui.board import BoardScreen
-from familiar.tui.dialogs import OptionsScreen
+from familiar.tui.dialogs.board import BoardScreen
+from familiar.tui.dialogs.common import OptionsScreen
 from familiar.tui.menu import MENUS, MenuScreen
 from familiar.tui.panels import Panel
 from familiar.tui.ui import TuiUi

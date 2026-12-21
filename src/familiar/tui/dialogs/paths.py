@@ -8,9 +8,9 @@ from typing import NamedTuple
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, OptionList, Static
 
-from ..actions.script import is_scripts
-from .dialogs import Dialog
-from .info import tilde
+from ...actions.script import is_scripts
+from ..info import tilde
+from .common import Dialog
 
 NEW_PATH = "+ new path"
 

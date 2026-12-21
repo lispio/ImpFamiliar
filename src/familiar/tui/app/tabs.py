@@ -2,7 +2,7 @@
 """The tabs and their tiles, for FamiliarApp: a new output, what is shown, the zoom, what the keys do with a tile and
 a tab (close, move, rename)."""
 
-from ..dialogs import TabNameScreen
+from ..dialogs.common import TabNameScreen
 from ..menu import TopBar
 from ..output import Output, TabOutput, Tile
 from ..tabs import FAILED, MAX_TABS, Tab

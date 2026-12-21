@@ -11,12 +11,12 @@ pytest.importorskip("textual")
 from textual.widgets import Button, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 
 from familiar import actions, boards, log, profiles  # noqa: E402
-from familiar.tui.dialogs import OutputsScreen, ProfileScreen  # noqa: E402
+from familiar.tui.dialogs.common import OutputsScreen, ProfileScreen  # noqa: E402
+from familiar.tui.dialogs.library import LibraryScreen  # noqa: E402
+from familiar.tui.dialogs.paths import PathScreen, PathsScreen  # noqa: E402
+from familiar.tui.dialogs.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
-from familiar.tui.library import LibraryScreen  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
-from familiar.tui.paths import PathScreen, PathsScreen  # noqa: E402
-from familiar.tui.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
 
 from data import GROUPED, PROJECT  # noqa: E402

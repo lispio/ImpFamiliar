@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The dialogs with a form: what is common to all of them (Dialog), and the ones of a profile, of the name of a tab, of
-the outputs and of the options of a run. The others are with what they are about: familiar.tui.board,
-familiar.tui.paths, familiar.tui.project, familiar.tui.new_command and familiar.tui.new_pipeline."""
+the outputs and of the options of a run. The others are with what they are about, in the modules next to this one:
+board, paths, project, library, new_command and new_pipeline."""
 
 import shlex
 
@@ -9,9 +9,9 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Input, SelectionList, Static
 
-from .. import runner
-from ..errors import FamiliarError
-from .window import Window
+from ... import runner
+from ...errors import FamiliarError
+from ..window import Window
 
 
 class Dialog(Window):

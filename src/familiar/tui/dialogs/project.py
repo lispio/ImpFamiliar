@@ -7,9 +7,9 @@ from textual.content import Content
 from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
-from .. import actions
-from .dialogs import Dialog
-from .info import Drawing, InfoScreen, Row, Section
+from ... import actions
+from ..info import Drawing, InfoScreen, Row, Section
+from .common import Dialog
 
 DEVICES = "Devices"
 

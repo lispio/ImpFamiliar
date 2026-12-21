@@ -7,8 +7,8 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, Input, OptionList, RadioButton, Static, TabbedContent, TextArea  # noqa: E402
 
-from familiar.tui.new_command import FLASH_STOPS, CommandScreen  # noqa: E402
-from familiar.tui.new_pipeline import PipelineScreen, StepScreen, WhatScreen  # noqa: E402
+from familiar.tui.dialogs.new_command import FLASH_STOPS, CommandScreen  # noqa: E402
+from familiar.tui.dialogs.new_pipeline import PipelineScreen, StepScreen, WhatScreen  # noqa: E402
 from familiar.tui.ui import ConfirmScreen  # noqa: E402
 
 from tui_helpers import drive, from_menu, open_board, panel, until  # noqa: E402

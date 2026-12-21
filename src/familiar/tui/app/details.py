@@ -3,8 +3,8 @@
 
 from ... import actions
 from ...errors import FamiliarError
-from ..board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
-                     history_screen)
+from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
+                             history_screen)
 from ..info import InfoScreen
 from ..panels import BoardsPanel, Panel, board_key, command_sections, is_port, script_details, script_path
 from ..pipeline import pipeline_sections

@@ -8,12 +8,12 @@ from textual.content import Content  # a text as it is: it may hold [ ]
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
-from .. import actions, boards
-from ..boards import NOTE_MAX
-from .dialogs import Dialog
-from .info import InfoScreen, Row, Section, tilde
-from .panels import board_state, has_parts, missing_parts
-from .pipeline import RUNS_SHOWN, run_rows
+from ... import actions, boards
+from ...boards import NOTE_MAX
+from ..info import InfoScreen, Row, Section, tilde
+from ..panels import board_state, has_parts, missing_parts
+from ..pipeline import RUNS_SHOWN, run_rows
+from .common import Dialog
 
 ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
             "ask": "none over USB: familiar asks which board it is (familiar board identify reads it)"}

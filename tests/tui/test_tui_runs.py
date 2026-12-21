@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 from textual.widgets import Button, Input, OptionList, Static  # noqa: E402
 
 from familiar import trust  # noqa: E402
-from familiar.tui.dialogs import TabNameScreen  # noqa: E402
+from familiar.tui.dialogs.common import TabNameScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402

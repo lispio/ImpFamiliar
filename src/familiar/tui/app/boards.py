@@ -4,7 +4,7 @@ the roles of the profile."""
 
 from ... import actions, boards, profiles
 from ...errors import FamiliarError
-from ..board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options
+from ..dialogs.board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options
 from ..info import InfoScreen, Row, tilde
 from ..panels import BoardsPanel, is_port
 from ..ui import ChooseScreen

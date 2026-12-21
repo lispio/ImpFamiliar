@@ -5,9 +5,9 @@ the command itself, pasted as it works in the terminal. What it says is checked 
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, RadioButton, RadioSet, Static, TextArea
 
-from .dialogs import Dialog
-from .info import tilde
-from .ui import ConfirmScreen
+from ..info import tilde
+from ..ui import ConfirmScreen
+from .common import Dialog
 
 KINDS = ("build", "flash", "other")
 FLASH_STOPS = "The board restarts with the new firmware: what runs on it stops."

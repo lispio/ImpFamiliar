@@ -15,12 +15,12 @@ from textual.widgets import (Button, Checkbox, Input, OptionList, Select, Static
                              Tabs)
 from textual.widgets.option_list import Option
 
-from .. import runner
-from ..errors import FamiliarError
-from ..pipeline import label
-from .dialogs import Dialog
-from .info import tilde
-from .ui import ConfirmScreen
+from ... import runner
+from ...errors import FamiliarError
+from ...pipeline import label
+from ..info import tilde
+from ..ui import ConfirmScreen
+from .common import Dialog
 
 OF_VARIANT = ("", "", False)  # in the place of a board: no role in the step, the one of its variant is used
 

@@ -8,8 +8,8 @@ from textual.content import Content
 from textual.widgets import Button, Input, OptionList, Static, TabbedContent, TabPane
 from textual.widgets.option_list import Option
 
-from .. import actions
-from .info import InfoScreen, Row, Section, tilde
+from ... import actions
+from ..info import InfoScreen, Row, Section, tilde
 
 KINDS = ("boards", "modules")
 NONE = {"boards": "no boards in your collection: add one in the panel Boards (a)",

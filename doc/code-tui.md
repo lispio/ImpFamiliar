@@ -42,16 +42,52 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.app.runs
 ```
 
-## tui.board
-
-```{eval-rst}
-.. automodule:: familiar.tui.board
-```
-
 ## tui.dialogs
 
 ```{eval-rst}
 .. automodule:: familiar.tui.dialogs
+```
+
+### tui.dialogs.common
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.common
+```
+
+### tui.dialogs.board
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.board
+```
+
+### tui.dialogs.project
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.project
+```
+
+### tui.dialogs.library
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.library
+```
+
+### tui.dialogs.paths
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.paths
+```
+
+### tui.dialogs.new_command
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.new_command
+```
+
+### tui.dialogs.new_pipeline
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.new_pipeline
 ```
 
 ## tui.info
@@ -66,28 +102,10 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.keys
 ```
 
-## tui.library
-
-```{eval-rst}
-.. automodule:: familiar.tui.library
-```
-
 ## tui.menu
 
 ```{eval-rst}
 .. automodule:: familiar.tui.menu
-```
-
-## tui.new_command
-
-```{eval-rst}
-.. automodule:: familiar.tui.new_command
-```
-
-## tui.new_pipeline
-
-```{eval-rst}
-.. automodule:: familiar.tui.new_pipeline
 ```
 
 ## tui.output
@@ -102,22 +120,10 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui.panels
 ```
 
-## tui.paths
-
-```{eval-rst}
-.. automodule:: familiar.tui.paths
-```
-
 ## tui.pipeline
 
 ```{eval-rst}
 .. automodule:: familiar.tui.pipeline
-```
-
-## tui.project
-
-```{eval-rst}
-.. automodule:: familiar.tui.project
 ```
 
 ## tui.tabs

@@ -15,9 +15,9 @@ from textual.widgets import Button, DataTable  # noqa: E402
 
 from familiar import __version__, trust  # noqa: E402
 from familiar.errors import UsageError  # noqa: E402
+from familiar.tui.dialogs.project import ProjectScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
-from familiar.tui.project import ProjectScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
 
 from data import CH, PROJECT  # noqa: E402

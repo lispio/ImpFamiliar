@@ -29,11 +29,11 @@ from textual.widgets import Footer, Static
 
 from ... import actions
 from ...errors import FamiliarError
+from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS
 from ..menu import MenuScreen, TopBar
 from ..panels import BoardsPanel, Panel, command_rows, script_path, script_rows, variant_rows
-from ..paths import NEW_PATH
 from ..pipeline import pipeline_rows, step_rows
 from ..tabs import MAX_TABS, Tab
 from ..ui import TuiUi

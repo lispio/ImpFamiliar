@@ -8,14 +8,14 @@ from pathlib import Path
 
 from ... import __version__, actions, config, context, log, profiles, project
 from ...errors import FamiliarError
-from .. import library
-from ..dialogs import OutputsScreen, ProfileScreen
+from ..dialogs import library
+from ..dialogs.common import OutputsScreen, ProfileScreen
+from ..dialogs.new_command import CommandScreen
+from ..dialogs.new_pipeline import PipelineScreen
+from ..dialogs.paths import PathsScreen, PathScreen, path_rows
+from ..dialogs.project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from ..info import InfoScreen, Row, Section, tilde
-from ..new_command import CommandScreen
-from ..new_pipeline import PipelineScreen
 from ..panels import Panel
-from ..paths import PathsScreen, PathScreen, path_rows
-from ..project import NewProjectScreen, ProjectScreen, device_sections, project_sections
 from ..ui import ChooseScreen, ConfirmScreen, TuiUi
 
 
