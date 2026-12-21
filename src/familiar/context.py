@@ -19,7 +19,7 @@ MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 class Options:
     """What one run is opened with, from the command line or from a view of the TUI."""
 
-    profile: str | None = None  # --profile; None: chosen as familiar profile list describes
+    profile: str | None = None  # --profile; None: chosen as familiar.profiles says
     config: str | None = None  # --config FILE
     path_flags: list | None = None  # --path NAME=DIR, as given
     debug: bool = False  # --debug: identifiers in the log
@@ -27,6 +27,8 @@ class Options:
 
 @dataclass
 class Context:
+    """What every action gets (open_context). The TUI gives each action a copy with a Ui of its own."""
+
     profile: str
     chosen_by: str
     profile_data: dict
@@ -38,10 +40,13 @@ class Context:
     json: bool  # the CLI's --json: results as JSON
     debug: bool
     warn_after: int | None = None  # seconds; a save that may be longer gets a warning; None: no warning
+    save_folder: Path | None = None  # [save] folder: where a save without a file goes; None: the data folder
+    history_folder: Path | None = None  # [history] folder: where the history of the boards is; None: the data folder
     flag_paths: dict = None  # --path NAME=DIR of this run, as given
     cwd: Path = None
     ui: object = field(default_factory=ui.TerminalUi)  # questions, notices, output, stop
     mode: str = MODES[0]  # [familiar] mode of the user configuration
+    reconnect: str = ""  # [monitor] reconnect: how long a monitor that connects again waits, e.g. "10s"; "": no limit
     boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
 
     def emit(self, data, text):
@@ -49,10 +54,14 @@ class Context:
         print(json.dumps(data, indent=2) if self.json else text)
 
 
+def user_file():
+    return paths.config_dir() / USER_FILE
+
+
 def _user_config():
-    path = paths.config_dir() / USER_FILE
+    path = user_file()
     if not path.is_file():
-        return {"familiar": {"format": config.FORMAT}}, None
+        return {"familiar": {"format": config.FORMAT_TEXT}}, None
     return config.load(path, "user"), path
 
 
@@ -104,6 +113,29 @@ def _warn_after(user, user_path):
         raise ConfigError(f'{user_path}: [save] warn_after must be a time like 24h or 2d, or "off"') from None
 
 
+def _folder(user, user_path, table):
+    """folder of a table ([save], [history]) as a Path (~ expanded), or None when it is not set."""
+    text = user.get(table, {}).get("folder")
+    if text is None:
+        return None
+    folder = Path(text).expanduser()
+    if not folder.is_absolute():
+        raise ConfigError(f'{user_path}: [{table}] folder must be a full path or start with ~, e.g. "~/logs/familiar"')
+    return folder
+
+
+def _reconnect(user, user_path):
+    text = user.get("monitor", {}).get("reconnect")
+    if text is None:
+        return ""
+    try:
+        runner.parse_duration(text)
+    except UsageError:
+        raise ConfigError(f"{user_path}: [monitor] reconnect must be a time like 10s or 5m; without it a monitor waits "
+                          "for its board without a limit") from None
+    return text
+
+
 def _boards_refresh(user, user_path):
     text = user.get("tui", {}).get("boards_refresh", BOARDS_REFRESH)
     try:
@@ -127,6 +159,9 @@ def parse_path_flags(flags):
 
 
 def open_context(options, environ=None, cwd=None):
+    """The Context of one run: the user configuration, then the profile (chosen with it), then the project (named in
+    the profile, or the nearest one), then the log of the profile. One of them that is wrong is a ConfigError
+    here, before the command starts; as the log is opened last, nothing is in it then."""
     environ = os.environ if environ is None else environ
     cwd = Path.cwd() if cwd is None else Path(cwd)
     user, user_path = _user_config()
@@ -140,7 +175,9 @@ def open_context(options, environ=None, cwd=None):
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
-    boards_refresh = _boards_refresh(user, user_path)
+    save_folder, history_folder = _folder(user, user_path, "save"), _folder(user, user_path, "history")
+    reconnect, boards_refresh = _reconnect(user, user_path), _boards_refresh(user, user_path)
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
-                   options.debug, warn_after, flag_paths, cwd, mode=mode, boards_refresh=boards_refresh)
+                   options.debug, warn_after, save_folder, history_folder, flag_paths, cwd, mode=mode,
+                   reconnect=reconnect, boards_refresh=boards_refresh)

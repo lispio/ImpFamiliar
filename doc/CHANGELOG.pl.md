@@ -8,6 +8,103 @@ Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag g
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
 
+## Unreleased
+
+Pipeline'y, karta projektu, biblioteka, historie i monitor, który czeka na swoją płytkę; płytki innych producentów, z
+kilkoma portami albo bez portu; polecenia dodawane bez pisania w pliku; TUI robi teraz prawie wszystko, co wiersz
+poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
+
+### Dodane
+
+- **Płytki z kilkoma portami, z dwoma kablami albo bez portu szeregowego:** każda to jedna płytka.
+  `familiar board port` (port monitora, twoje nazwy portów), `board link` i `board unlink` (drugi kabel, przejściówka
+  USB-UART), `--port 04` albo `--port logs`; `monitor_port` i `serial_port` w typie płytki.
+- **`{probe}` w poleceniu:** numer seryjny USB płytki, dzięki któremu J-Link i ST-LINK trafiają we właściwą z kilku.
+  familiar pokazuje `{probe}`, a nie numer.
+- **`familiar command create NAZWA -- POLECENIE`:** nowe polecenie na końcu `familiar.toml`; reszta zostaje bez zmian.
+- Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
+  płytki](tested-boards.pl.md)).
+- Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego
+  producenta USB.
+- **Pipeline'y:** polecenia, skrypty i monitor jedno po drugim, pod jedną nazwą, w osobnym pliku (`pipelines.toml`,
+  wskazany w `[project]`). `familiar pipeline list`, `pipeline run NAZWA` (pyta raz, przed pierwszym krokiem),
+  `pipeline create NAZWA --step KROK`, `pipeline history`. Krok działa na każdej podłączonej płytce ze swoją rolą;
+  `parallel`, `delay`, `duration`, `{saved}` i pipeline uruchamiany przez inny.
+- **`familiar config init [KATALOG]`:** nowy `familiar.toml` z jednym działającym poleceniem i przykładami reszty. Plik,
+  który już jest, nigdy nie jest zmieniany.
+- **Karta projektu:** `familiar project [URZĄDZENIE]`, `--notes`; `name`, `help` i `notes` w `[project]`, `[[docs]]`,
+  `[[devices]]` z częściami i rysunkami połączeń.
+- **Biblioteka:** `familiar library [NAZWA]`: twoje płytki i moduły ze wszystkich twoich projektów i to, gdzie są
+  używane.
+- **Historia płytek:** `familiar board history [NAZWA]`; `familiar board list` pokazuje ostatnie uruchomienie na każdej
+  płytce.
+- **Monitor czeka na swoją płytkę:** `familiar board monitor --reconnect [CZAS]`; `[monitor] reconnect` w konfiguracji
+  użytkownika to najdłuższe czekanie. Przerwa jest oznaczona w zapisanym pliku.
+- Kilka katalogów skryptów: każda ścieżka o nazwie zaczynającej się od `scripts_`; `familiar script run KATALOG/NAZWA`.
+- Własne katalogi na zapisane wyjścia i historie: `[save] folder` i `[history] folder` w konfiguracji użytkownika;
+  `familiar config path save|history KATALOG` / `--clear`.
+- Dokumentacja jako strona, z opisem kodu (dodatek `[docs]`), po angielsku.
+- Przykład `examples/zephyr-samples`: karta projektu, notatki i pipeline.
+
+W TUI:
+
+- Nowy pasek na górze: jedno menu (`F2`), karty i stan: profil, projekt, liczba podłączonych płytek i działających
+  akcji.
+- Panele Scripts i Pipelines (`c`), obok Commands; New pipeline w menu Project.
+- Uruchomienia i monitory z opcjami (`R`, `o`): argumenty po `--`, `--save`, `--duration`, restart na początku.
+- Kafle w kartach: `0` do `9` pokazują kartę, `t` przenosi kafel, `z` go powiększa, `X` zamyka zakończone. Pipeline ma
+  swoją kartę.
+- Projekt, biblioteka, historie (`h`), usuwanie wyników, ścieżki, sprawdzenie konfiguracji, doctor; Create a
+  configuration, Create a profile; Rename w szczegółach płytki.
+- New command: polecenie wklejone tak, jak działa w terminalu, w menu Project i w szczegółach płytki.
+- Porty płytki jako wiersze (`▸`, strzałki w prawo i w lewo); Ports i Link with a board w szczegółach płytki.
+- Dodanie płytki, która się nie przedstawia, z jej identyfikatorem; Read id odczytuje go po twoim „tak”.
+
+### Zmienione
+
+- **Nie ma już klawisza `v` w TUI:** wyjście jest zawsze w kaflach.
+- Inna akcja na płytce nie zatrzymuje już jej monitora w TUI: monitor oddaje port i po niej działa dalej. Monitor w
+  innym terminalu jest nadal zatrzymywany, po twoim „tak”.
+- Programy uruchamiane przez TUI nie dostają wejścia: skrypt, który o coś pyta, uruchom w terminalu.
+- Po starcie TUI aktywny jest panel Commands.
+- `familiar config check` pokazuje plik pipeline'ów oraz katalogi `save` i `history`; `familiar config trust` pyta też o
+  plik pipeline'ów.
+- Płytka z kilkoma portami to jeden wpis w `board list` (także z `--json`), a nie osobny dla każdego portu. Gdy żaden z
+  nich nie jest ustawiony dla monitora, familiar pyta który.
+- Panel Boards ma inne kolumny: nazwa, rola, port, ostatnie uruchomienie, notatka, typ.
+- JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
+  `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
+  `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`).
+  Dotychczasowe pola zostają bez zmian.
+
+### Poprawione
+
+- Zatrzymanie (`s`, Ctrl+C, `--duration`) kończy też programy uruchomione przez program (`west` uruchamia `esptool`).
+  Wcześniej działały dalej i trzymały port płytki.
+- Program, którego nie da się uruchomić (brak prawa wykonania, skrypt bez `#!`), daje komunikat, a nie traceback.
+- Przy uszkodzonym pliku zaufania familiar pyta od nowa, zamiast pokazać traceback.
+- `board rename` i `board remove` niczego nie zmieniają, gdy plik któregoś profilu jest uszkodzony. Wcześniej płytka
+  miała nową nazwę, a część jej ról starą.
+- Emoji w opisie roli albo w ścieżce nie psuje już pliku profilu.
+- Dwa zapisy tego samego polecenia w jednej sekundzie: drugi dostaje `-2` na końcu nazwy zamiast błędu.
+- W TUI: uszkodzony plik profilu już go nie kończy; podwójne kliknięcie w oknie nie robi już niczego dwa razy ani nie
+  kończy TUI błędem; tekst w `[ ]` (notatka, argument) jest pokazywany tak, jak jest; rzadki błąd przy zamykaniu.
+
+### Zgodność
+
+- familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
+  `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
+  0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe`.
+- familiar 0.0.3 odrzuca też polecenie z `{probe}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
+  którym ustawiono port albo połączono urządzenie.
+
+### Znane ograniczenia
+
+- Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
+- `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
+- Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
+  seryjnego (np. CH340).
+
 ## v0.0.3 — 2026-12-10
 
 Własne role, z tym, co znaczą, i role dodatkowe płytki, w wierszu poleceń i w TUI; Twister w przykładzie.
@@ -112,7 +209,8 @@ notatki o płytkach, katalogi profilu. Opisane w [pierwszych krokach](getting-st
 - TUI jeszcze nie robi, w wierszu poleceń: `board rename`, `board identify`, dodanie płytki, która się nie
   przedstawia, `output`, `script`, `config check`, `doctor` oraz `--save`, `--duration`, `--yes` i argumenty po
   `--` przy uruchomieniu.
-- TUI jest częściowo sprawdzone na prawdziwych płytkach: dwie XIAO ESP32-C6 naraz ([sprawdzone płytki](tested-boards.pl.md)).
+- TUI jest częściowo sprawdzone na prawdziwych płytkach: dwie XIAO ESP32-C6 naraz ([sprawdzone
+  płytki](tested-boards.pl.md)).
 
 ## v0.0.1 — 2026-12-09
 

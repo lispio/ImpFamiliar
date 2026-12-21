@@ -2,9 +2,10 @@
 # ImpFamiliar: Zephyr samples on a Seeed XIAO ESP32-C6.
 #
 # Samples of Zephyr are known to work, so when something fails here, look at familiar or at this file first, not
-# at the code on the board. To use it: copy this file into a folder of its own inside your west workspace (west
-# finds its workspace from the current folder), e.g. ~/src/familiar-samples/familiar.toml, next to ~/src/zephyr.
+# at the code on the board. To use it: copy the files of this folder into a folder of its own inside your west
+# workspace (west finds its workspace from the current folder), e.g. ~/src/familiar-samples, next to ~/src/zephyr.
 #
+#   familiar project                      # what this project is
 #   familiar run                          # the commands
 #   familiar run talk                     # a quick check: no board, no build
 #   familiar run build hello_world        # build into build/hello_world
@@ -15,12 +16,29 @@
 #   familiar role list                    # the roles, and the boards with each
 #   familiar run flash hello_world --role sample
 #   familiar board monitor --role sample --reset
+#   familiar pipeline run check --dry-run # what it would run, and on which boards
 #   familiar run twister -- -s sample.basic.helloworld   # one Twister scenario (--only-failed: the failed again)
 #
 # Guide: doc/getting-started.md of ImpFamiliar.
 
 [familiar]
 format = "v1"
+
+# The card of the project (familiar project), all of it optional. Its notes are a text file next to this one.
+[project]
+name = "Zephyr samples"
+help = "samples of Zephyr on a XIAO ESP32-C6: a check of the tools and of the board"
+notes = "notes.txt"
+pipelines = "pipelines.toml"   # these commands one after another: familiar pipeline list
+
+[[docs]]
+name = "ImpFamiliar"
+link = "https://github.com/lispio/ImpFamiliar"
+
+[[devices]]
+name = "xiao"
+help = "the board alone, on USB"
+board = "Seeed Studio XIAO ESP32-C6"
 
 # workdir: the folder of this file (the default). The builds go to build/ in it.
 [paths]

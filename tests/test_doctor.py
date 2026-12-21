@@ -62,6 +62,7 @@ run = "ls | wc -l"
 
 @pytest.fixture
 def lab(home, monkeypatch):
+    """The project. The list is what is connected, nothing at first: a test adds to it."""
     (home / "work" / "familiar.toml").write_text(LAB)
     connected = []
     monkeypatch.setattr(boards, "scan", lambda: list(connected))
@@ -162,6 +163,12 @@ def test_ports_and_boards(capfd, lab, home, monkeypatch):
         ("warning", "/dev/ttyUSB0: no board type for USB 1a86:7523")]
     profiles.set_role("default", "desk", "nexus")
     assert ("info", "board desk has no role in profile default") not in of(findings(capfd), "boards")
+
+
+def test_a_linked_device_needs_no_type(capfd, lab, home):
+    lab += [ESP, CH]
+    boards.save({"desk": boards.Board("desk", "esp", ESP.serial, links=(boards.Link("uart", CH.vid, CH.pid),))})
+    assert not any("no board type" in message for _, message in of(findings(capfd), "boards"))
 
 
 def test_roles_the_project_does_not_have_are_warned_about(capfd, lab, home):

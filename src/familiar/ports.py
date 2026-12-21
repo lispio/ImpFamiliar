@@ -47,7 +47,8 @@ def holders(device, proc=PROC):
 
 
 def stop(holder):
-    """Ask a familiar monitor to end (as Ctrl+C would), and wait until it is gone."""
+    """Ask a familiar monitor to end (as Ctrl+C would), and wait until it is gone: whether it is, after STOP_WAIT_S at
+    most."""
     try:
         os.kill(holder.pid, signal.SIGINT)
     except ProcessLookupError:

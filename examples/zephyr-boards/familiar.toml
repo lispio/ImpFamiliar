@@ -1,0 +1,185 @@
+# SPDX-License-Identifier: Apache-2.0
+# ImpFamiliar: Zephyr samples on boards of several makers, one variant for each board.
+#
+# A first project with one board: examples/zephyr-samples. This one shows what changes with more of them: building is
+# one command for all, and flashing one command for each way to do it (esptool, J-Link, ST-LINK).
+# To use it: copy the files of this folder into a folder of its own inside your west workspace, e.g.
+# ~/src/familiar-boards, next to ~/src/zephyr. What to install first: notes.txt (familiar project --notes).
+#
+#   familiar board add nordic-1               # the connected board goes into your collection
+#   familiar board role nordic-1 nrf5340      # its role: which of these boards it is
+#   familiar run build nrf5340                # build into build/nrf5340
+#   familiar run flash-jlink nrf5340 --role nrf5340
+#   familiar board monitor --role nrf5340
+#   familiar pipeline run all --dry-run       # every board at once: what it would run, and on which boards
+#
+# A board you do not have: leave it out of the pipelines; the rest here does no harm.
+# Guide: doc/getting-started.md of ImpFamiliar.
+
+[familiar]
+format = "v1"
+
+[project]
+name = "Zephyr boards"
+help = "samples of Zephyr on boards of several makers: ESP32, Nordic, STM32"
+notes = "notes.txt"
+pipelines = "pipelines.toml"
+
+[[docs]]
+name = "ImpFamiliar"
+link = "https://github.com/lispio/ImpFamiliar"
+
+[[docs]]
+name = "Boards of Zephyr"
+link = "https://docs.zephyrproject.org/latest/boards/index.html"
+
+[paths]
+zephyr = "../zephyr"   # the zephyr folder of the workspace; another place: [paths] in the profile, or --path
+
+# One variant for each board. west_board: its name in Zephyr (west boards lists them). role: the board it is built for;
+# flashing it to a board with another role is a warning first. The sample synchronization writes a line every half a
+# second, so a monitor opened at any time shows something.
+[[variants.board]]
+name = "xiao"
+help = "Seeed Studio XIAO ESP32-C6: synchronization"
+west_board = "xiao_esp32c6/esp32c6/hpcore"
+path = "samples/synchronization"
+role = "xiao"
+
+[[variants.board]]
+name = "esp32s3"
+help = "ESP32-S3-DevKitC-1: synchronization"
+west_board = "esp32s3_devkitc/esp32s3/procpu"
+path = "samples/synchronization"
+role = "esp32s3"
+
+[[variants.board]]
+name = "nrf5340"
+help = "Nordic nRF5340 DK, the application core: synchronization"
+west_board = "nrf5340dk/nrf5340/cpuapp"
+path = "samples/synchronization"
+role = "nrf5340"
+
+[[variants.board]]
+name = "nrf52840"
+help = "Nordic nRF52840 DK: synchronization"
+west_board = "nrf52840dk/nrf52840"
+path = "samples/synchronization"
+role = "nrf52840"
+
+[[variants.board]]
+name = "stm32"
+help = "STM32F429I-DISCO: blinky (the board has no serial port: the LED shows that it works)"
+west_board = "stm32f429i_disc1"
+path = "samples/basic/blinky"
+role = "stm32"
+
+[[commands]]
+name = "build"
+group = "build"
+help = "build the sample of a board into build/<board>"
+variant = "board"
+output = "{builds}/{board.name}"
+run = ["west", "build", "-p", "auto", "-b", "{board.west_board}", "-d", "{builds}/{board.name}",
+       "{zephyr}/{board.path}"]
+
+# {port}: the serial port of the board; esptool flashes through it.
+[[commands]]
+name = "flash-esp"
+group = "flash"
+help = "flash an ESP32 board through its serial port: xiao, esp32s3"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.bin"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--esp-device", "{port}"]
+
+# {probe}: the USB serial number of the programmer on the board, so the right one is used when several are connected.
+[[commands]]
+name = "flash-jlink"
+group = "flash"
+help = "flash a Nordic board through its J-Link: nrf5340, nrf52840"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "jlink", "--dev-id", "{probe}"]
+
+# The openocd.cfg of this board in Zephyr does not read --dev-id, so the number goes in a command of OpenOCD. The second
+# one holds the processor in reset while OpenOCD connects: without it a running program may make that fail ("DP
+# initialisation failed").
+[[commands]]
+name = "flash-stlink"
+group = "flash"
+help = "flash the STM32F429I-DISCO through its ST-LINK: stm32"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "openocd",
+       "--cmd-pre-init", "adapter serial {probe}",
+       "--cmd-pre-init", "reset_config srst_only srst_nogate connect_assert_srst"]
+
+# How familiar recognises each board over USB (lsusb shows vid:pid). It has nothing to do with building.
+[[types]]
+name = "xiao-esp32c6"
+help = "Seeed Studio XIAO ESP32-C6 (built-in USB JTAG/serial)"
+vid = "303a"
+pid = "1001"
+id = "usb-serial"
+reset = "rts"
+
+# The socket COM. The socket USB is another USB device, of the processor itself: link it with the board if you use it
+# (familiar board link BOARD PORT --name usb).
+[[types]]
+name = "esp32s3-devkitc"
+help = "ESP32-S3-DevKitC-1, the socket COM"
+vid = "1a86"
+pid = "55d3"
+id = "usb-serial"
+monitor_port = "00"
+
+# One USB device with three serial ports; the application core writes to 04.
+[[types]]
+name = "nrf5340dk"
+help = "Nordic nRF5340 DK (J-Link)"
+vid = "1366"
+pid = "1065"
+id = "usb-serial"
+monitor_port = "04"
+
+[[types]]
+name = "nrf52840dk"
+help = "Nordic nRF52840 DK (J-Link)"
+vid = "1366"
+pid = "1025"
+id = "usb-serial"
+
+# No serial port: familiar finds it only because this type says so.
+[[types]]
+name = "stm32f429i-disc1"
+help = "STM32F429I-DISCO (ST-LINK/V2, no serial port)"
+vid = "0483"
+pid = "3748"
+id = "usb-serial"
+serial_port = false
+
+[[roles]]
+name = "xiao"
+help = "a XIAO ESP32-C6"
+
+[[roles]]
+name = "esp32s3"
+help = "an ESP32-S3-DevKitC-1"
+
+[[roles]]
+name = "nrf5340"
+help = "an nRF5340 DK"
+
+[[roles]]
+name = "nrf52840"
+help = "an nRF52840 DK"
+
+[[roles]]
+name = "stm32"
+help = "an STM32F429I-DISCO"

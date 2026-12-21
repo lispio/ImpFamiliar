@@ -1,0 +1,21 @@
+WHAT TO INSTALL FIRST (familiar does not install anything)
+  Compilers, with setup.sh of the Zephyr SDK, one for each family:
+    ./setup.sh -t riscv64-zephyr-elf                      XIAO ESP32-C6
+    ./setup.sh -t xtensa-espressif_esp32s3_zephyr-elf     ESP32-S3
+    ./setup.sh -t arm-zephyr-eabi                         Nordic, STM32
+  Modules of Zephyr: hal_espressif; hal_nordic and cmsis_6; hal_stm32 and cmsis_6.
+    In the west.yml of your workspace (then west update), or in folders of their own:
+    export ZEPHYR_EXTRA_MODULES="/path/hal_nordic;/path/cmsis_6;/path/hal_stm32"
+  Programs for flashing: esptool; J-Link Software of SEGGER (JLinkExe); OpenOCD (in the host tools of the SDK).
+  The right to use the programmers: udev rules of J-Link and of OpenOCD (60-openocd.rules).
+
+THE SOCKETS
+  ESP32-S3-DevKitC-1: COM for flashing and the monitor; USB leads to the processor.
+  nRF5340 DK: the socket of the J-Link, not "nRF USB".
+
+THE BOARD IS NOT ON THE LIST
+  lsusb shows it, familiar does not: a board without a serial port needs a type with serial_port = false.
+  A cable only for charging has no data lines.
+
+STM32: "Failed to read memory" AT THE END OF A FLASH
+  Seen on the STM32F429I-DISCO after a flash that worked: the exit code was 0 and the LED blinked.

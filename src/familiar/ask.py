@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Asking the user before something that needs their decision.
+"""Asking the user in the terminal before something that needs their decision (the TUI has dialogs of its own).
 
 In a terminal familiar asks and waits for y. Without a terminal (a script, a pipe) it never decides for the user:
 the action needs --yes, given on purpose, or it is refused.
@@ -11,6 +11,7 @@ from .errors import UsageError
 
 
 def confirm(question, yes=False, stdin=None, stderr=None):
+    """Whether the user says y or yes; anything else, also only Enter, is a no. yes: answered already (--yes)."""
     stdin = sys.stdin if stdin is None else stdin
     stderr = sys.stderr if stderr is None else stderr
     if yes:

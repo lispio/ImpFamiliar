@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
 import io
 import json
+import os
 import re
 import stat
 import threading
 import time
+from datetime import datetime
+from pathlib import Path
 
 import pytest
 
 from familiar import log, paths, runner, trust
+from familiar.actions import running
 from familiar.cli import main
 from familiar.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
                              UsageError)
@@ -109,9 +113,47 @@ def test_duration_stops_the_program(tmp_path):
     assert "never" not in out
 
 
+def _ended(pid):
+    """Whether a process ends within a moment (a killed one may need it)."""
+    for _ in range(20):
+        try:
+            if Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] == "Z":
+                return True
+        except OSError:
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_a_stop_ends_also_the_programs_the_program_has_started(tmp_path):
+    started = time.monotonic()
+    result, out, saved = run_saved([["sh", "-c", "sleep 30 & echo $!; wait"]], tmp_path, duration=1)
+    assert result.status == "stopped"
+    assert time.monotonic() - started < 1 + runner.STOP_WAIT_S  # they were asked, so nothing waits for the kill
+    assert _ended(int(out))
+
+
+def test_a_started_program_that_does_not_want_to_end_is_killed(tmp_path, monkeypatch):
+    monkeypatch.setattr(runner, "STOP_WAIT_S", 0.5)
+    stubborn = "(trap '' TERM; exec sleep 30) & echo $!; wait"  # exec keeps the ignored signal
+    result, out, saved = run_saved([["sh", "-c", stubborn]], tmp_path, duration=1)
+    assert result.status == "stopped" and _ended(int(out))
+
+
 def test_missing_program(tmp_path):
     with pytest.raises(FamiliarError, match="step 1: program not found: no-such-program-here"):
         runner.run([["no-such-program-here"]], tmp_path)
+
+
+def test_a_program_that_cannot_be_started_is_an_error_with_the_reason(tmp_path):
+    script = tmp_path / "script"
+    script.write_text("echo never\n")
+    script.chmod(0o644)
+    with pytest.raises(FamiliarError, match="step 1: cannot be started: .*/script \\(Permission denied\\)"):
+        runner.run([[str(script)]], tmp_path)
+    script.chmod(0o755)  # it may run now, but nothing says with what: no #!
+    with pytest.raises(FamiliarError, match="step 1: cannot be started: .*/script \\(Exec format error\\)"):
+        runner.run([[str(script)]], tmp_path)
 
 
 def test_without_a_save_file_the_program_writes_to_the_terminal_itself(tmp_path, capfd):
@@ -246,6 +288,38 @@ def test_warn_after_is_checked(capfd, lab):
     assert code == EXIT_CONFIG and "[save] warn_after must be a time like 24h or 2d" in err
 
 
+def test_save_folder_takes_a_save_without_a_file_to_its_profile_folder(capfd, lab, home):
+    write_user_config(f'[save]\nfolder = "{home / "logs"}"\n')
+    assert cli(capfd, "run", "hello", "--yes", "--save")[0] == EXIT_OK
+    [saved] = (home / "logs" / "default").iterdir()
+    assert saved.name.startswith("hello-") and stat.S_IMODE(saved.stat().st_mode) == 0o600
+    assert not (paths.data_dir() / "default").exists()
+    target = home / "out.log"
+    assert cli(capfd, "run", "hello", "--yes", "--save", str(target))[0] == EXIT_OK  # a file given: there
+    assert target.is_file() and len(list((home / "logs" / "default").iterdir())) == 1
+
+
+def test_saves_of_the_same_second_have_names_of_their_own(open_ctx, monkeypatch):
+    class Frozen(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 14, 15, 30, 0)
+
+    monkeypatch.setattr(running, "datetime", Frozen)
+    ctx, names = open_ctx(), []
+    for _ in range(3):
+        path = running.save_path(ctx, ("talk", None), "")
+        path.touch()
+        names.append(path.name)
+    assert names == [f"talk-2026-12-14T15-30-00{end}.log" for end in ("", "-2", "-3")]
+
+
+def test_save_folder_is_a_full_path(capfd, lab):
+    write_user_config('[save]\nfolder = "logs"\n')
+    code, out, err = cli(capfd, "run")
+    assert code == EXIT_CONFIG and "[save] folder must be a full path or start with ~" in err
+
+
 def write_user_config(text):
     path = paths.config_dir() / "config.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -314,6 +388,23 @@ def test_a_stop_given_before_runs_nothing(tmp_path):
 
 def test_without_a_stop_the_time_limit_still_ends_it(tmp_path):
     assert runner.run([["sleep", "30"]], tmp_path, duration=0.3, stop=threading.Event()).status == "stopped"
+
+
+def test_not_direct_a_program_has_no_input_and_takes_nothing_from_the_terminal(tmp_path):
+    read_end, write_end = os.pipe()
+    os.write(write_end, b"keys of the view\n")
+    before = os.dup(0)
+    os.dup2(read_end, 0)  # the input of the tests is now a pipe with a line waiting, as a terminal
+    try:
+        out = io.BytesIO()
+        step = ["sh", "-c", "read line || line=nothing; echo \"$line\""]
+        assert runner.run([step], tmp_path, out=out, direct=False).status == "ok"
+        assert out.getvalue() == b"nothing\n"
+        assert os.read(read_end, 100) == b"keys of the view\n"  # still there
+    finally:
+        os.dup2(before, 0)
+        for fd in (before, read_end, write_end):
+            os.close(fd)
 
 
 def test_not_direct_the_output_comes_through_the_pipe_without_a_save(tmp_path, capfd):
