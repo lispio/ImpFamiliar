@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The data that several test files use: ports put in place of the real ones, and a project with commands to run."""
+"""The data that several test files use: ports put in place of the real ones, and the projects of the tests."""
 
 from familiar import boards
 
@@ -62,3 +62,82 @@ name = "nexus"
 [[roles]]
 name = "node"
 '''
+
+
+# --- the TUI tests ------------------------------------------------------------------------------------------------
+
+PROJECT = '''[familiar]
+format = "v1"
+
+[[commands]]
+name = "hello"
+help = "say hello"
+run = ["echo", "hello"]
+'''
+
+ROLES_PROJECT = RUN_PROJECT.replace('name = "nexus"\n', 'name = "nexus"\nhelp = "the hub"\n')
+assert ROLES_PROJECT != RUN_PROJECT
+
+RUNS = ROLES_PROJECT + '''
+[[commands]]
+name = "talk"
+run = ["sh", "-c", "echo one; echo two"]
+
+[[commands]]
+name = "bad"
+run = ["false"]
+
+[[commands]]
+name = "long"
+run = ["sleep", "30"]
+'''
+
+PIPELINES = '''[familiar]
+format = "v1"
+
+[project]
+name = "work"
+
+[[pipelines]]
+name = "good"
+help = "two steps [that] work"
+steps = [{ run = "talk" }, { run = "talk", save = true }]
+
+[[pipelines]]
+name = "broken"
+steps = [{ run = "bad" }, { run = "talk" }]
+
+[[pipelines]]
+name = "slow"
+steps = [{ run = "long" }, { run = "talk" }]
+
+[[pipelines]]
+name = "watch"
+steps = [{ monitor = true, role = "nexus" }]
+'''
+
+GROUPED = """\
+[familiar]
+format = "v1"
+
+[paths]
+scripts = "tools"
+
+[[commands]]
+name = "talk"
+group = "try"
+run = ["echo", "hi"]
+
+[[commands]]
+name = "check"
+help = "the checks"
+run = ["{scripts}/check.sh"]
+
+[[commands]]
+name = "long"
+group = "try"
+run = ["sleep", "1"]
+"""
+
+# desk with two USB devices: its own one (ESP) and a linked one, as the two cables of an ESP32-S3.
+USB = boards.Port("/dev/ttyACM3", "303a", "4001", "USB-1", "Espressif", "00", "3-2")
