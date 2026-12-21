@@ -6,7 +6,8 @@ import threading
 
 import pytest
 
-from familiar import context, log
+from familiar import boards, context, log
+from familiar.ui import PartUi
 
 
 @pytest.fixture(autouse=True)
@@ -15,6 +16,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.delenv("FAMILIAR_PROFILE", raising=False)
+    monkeypatch.setattr(boards, "USB_DEVICES", tmp_path / "usb")  # never the devices of this computer
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.chdir(work)
@@ -28,7 +30,8 @@ class FakeUi:
         self.answers = list(answers)  # confirm: True or False; choose: an index; in the order they are asked
         self.asked = []  # (question, details or options)
         self.notices = []
-        self.stop = threading.Event()
+        self.stop, self.pause = threading.Event(), threading.Event()
+        self.others = []  # what yielded_to says, one after another: the action that has the port; then None
         self.direct = False  # as in the TUI: the output of programs comes to output, through the pipe
         self.stop_key = "Ctrl+C"
         self.output = io.BytesIO()
@@ -44,14 +47,40 @@ class FakeUi:
     def notice(self, text):
         self.notices.append(text)
 
-    here = ()  # the other actions of the view on a port, as port_users gives them: [(name, stoppable)]
+    def waiting(self, on, text):
+        self.notices.append(text)
+
+    here = ()  # the other actions of the view on a port, as port_users gives them: [(name, yields)]
 
     def port_users(self, device):
         return list(self.here)
 
-    def take_port(self, device, stop):
-        self.taken = (device, list(stop))
-        return list(stop)
+    def take_port(self, device, yielding):
+        self.taken = (device, list(yielding))
+        return list(yielding)
+
+    def release_port(self, device):
+        self.taken = None
+
+    def yielded_to(self):
+        return self.others.pop(0) if self.others else None
+
+    def part(self, name, lock, width=0):
+        return PartUi(self, name, lock, width)
+
+
+@pytest.fixture
+def stlink(home):
+    """stlink(place, serial): connect a board without a serial port, as Linux shows its USB device."""
+    def connect(place="3-6.4", serial="PROBE-1"):
+        folder = home / "usb" / place
+        folder.mkdir(parents=True)
+        for name, text in (("idVendor", "0483"), ("idProduct", "3748"), ("serial", serial),
+                           ("manufacturer", "STMicroelectronics")):
+            (folder / name).write_text(text + "\n")
+        return folder
+
+    return connect
 
 
 @pytest.fixture

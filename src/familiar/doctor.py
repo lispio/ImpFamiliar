@@ -15,18 +15,20 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, profiles, project, trust
+from . import boards, card, pipeline, profiles, project, trust
 from .errors import ConfigError
 from .template import expand
 
 STATUSES = ("ok", "info", "warning", "problem")
 # A program is checked, not run: board values stand in for the ones a board would give.
-_BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE"}
+_BOARD_STAND_INS = {"port": "PORT", "board": "BOARD", "role": "ROLE", "probe": "PROBE"}
 
 
 @dataclass(frozen=True)
 class Finding:
-    check: str  # python, configuration, trust, programs, paths, ports, boards
+    """What one check has found; hint: what to do about it."""
+
+    check: str  # python, configuration, trust, programs, paths, card, ports, boards
     status: str  # one of STATUSES
     message: str
     hint: str = ""
@@ -43,21 +45,28 @@ def check_python():
 
 
 def check_configuration(ctx):
-    files = 1 + (ctx.user_path is not None) + (ctx.project_path is not None)
+    files = 1 + (ctx.user_path is not None) + (ctx.project_path is not None) + bool(
+        ctx.project and ctx.project.pipelines)
     found = [Finding("configuration", "ok", f"configuration: {files} file(s) valid (profile {ctx.profile})")]
     if ctx.project_path is None:
         found.append(Finding("configuration", "info", "no project configuration: familiar run has no commands",
-                             "familiar.toml here or above, --config FILE, or config in the profile"))
+                             "familiar.toml here or above, --config FILE, config in the profile, or a new one: "
+                             "familiar config init"))
+    elif pipeline.name_problem(ctx.project):
+        found.append(Finding("configuration", "warning", pipeline.name_problem(ctx.project),
+                             "write the same name in both files"))
     return found
 
 
 def check_trust(ctx):
     if ctx.project_path is None:
         return []
-    if trust.is_trusted(ctx.profile, ctx.project_path):
-        return [Finding("trust", "ok", f"{ctx.project_path.name} is trusted")]
-    return [Finding("trust", "warning", f"{ctx.project_path.name} is not trusted: its commands ask first",
-                    "read its commands and trust it: familiar config trust")]
+    files = [(ctx.project_path, "commands")]
+    if ctx.project.pipelines:
+        files.append((ctx.project.pipelines.path, "pipelines"))
+    return [Finding("trust", "ok", f"{path.name} is trusted") if trust.is_trusted(ctx.profile, path) else
+            Finding("trust", "warning", f"{path.name} is not trusted: its {what} ask first",
+                    f"read its {what} and trust it: familiar config trust") for path, what in files]
 
 
 def _program_problem(program, workdir):
@@ -77,8 +86,7 @@ def _programs(proj):
         if command.shell:
             shell.append(command.name)
             continue
-        variants = proj.variants[command.variant].values() if command.variant else (None,)
-        for variant in variants:
+        for variant in project.variants_of(proj, command):
             values = project.values_for(proj, command, variant, _BOARD_STAND_INS if command.board else None)
             for step in command.steps:
                 who = used.setdefault(expand(step[0], values), [])
@@ -124,7 +132,14 @@ def check_paths(ctx):
             found.append(Finding("paths", "info", f"path builds: {folder} does not exist yet (the first build "
                                  "makes it)"))
         else:
-            what = "familiar script does not work" if name == "scripts" else f"the commands with {{{name}}} may fail"
+            if name == "scripts":
+                what = "familiar script does not work"
+            elif name == "wiring":
+                what = "the drawings of the devices are not shown"
+            elif name.startswith("scripts_"):
+                what = "its scripts are not in familiar script list"
+            else:
+                what = f"the commands with {{{name}}} may fail"
             found.append(Finding("paths", "warning", f"path {name}: {folder} does not exist: {what}",
                                  f"make it, or give another folder for {name} (the profile, or --path)"))
     return found
@@ -168,7 +183,7 @@ def check_boards(ctx, found_ports, types, collection):
                                  f"write the type in {boards.types_path()}, or familiar board remove {board.name}"))
     roles = profiles.roles(ctx.profile)
     allowed = set(ctx.project.roles if ctx.project is not None else {}) | set(profiles.defined_roles(ctx.profile))
-    for port in found_ports:
+    for port, *_ in boards.connected(types, collection):
         board = boards.board_of(port, collection)
         if board is None and not boards.types_of(port, types):
             found.append(Finding("boards", "warning", f"{port.device}: no board type for USB {port.vid}:{port.pid}",
@@ -194,6 +209,16 @@ def check_boards(ctx, found_ports, types, collection):
     return found
 
 
+def check_card(ctx):
+    """The files the card of the project names (familiar project)."""
+    if ctx.project is None:
+        return []
+    hint = f"fix it in {ctx.project_path.name}, or add the file"
+    return [Finding("card", "warning", f"project card: {problem}", hint)
+            for problem in card.problems(ctx.project)
+            if not problem.startswith("path wiring:")]  # check_paths has told it
+
+
 def run(ctx):
     """Every check, in order: [Finding]."""
     found = check_python()
@@ -207,6 +232,7 @@ def run(ctx):
         types, collection = {}, {}
     found += check_programs(ctx, types)
     found += check_paths(ctx)
+    found += check_card(ctx)
     if any(f.status == "problem" for f in found if f.check == "python"):
         found.append(Finding("ports", "info", "serial ports and boards not checked: pyserial is missing"))
         return found

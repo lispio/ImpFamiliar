@@ -12,13 +12,25 @@ def _gib(size):
     return f"{size / 2**30:.1f} GiB"
 
 
-def save_path(ctx, parts, given):
-    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time."""
+def save_folder(ctx):
+    """Where a save without a file goes: <profile>/ in [save] folder of the user configuration, or in the data
+    folder (~/.local/share/familiar); not made yet."""
+    return (ctx.save_folder or paths.data_dir()) / ctx.profile
+
+
+def save_path(ctx, parts, given, taken=()):
+    """The file of --save: the one given, or a new one named after parts (command, variant, board) and the time;
+    with -2, -3, ... when there is one of the same second already, or in taken: given to another one, not there yet."""
     if given:
         return Path(given).expanduser()
     stamp = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
-    name = "-".join([p for p in parts if p] + [stamp]) + ".log"
-    return paths.private_dir(paths.data_dir() / ctx.profile) / name
+    name = "-".join([p for p in parts if p] + [stamp])
+    folder = paths.private_dir(save_folder(ctx))
+    path, number = folder / f"{name}.log", 1
+    while path.exists() or str(path) in taken:
+        number += 1
+        path = folder / f"{name}-{number}.log"
+    return path
 
 
 def warn_long_save(ctx, path, duration, endless):

@@ -7,17 +7,19 @@ person, or JSON with --json; and it chooses the exit code. Everything else is in
 
 import dataclasses
 
-from . import actions, boards, project, runner
+from . import actions, boards, pipeline, project, runner
 from .spec import Command, Param
 from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 
 GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
-    "config": "inspect and trust the configuration",
+    "config": "make, inspect and trust the configuration",
     "board": "the boards: connected ports, your collection, their types and roles",
     "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
     "script": "the scripts of the project: list them, run one",
+    "command": "the commands of the project: add one (familiar run lists and runs them)",
+    "pipeline": "the pipelines of the project: commands, scripts and the monitor, one after another",
 }
 
 
@@ -57,46 +59,60 @@ def profile_path(ctx, args):
 
 def config_check(ctx, args):
     data = actions.config.check(ctx)
-    text = [
-        f"profile:        {data['profile']} (chosen by {data['chosen_by']})",
-        f"profile file:   {data['profile_file']}",
-        f"user config:    {data['user_config'] or 'none, defaults used'}",
-        f"mode:           {data['mode']} (a bare familiar opens it)",
-        f"project config: {data['project_config'] or 'none found (familiar.toml here or above, or --config FILE)'}",
-    ]
-    if data["project_config"]:
-        trusted = data["project_trusted"]
-        text.append(f"trusted:        {'yes' if trusted else 'no (asked before the first run; familiar config trust)'}")
-        for name, entry in data["paths"].items():
-            text.append(f"path {name + ':':<10}{entry['path']} (from {entry['from']})")
-    text.append("configuration OK")
-    ctx.emit(data, "\n".join(text))
+    ctx.emit(data, "\n".join(actions.config.check_lines(data)))
+
+
+def config_path(ctx, args):
+    data = actions.config.set_path(ctx, args.name, args.folder, args.clear)
+    ctx.emit(data, "\n".join(actions.config.path_lines(data)))
+
+
+def config_init(ctx, args):
+    data = actions.config.init(ctx, args.folder)
+    ctx.emit(data, "\n".join([f"created: {data['file']}"] + actions.config.init_lines(ctx, data)))
 
 
 def doctor_command(ctx, args):
     found = actions.doctor.check(ctx)
-    problems = sum(f.status == "problem" for f in found)
-    warnings = sum(f.status == "warning" for f in found)
-    lines = [f"{f.status:<8} {f.message}" + (f"; {f.hint}" if f.hint and f.status != "ok" else "") for f in found]
-    if problems or warnings:
-        lines.append(f"{problems + warnings} to look at: {problems} problem(s), {warnings} warning(s)")
-    else:
-        lines.append("all OK")
-    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(lines))
-    return EXIT_FAILED if problems else None
+    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(actions.doctor.lines(found)))
+    return EXIT_FAILED if any(f.status == "problem" for f in found) else None
 
 
 def config_trust(ctx, args):
     data, already = actions.config.trust(ctx, args.yes)
-    ctx.emit(data, f"{data['file']} is trusted {'already' if already else 'now'}")
+    ctx.emit(data, actions.config.trust_text(data, already))
 
 
-_EXIT_CODES = {"failed": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
+def project_command(ctx, args):
+    if args.notes:
+        if args.device is not None:
+            raise UsageError("give a DEVICE, or --notes")
+        data = actions.project.notes(ctx)
+        ctx.emit(data, "\n".join(actions.project.text_lines(data)))
+    elif args.device is not None:
+        data = actions.project.device(ctx, args.device)
+        ctx.emit(data, "\n".join(actions.project.device_lines(data)))
+    else:
+        data = actions.project.show(ctx)
+        ctx.emit(data, "\n".join(actions.project.lines(data)))
 
 
-def _exit_code(result):
-    """The exit code of a run (runner.Result): None when it ended well."""
-    return _EXIT_CODES.get(result.status)
+def library_command(ctx, args):
+    if args.name is not None:
+        data = actions.library.details(ctx, args.name)
+        ctx.emit(data, "\n".join(actions.library.details_lines(data)))
+    else:
+        data = actions.library.show(ctx)
+        ctx.emit(data, "\n".join(actions.library.lines(data)))
+
+
+_EXIT_CODES = {"failed": EXIT_FAILED, "disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED,
+               "interrupted": EXIT_INTERRUPTED}
+
+
+def _exit_code(status):
+    """The exit code for how a run, a pipeline or a monitor ended: None when it ended well."""
+    return _EXIT_CODES.get(status)
 
 
 def _columns(rows, *parts, strip=True):
@@ -150,16 +166,33 @@ def run(ctx, args):
         ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {project.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes))
+    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
+
+
+def command_create(ctx, args):
+    data = actions.command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    for warning in data["warnings"]:
+        ctx.ui.notice(f"warning: {warning}")
+    ctx.emit(data, "\n".join(actions.command.create_lines(data)))
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
 
 def script_list(ctx, args):
-    rows, folder = actions.script.list_all(ctx)
-    width = max((len(r["name"]) for r in rows), default=0)
-    text = "\n".join(f"{r['name']:<{width}}  {r['help']}".rstrip() for r in rows)
-    ctx.emit(rows, text or f"no scripts in {folder}")
+    rows, where = actions.script.list_all(ctx)
+    every = actions.script.folders(ctx)
+    for folder in every:
+        if not folder.where.is_dir():
+            ctx.ui.notice(f"warning: the scripts folder {folder.where} ({folder.path_name}) is not a folder")
+    lines = actions.script.lines(rows)
+    if len(every) > 1:  # under the name of each folder, as the commands under their groups
+        shown = []
+        for row, line in zip(rows, lines):
+            if f"{row['folder']}:" not in shown:
+                shown.append(f"{row['folder']}:")
+            shown.append(f"  {line}")
+        lines = shown
+    ctx.emit(rows, "\n".join(lines) or f"no scripts in {where}")
 
 
 def script_run(ctx, args):
@@ -169,7 +202,48 @@ def script_run(ctx, args):
                  f"in {planned.cwd}:\n  {project.show(planned.step)}")
         return None
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration))
+    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration).status)
+
+
+# --- pipelines --------------------------------------------------------------------------------------------------
+
+def pipeline_list(ctx, args):
+    rows = actions.pipeline.list_all(ctx)
+
+    def steps(row):
+        last = row["last_run"]
+        return f"({', '.join(row['steps'])})" + (
+            f"; last run: {last['result']}, {actions.history.time_text(last['time'])}" if last else "")
+
+    ctx.emit(rows, _columns(rows, lambda r: r["help"], steps) or "no pipelines")
+
+
+def pipeline_create(ctx, args):
+    steps = [pipeline.read_step(text) for text in args.step]
+    data = actions.pipeline.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
+    ctx.emit(data, "\n".join(actions.pipeline.create_lines(data)))
+
+
+def pipeline_history(ctx, args):
+    runs = actions.pipeline_history.show(ctx, args.name, args.last, args.all)
+    nothing = f"no history of pipeline '{args.name}' yet" if args.name else "no history yet"
+    ctx.emit(runs, "\n".join(actions.pipeline_history.lines(runs, with_project=args.all)) or nothing)
+
+
+def pipeline_run(ctx, args):
+    planned = actions.pipeline.plan(ctx, args.name)
+    if not args.dry_run:
+        if ctx.json:
+            ctx.ui.keep_stdout()
+        result = actions.pipeline.run(ctx, planned, args.yes)
+        ctx.emit(result, "\n".join(actions.pipeline.summary(result)))
+        return _exit_code(result["status"])
+    data = actions.pipeline.dry_run(ctx, planned)
+    ctx.emit(data, "\n".join(actions.pipeline.lines(data)))
+    if data["problems"]:
+        ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
+        return EXIT_FAILED
+    return None
 
 
 # --- outputs ----------------------------------------------------------------------------------------------------
@@ -212,14 +286,37 @@ def _role(row):
     return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
 
 
-def _port_line(row):
-    return _port_text(row) + (f", in use by {', '.join(row['in_use'])}" if row["in_use"] else "") + _note(row)
+def _last_run(row):
+    """"; last run: flash blinky, 2026-12-11 14:02", with the result when it was not ok."""
+    run = row["last_run"]
+    return f"; last run: {actions.history.run_text(run)}, {actions.history.time_text(run['time'])}" if run else ""
+
+
+def _used(row):
+    return f", in use by {', '.join(row['in_use'])}" if row["in_use"] else ""
+
+
+def _board_lines(row):
+    """The line of a connected board; one with several ports, or with linked devices, has a line for each port."""
+    several = row["ports"] if len(row["ports"]) > 1 or row["links"] else []
+
+    def about(port):
+        words = [word for word in (port["name"], "monitor" if port["monitor"] else None) if word]
+        return f" ({', '.join(words)})" if words else ""
+
+    return [_port_text(row) + ("" if several else _used(row)) + _last_run(row) + _note(row)] + [
+        f"    port {p['interface']}: {p['port']}{about(p)}{_used(p)}" for p in several]
 
 
 def _port_text(row):
-    where = f"{row['port']}:"
+    counts = [f"{len(row['ports'])} ports"] if len(row["ports"]) > 1 else []
+    devices = [row["main_connected"], *(link["connected"] for link in row["links"])]
+    if not all(devices):
+        counts.append(f"{devices.count(True)} of {len(devices)} devices")
+    count = f" ({', '.join(counts)})" if counts else ""
+    where = f"{row['port']}{count}:"
     if row["board"]:
-        return f"{where} {row['board']} ({row['type']}{_role(row)})"
+        return f"{where} {row['board']} ({row['type']}{_role(row)}{'' if row['ports'] else ', no serial port'})"
     maker = f" ({row['manufacturer']})" if row["manufacturer"] else ""
     types = f", type {' or '.join(row['types'])}" if row["types"] else ", no board type for it"
     if row["id"] is not None:
@@ -232,10 +329,10 @@ def _port_text(row):
 
 def board_list(ctx, args):
     rows = actions.board.list_all(ctx, args.all)
-    lines = [_port_line(r) for r in rows if r["port"]] or ["no USB serial port connected"]
+    lines = [line for r in rows if r["port"] for line in _board_lines(r)] or ["no USB serial port connected"]
     for row in rows:
         if row["port"] is None:
-            lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_note(row)}")
+            lines.append(f"not connected: {row['board']} ({row['type']}{_role(row)}){_last_run(row)}{_note(row)}")
     ctx.emit(rows, "\n".join(lines))
 
 
@@ -246,6 +343,8 @@ def board_types(ctx, args):
         lines.append(f"{r['name']}  {r['vid']}:{r['pid']}  id: {r['id']}  ({r['source']})  {r['help']}".rstrip())
         if r["id_hint"]:
             lines.append(f"    read the id: {r['id_hint']}")
+        if r["monitor_port"]:
+            lines.append(f"    the monitor opens port {r['monitor_port']}")
     if not rows:
         lines.append(f"no board types: write them in {boards.types_path()} (or [[types]] in the project)")
     ctx.emit(rows, "\n".join(lines))
@@ -311,21 +410,45 @@ def board_note(ctx, args):
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
 
 
+def board_port(ctx, args):
+    data = actions.board.set_port(ctx, args.board, args.number, args.monitor, args.name, args.clear)
+    about = [f"called {data['port_name']}" if data["port_name"] else "without a name",
+             "the monitor opens it" if data["monitor"] else "not the one of the monitor"]
+    ctx.emit(data, f"port {data['port']} of board '{data['name']}': {', '.join(about)}")
+
+
+def board_link(ctx, args):
+    data = actions.board.link(ctx, args.board, args.port, args.name)
+    monitor = (f"the monitor opens port {data['monitor']}" if data["monitor"] else
+               f"the port for the monitor: familiar board port {data['name']} PORT --monitor")
+    ctx.emit(data, f"'{data['link']}' is linked with board '{data['name']}' (port {', '.join(data['ports'])}); "
+                   f"{monitor}")
+
+
+def board_unlink(ctx, args):
+    data = actions.board.unlink(ctx, args.board, args.name)
+    ctx.emit(data, f"'{data['link']}' is no longer linked with board '{data['name']}'")
+
+
+def board_history(ctx, args):
+    events = actions.history.show(ctx, args.name, args.last, args.this_project)
+    ctx.emit(events, "\n".join(actions.history.lines(events, with_board=args.name is None))
+             or ((f"no history of board '{args.name}'" if args.name else "no history")
+                 + (" in this project yet" if args.this_project else " yet")))
+
+
 def board_identify(ctx, args):
     result, port, board_type = actions.board.identify(ctx, args.port, args.type, args.yes)
     if result.status != "ok":
-        return _exit_code(result) or EXIT_FAILED
+        return _exit_code(result.status) or EXIT_FAILED
     ctx.ui.notice(f"add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID")
-
-
-_MONITOR_EXIT_CODES = {"disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED, "interrupted": EXIT_INTERRUPTED}
 
 
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
-                                   args.duration, args.yes, args.extra)
-    return _MONITOR_EXIT_CODES[status]
+                                   args.duration, args.yes, args.extra, reconnect=args.reconnect)
+    return _exit_code(status)
 
 
 def tui_command(ctx, args):
@@ -343,13 +466,18 @@ TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in
               tui_command)
 
 
-def _board_params():
-    return (
-        Param("--board", "the board, by its name in the collection", metavar="NAME"),
-        Param("--role", "the board with this role in the profile", metavar="ROLE"),
-        Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
-        Param("--port", "the board on this port, e.g. /dev/ttyACM0", metavar="PORT"),
-    )
+_BOARD_PARAMS = (  # which board it works on
+    Param("--board", "the board, by its name in the collection", metavar="NAME"),
+    Param("--role", "the board with this role in the profile", metavar="ROLE"),
+    Param("--extra", "with --role: also a board that has the role as an extra role", type=bool),
+    Param("--port", "the board on this port, e.g. /dev/ttyACM0; or a port of the board: its number (04) or your name "
+          "for it", metavar="PORT"),
+)
+_OUTPUT_PARAMS = (  # of everything that shows the output of a program or of a board
+    Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
+          "in <profile>/ of [save] folder, or of ~/.local/share/familiar", optional=True, metavar="FILE"),
+    Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+)
 
 
 COMMANDS = (
@@ -375,32 +503,84 @@ COMMANDS = (
             )),
     Command("config check", "check every configuration file this run uses and show which ones they are",
             config_check),
-    Command("config trust", "show the commands of the project configuration and trust it", config_trust, (
+    Command("config path", "set or clear the folder of the saved outputs or of the histories (for every profile)",
+            config_path, (
+                Param("name", "save: the outputs of --save without FILE; history: of the boards and the pipelines",
+                      choices=("save", "history")),
+                Param("folder", "the folder; it must be there", optional=True, metavar="FOLDER"),
+                Param("--clear", "the default folder again", type=bool),
+            )),
+    Command("config init", "make a new familiar.toml: one command that works, and examples (never over a file)",
+            config_init, (
+                Param("folder", "the folder of the project (default: the current one)", optional=True,
+                      metavar="FOLDER"),
+            )),
+    Command("config trust", "show the commands and pipelines of the project and trust their files", config_trust, (
         Param("--yes", "trust without asking (for scripts)", type=bool),
     )),
     Command("doctor", "check that the environment is ready: programs, paths, ports, boards (changes nothing)",
             doctor_command),
+    Command("project", "the card of the project: what it is, its devices, parts, documents and notes",
+            project_command, (
+                Param("device", "one device: its board, parts and wiring", optional=True, metavar="DEVICE"),
+                Param("--notes", "the notes of the project", type=bool),
+            )),
+    Command("library", "your boards and the modules of your projects: where each of them is used",
+            library_command, (
+                Param("name", "one board or module: its roles, or its devices and their documents", optional=True,
+                      metavar="NAME"),
+            )),
     Command("run", "run a command of the project configuration", run, (
         Param("name", "the command; without it: the list of commands", optional=True, metavar="COMMAND"),
         Param("variant", "the variant, for a command that needs one", optional=True, metavar="VARIANT"),
         Param("--list", "list the commands, or the variants of COMMAND (with an output: built or not)", type=bool),
         Param("--built", "list only the variants of COMMAND that are built", type=bool),
         Param("--dry-run", "show what would run, run nothing", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
-        *_board_params(),
+        *_OUTPUT_PARAMS,
+        *_BOARD_PARAMS,
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
               "(for scripts)", type=bool),
     ), extra=True),
-    Command("script list", "the scripts in the scripts folder, with what each does", script_list),
-    Command("script run", "run one script of the scripts folder: familiar script run NAME -- ARGS", script_run, (
-        Param("name", "the script: its file name, or without .py/.sh when that is clear", metavar="NAME"),
+    Command("command create", "add a command to the project configuration, written after -- as in the terminal: "
+            "familiar command create NAME -- west build ...; what is in the file stays as it is", command_create, (
+                Param("name", "its name: letters, digits, - and _", metavar="NAME"),
+                Param("--group", "the section it is shown in, e.g. build", metavar="GROUP"),
+                Param("--about", "what it does, in quotes", default="", metavar="HELP"),
+                Param("--interrupts", "for a command that stops what runs on the board (a flash): what happens to it, "
+                                      "in quotes; shown, and asked before each run", metavar="TEXT"),
+                Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
+            ), extra=True),
+    Command("script list", "the scripts of the scripts folders, with what each does", script_list),
+    Command("script run", "run one script of the scripts folders: familiar script run NAME -- ARGS", script_run, (
+        Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "
+              "two folders have it", metavar="NAME"),
         Param("--dry-run", "show what would run, run nothing", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+        *_OUTPUT_PARAMS,
     ), extra=True),
+    Command("pipeline list", "the pipelines of the project: the steps of each, and how it ended last", pipeline_list),
+    Command("pipeline create", "add a pipeline to the file of the pipelines; what is there stays as it is",
+            pipeline_create, (
+                Param("name", "its name: letters, digits, - and _", metavar="NAME"),
+                Param("--step", "a step, written as in the file, in quotes: '{ run = \"build\", variant = \"small\" }' "
+                                "(repeat it for each step, in their order)", many=True, required=True, metavar="STEP"),
+                Param("--about", "what it does, in quotes", default="", metavar="HELP"),
+                Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
+                Param("--yes", "answer yes: make the file of the pipelines, when the project has none (for scripts)",
+                      type=bool),
+            )),
+    Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
+        Param("name", "the pipeline", metavar="NAME"),
+        Param("--dry-run", "show what would run and on which boards, run nothing", type=bool),
+        Param("--yes", "answer yes: trust new or changed files, and what the steps do to the boards (for scripts)",
+              type=bool),
+    )),
+    Command("pipeline history", "when the pipelines of this project ran and how they ended; the newest first",
+            pipeline_history, (
+                Param("name", "the pipeline (default: every one)", optional=True, metavar="NAME"),
+                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
+                      default=actions.history.LAST, metavar="N"),
+                Param("--all", "of every project, not only of this one", type=bool),
+            )),
     Command("output list", "the outputs of the project's commands that exist: folder, size, time", output_list, (
         Param("command", "only the outputs of this command", optional=True, metavar="COMMAND"),
     )),
@@ -457,14 +637,39 @@ COMMANDS = (
               metavar="NOTE"),
         Param("--clear", "take the note away", type=bool),
     )),
+    Command("board port", "a port of a board with several: the one the monitor opens, your name for it", board_port, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("number", "the number of the port, e.g. 04 or usb/00 (familiar board list shows it)", metavar="PORT"),
+        Param("--monitor", "the monitor opens this port", type=bool),
+        Param("--name", "your name for it: letters, digits, - and _, e.g. logs", metavar="NAME"),
+        Param("--clear", "take its name away, and the choice for the monitor", type=bool),
+    )),
+    Command("board link", "link another USB device with a board: its second cable, or a USB-UART adapter", board_link, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("port", "the port of the device now, e.g. /dev/ttyUSB0", metavar="PORT"),
+        Param("--name", "your name for it: letters, digits, - and _, e.g. usb or uart; the same name again: the same "
+              "device, when it presents itself in another way", required=True, metavar="NAME"),
+    )),
+    Command("board unlink", "take a linked USB device away from a board", board_unlink, (
+        Param("board", "the board", metavar="BOARD"),
+        Param("name", "the name of the link (familiar board list shows it)", metavar="NAME"),
+    )),
+    Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
+            board_history, (
+                Param("name", "the board (default: every board)", optional=True, metavar="NAME"),
+                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
+                      default=actions.history.LAST, metavar="N"),
+                Param("--this-project", "only what was done in the project of this run", type=bool),
+            )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (
-        *_board_params(),
+        *_BOARD_PARAMS,
         Param("--baud", "the speed of the port (default: 115200)", type=int, default=115200),
         Param("--reset", "restarts the board (interrupts what runs on it), to see its start: after a yes, with "
               "the reset of its board type", type=bool),
-        Param("--save", "also save the output, each line with the time of the computer; without FILE: a new file "
-              "in ~/.local/share/familiar/<profile>/", optional=True, metavar="FILE"),
-        Param("--duration", "stop after this time: 30s, 15m, 2h, 2d", metavar="TIME"),
+        Param("--reconnect", "when the board goes away, wait for it and go on; with TIME (10s, 5m) at most that long "
+              "each time, then it is an error; without TIME: [monitor] reconnect, or no limit", optional=True,
+              metavar="TIME"),
+        *_OUTPUT_PARAMS,
         Param("--yes", "answer yes, e.g. to stop a familiar monitor that uses the port (for scripts)", type=bool),
     )),
     Command("board identify", "read the identifier of a board with the read_id of its type (interrupts the board)",
@@ -472,5 +677,5 @@ COMMANDS = (
         Param("port", "its port, e.g. /dev/ttyUSB0", metavar="PORT"),
         Param("--type", "its board type (default: the one that fits its USB IDs)", metavar="TYPE"),
         Param("--yes", "do it without asking (for scripts)", type=bool),
-    ), interrupts_board=True),
+    )),
 )

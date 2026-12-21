@@ -1,19 +1,20 @@
 # SPDX-License-Identifier: Apache-2.0
 """The monitor: what a board writes to its serial port, for any board (pyserial).
 
-Read only for now: nothing is sent to the board. After the port opens, RTS and DTR are turned off in an order that
+Read only: nothing is sent to the board. After the port opens, RTS and DTR are turned off in an order that
 does not reset boards that use these lines for a reset (e.g. the USB JTAG/serial of ESP32-C6, or auto-reset
 circuits).
 The board is restarted only when the user asks for it (familiar board monitor --reset): with "rts" after the port
 is open, so the monitor shows the start from its first line.
-The output goes to the terminal as it comes; with a save file, every line also goes there with the time of the
+The output goes to the view as it comes; with a save file, every line also goes there with the time of the
 computer in front (Zephyr writes the time since the board started).
 """
 
+import termios
 import time
 
 from .errors import FamiliarError
-from .runner import _stamp
+from .runner import stamp
 
 READ_TIMEOUT_S = 0.2
 
@@ -30,7 +31,7 @@ def open_port(device, baud):
         port.open()
         port.rts = False
         port.dtr = False
-    except (serial.SerialException, ValueError) as e:
+    except (OSError, termios.error, ValueError) as e:  # also a port that goes away while it is opened
         raise FamiliarError(f"{device} cannot be opened: {e}") from None
     return port
 
@@ -47,9 +48,9 @@ def reset_rts(port):
     port.rts = False
 
 
-def run(port, out, save=None, duration=None, stop=None):
-    """Read until the time is up ("stopped"), Ctrl+C or a stop from the view (stop, an Event: "interrupted") or
-    the board goes away ("disconnected")."""
+def run(port, out, save=None, duration=None, stop=None, pause=None):
+    """Read until the time is up ("stopped"), Ctrl+C or a stop from the view (stop, an Event: "interrupted"),
+    another action wants the port (pause, an Event: "paused"; None: never) or the board goes away ("disconnected")."""
     import serial
 
     deadline = time.monotonic() + duration if duration else None
@@ -60,6 +61,9 @@ def run(port, out, save=None, duration=None, stop=None):
             if stop is not None and stop.is_set():
                 status = "interrupted"
                 break
+            if pause is not None and pause.is_set():
+                status = "paused"
+                break
             data = port.read(4096)
             if not data:
                 continue
@@ -69,7 +73,7 @@ def run(port, out, save=None, duration=None, stop=None):
                 pending += data
                 *lines, pending = pending.split(b"\n")
                 for line in lines:
-                    save.write(_stamp() + b" " + line + b"\n")
+                    save.write(stamp() + b" " + line + b"\n")
                 save.flush()
     except KeyboardInterrupt:
         status = "interrupted"
@@ -77,6 +81,6 @@ def run(port, out, save=None, duration=None, stop=None):
         status = "disconnected"
     finally:
         if save is not None and pending:
-            save.write(_stamp() + b" " + pending + b"\n")
+            save.write(stamp() + b" " + pending + b"\n")
             save.flush()
     return status

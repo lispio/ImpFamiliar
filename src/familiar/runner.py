@@ -7,33 +7,37 @@ analysed later against the real time. Without a save file the programs write to 
 and interactive questions work as usual); with one they write to a pipe, so some programs drop their colours.
 
 A time limit (--duration) stops the running program: first politely (SIGTERM), after 5 s for good (SIGKILL).
-Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. a button of the TUI). None of them is
-a failure of the program, so they have their own results.
+Ctrl+C stops it the same way, and so does a stop from a view (an Event, e.g. the key s of the TUI). None of them is
+a failure of the program, so they have their own results. The programs it has started (west starts esptool) are
+stopped with it: they would go on without it and keep the port of the board.
 
-A view without a terminal (the TUI) asks for the output always through the pipe (direct=False): then programs that
-ask questions themselves cannot be answered, and some drop their colours.
+The TUI, and what works at once in a pipeline, take the output always through the pipe (direct=False): then programs
+that ask questions themselves cannot be answered, and some drop their colours.
 """
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 
 from .errors import FamiliarError, UsageError
 
 _DURATION = re.compile(r"([1-9][0-9]*)([smhd])")
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 STOP_WAIT_S = 5
+PROC = Path("/proc")
 POLL_S = 0.1  # how often a running program is checked for a stop from the view
 
 
 @dataclass(frozen=True)
 class Result:
-    status: str  # "ok", "failed", "stopped" (--duration) or "interrupted" (Ctrl+C)
+    status: str  # "ok", "failed", "stopped" (--duration) or "interrupted" (Ctrl+C, a stop from the view)
     step: int = 0  # the step (from 1) that failed or was stopped
     code: int | None = 0  # its exit code
 
@@ -57,29 +61,76 @@ def open_save_file(path):
     return os.fdopen(fd, "wb")
 
 
-def _stamp():
+def stamp():
+    """The time now, as it stands before every line of a saved output."""
     return datetime.now().astimezone().isoformat(timespec="milliseconds").encode()
 
 
 def _copy(stream, out, save):
+    """The output of a program, line by line as it comes, to out and to the save file; in a thread of its own."""
     for line in iter(stream.readline, b""):
         out.write(line)
         out.flush()
         if save is not None:
-            save.write(_stamp() + b" " + line)
+            save.write(stamp() + b" " + line)
             save.flush()
 
 
+def _processes():
+    """The running processes: {pid: (pid of its parent, start time)}; empty without /proc. A pid is used again after
+    its process ends, the pid with the start time is not."""
+    found = {}
+    for path in PROC.glob("[0-9]*/stat"):
+        try:
+            fields = path.read_text(errors="replace").rpartition(")")[2].split()  # the name before may have spaces
+        except OSError:  # it has just ended
+            continue
+        if fields[0] != "Z":  # ended, its parent has not taken the exit code yet
+            found[int(path.parent.name)] = (int(fields[1]), fields[19])
+    return found
+
+
+def _started_by(pid):
+    """The programs a program has started, and those they have started: {pid: start time}."""
+    processes = _processes()
+    found, parents = {}, {pid}
+    while parents:
+        parents = {p for p, (parent, _) in processes.items() if parent in parents and p not in found}
+        found.update((p, processes[p][1]) for p in parents)
+    return found
+
+
+def _still_running(started):
+    processes = _processes() if started else {}
+    return {pid: start for pid, start in started.items() if pid in processes and processes[pid][1] == start}
+
+
+def _signal(pids, number):
+    for pid in pids:
+        try:
+            os.kill(pid, number)
+        except OSError:  # it has ended, or it belongs to another user (sudo)
+            pass
+
+
 def _stop(proc):
+    """End the program and the programs it has started."""
+    started = _started_by(proc.pid)  # before it ends: later nothing says whose they were
+    deadline = time.monotonic() + STOP_WAIT_S
     proc.terminate()
+    _signal(started, signal.SIGTERM)
     try:
         proc.wait(timeout=STOP_WAIT_S)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+    while (started := _still_running(started)) and time.monotonic() < deadline:
+        time.sleep(POLL_S)
+    _signal(started, signal.SIGKILL)
 
 
 def _join(reader):
+    """Wait for the rest of the output, not for ever: something the program left running may hold the pipe open."""
     if reader is not None:
         reader.join(timeout=STOP_WAIT_S)
 
@@ -105,7 +156,8 @@ def _wait(proc, deadline, stop):
 def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, out=None, stop=None, direct=True):
     """Run the steps one after another; the first that fails, or a stop, ends the run.
     out: where the output goes (default: stdout); stop: an Event a view sets to stop the run; direct: without a
-    save, programs write to the terminal themselves (False: always through the pipe to out)."""
+    save, programs write to the terminal themselves (False: always through the pipe to out, and they have no input:
+    the terminal belongs to the view, a program that reads would take its keys)."""
     out = sys.stdout.buffer if out is None else out
     deadline = time.monotonic() + duration if duration else None
     for number, step in enumerate(steps, 1):
@@ -117,16 +169,23 @@ def run(steps, cwd, shell=False, low_priority=False, save=None, duration=None, o
         piped = save is not None or not direct
         if piped:
             options.update(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if not direct:
+            options["stdin"] = subprocess.DEVNULL
         try:
             proc = subprocess.Popen(step, **options)
         except FileNotFoundError:
             raise FamiliarError(f"step {number}: program not found: {step[0]}") from None
+        except OSError as e:  # no right to run it, a script without #!, a folder it cannot start in
+            raise FamiliarError(f"step {number}: cannot be started: {e.filename or step[0]} ({e.strerror})") from None
         reader = None
         if piped:
             reader = threading.Thread(target=_copy, args=(proc.stdout, out, save), daemon=True)
             reader.start()
         try:
             code = _wait(proc, deadline, stop)
+            # Ctrl+C reaches the program first: a stop that comes right after its end is why it has failed.
+            if code not in (0, "stopped", "interrupted") and stop is not None and stop.wait(POLL_S):
+                code = "interrupted"
         except KeyboardInterrupt:
             code = "interrupted"
         if code in ("stopped", "interrupted"):

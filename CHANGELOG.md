@@ -8,6 +8,102 @@ Notable changes of ImpFamiliar, newest first. Each heading is exactly the git ta
 
 Categories: Added, Changed, Fixed, Removed, Security, Compatibility, Known limitations.
 
+## Unreleased
+
+Pipelines, the card of a project, the library, the histories, and a monitor that waits for its board; boards of other
+makers, with several ports or none; commands added without writing the file; the TUI now does almost everything the
+command line does. Described in [getting started](doc/getting-started.md).
+
+### Added
+
+- **Boards with several ports, with two cables, or without a serial port:** each is one board. `familiar board port`
+  (the port of the monitor, your names for the ports), `board link` and `board unlink` (a second cable, a USB-UART
+  adapter), `--port 04` or `--port logs`; `monitor_port` and `serial_port` in a board type.
+- **`{probe}` in a command:** the USB serial number of the board, so J-Link and ST-LINK take the right one of several.
+  familiar shows `{probe}`, not the number.
+- **`familiar command create NAME -- COMMAND`:** a new command at the end of `familiar.toml`; the rest stays as it is.
+- The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
+  boards](doc/tested-boards.md)).
+- A warning before a command that does not say which board it works on, when another one of the same USB maker is
+  connected.
+- **Pipelines:** commands, scripts and the monitor one after another, under one name, in a file of their own
+  (`pipelines.toml`, named in `[project]`). `familiar pipeline list`, `pipeline run NAME` (it asks once, before the
+  first step), `pipeline create NAME --step STEP`, `pipeline history`. A step works on every connected board with its
+  role; `parallel`, `delay`, `duration`, `{saved}`, and a pipeline run by another one.
+- **`familiar config init [FOLDER]`:** a new `familiar.toml` with one command that works and examples of the rest. A
+  file that is there is never changed.
+- **The card of the project:** `familiar project [DEVICE]`, `--notes`; `name`, `help` and `notes` in `[project]`,
+  `[[docs]]`, `[[devices]]` with their parts and wiring drawings.
+- **The library:** `familiar library [NAME]`: your boards and the modules of all your projects, and where each is used.
+- **The history of the boards:** `familiar board history [NAME]`; `familiar board list` shows the last run of each
+  board.
+- **The monitor waits for its board:** `familiar board monitor --reconnect [TIME]`; `[monitor] reconnect` in the user
+  configuration is the longest wait. A gap is marked in the saved file.
+- Several folders of scripts: every path whose name starts with `scripts_`; `familiar script run FOLDER/NAME`.
+- Your own folders for the saved outputs and the histories: `[save] folder` and `[history] folder` in the user
+  configuration; `familiar config path save|history FOLDER` / `--clear`.
+- The documentation as a site, with a description of the code (the extra `[docs]`).
+- The example `examples/zephyr-samples`: the card of the project, notes and a pipeline.
+
+In the TUI:
+
+- A new bar at the top: one menu (`F2`), tabs, and the state: the profile, the project, how many boards are connected
+  and how many actions run.
+- The panels Scripts and Pipelines (`c`), next to Commands; New pipeline in the menu Project.
+- Runs and monitors with options (`R`, `o`): the arguments after `--`, `--save`, `--duration`, a restart first.
+- Tiles in tabs: `0` to `9` show a tab, `t` moves a tile, `z` zooms it, `X` closes the ones that ended. A pipeline has a
+  tab of its own.
+- The project, the library, the histories (`h`), the outputs to remove, the paths, the check of the configuration, the
+  doctor; Create a configuration, Create a profile; Rename in the details of a board.
+- New command: the command pasted as it works in the terminal, in the menu Project and in the details of a board.
+- The ports of a board as rows (`▸`, Right, Left); Ports and Link with a board in its details.
+- Adding a board that does not present itself, with its identifier; Read id reads it, after your yes.
+
+### Changed
+
+- **The key `v` in the TUI is gone:** the outputs are always tiles.
+- A monitor in the TUI is no longer stopped by another action on its board: it gives up the port and goes on after it. A
+  monitor in another terminal is still stopped, after your yes.
+- The programs the TUI runs get no input: run a script that asks something in a terminal.
+- After the start of the TUI the panel Commands has the focus.
+- `familiar config check` shows the file of the pipelines and the folders `save` and `history`; `familiar config trust`
+  asks about the file of the pipelines too.
+- A board with several ports is one entry in `board list` (also with `--json`), not one for each port. When none of them is
+  set for the monitor, familiar asks which one.
+- The panel Boards has other columns: name, role, port, last run, note, type.
+- JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
+  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path`
+  (`script list`), `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file`
+  (`config trust`). The fields that were there stay as they were.
+
+### Fixed
+
+- A stop (`s`, Ctrl+C, `--duration`) also ends the programs a program has started (`west` starts `esptool`). They used
+  to go on and keep the port of the board.
+- A program that cannot be started (no right to run it, a script without `#!`) gives a message, not a traceback.
+- A damaged file of the trust means that familiar asks again, not a traceback.
+- `board rename` and `board remove` change nothing when the file of a profile is damaged. Before, the board had its new
+  name, and some of its roles the old one.
+- An emoji in what a role means, or in a path, no longer damages the file of the profile.
+- Two saves of the same command in one second: the second gets `-2` at the end of its name, not an error.
+- In the TUI: a damaged file of a profile no longer ends it; a double click in a window no longer does a thing twice or
+  ends it with an error; a text in `[ ]` (a note, an argument) is shown as it is; a rare error while it closes.
+
+### Compatibility
+
+- familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
+  `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
+  of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe`.
+- familiar 0.0.3 also refuses a command with `{probe}`, a board type with `monitor_port` or `serial_port`, and a
+  `boards.toml` in which a port was set or a device linked.
+
+### Known limitations
+
+- Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
+- `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
+- Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
+  serial number (e.g. CH340).
+
 ## v0.0.3 — 2026-12-10
 
 Roles of your own, with what they mean, and extra roles of a board, in the command line and in the TUI; Twister
