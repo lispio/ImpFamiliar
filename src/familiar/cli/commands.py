@@ -7,9 +7,9 @@ person, or JSON with --json; and it chooses the exit code. Everything else is in
 
 import dataclasses
 
-from . import actions, boards, pipeline, project, runner
+from .. import actions, boards, pipeline, project, runner
+from ..errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 from .spec import Command, Param
-from .errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 
 GROUPS = {
     "profile": "manage the profiles (one set of configuration per project)",
@@ -458,7 +458,7 @@ def tui_command(ctx, args):
         hint = f', or set mode = "cli" in {ctx.user_path}' if getattr(args, "from_mode", False) else ""
         raise UsageError(f'the TUI needs Textual, which is not installed: pip install "imp-familiar[tui]"{hint}'
                          ) from None
-    from . import tui
+    from .. import tui
     return tui.main(ctx)
 
 

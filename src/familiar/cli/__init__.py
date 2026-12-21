@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The command line, built from the descriptions of the commands (familiar.spec).
+"""The command line, built from the descriptions of the commands (familiar.cli.spec).
 
     familiar [--config FILE] [--profile NAME] [--path NAME=DIR] [--json] [--debug] COMMAND ...
 
@@ -9,8 +9,8 @@ Without a COMMAND: the help, or the TUI with mode = "tui" in config.toml.
 import argparse
 import sys
 
-from . import __version__, context, log
-from .errors import EXIT_OK, EXIT_USAGE, FamiliarError
+from .. import __version__, context, log
+from ..errors import EXIT_OK, EXIT_USAGE, FamiliarError
 
 DEBUG_WARNING = ("familiar: debug mode: the log of this profile gets identifiers of boards and hosts (DEBUG lines); "
                  "do not share it publicly as it is")
