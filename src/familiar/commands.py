@@ -384,24 +384,24 @@ def board_role(ctx, args):
 
 
 def role_list(ctx, args):
-    rows = actions.board.roles(ctx)
+    rows = actions.role.roles(ctx)
     file = ctx.project.path.name if ctx.project else None
-    ctx.emit(rows, "\n".join(actions.board.roles_lines(rows, file, ctx.profile)))
+    ctx.emit(rows, "\n".join(actions.role.roles_lines(rows, file, ctx.profile)))
 
 
 def role_add(ctx, args):
-    data = actions.board.add_role(ctx, args.name, args.meaning)
+    data = actions.role.add_role(ctx, args.name, args.meaning)
     ctx.emit(data, f"role '{data['name']}' added in profile {ctx.profile}; give it to a board: familiar board role "
                    f"BOARD {data['name']}")
 
 
 def role_help(ctx, args):
-    data = actions.board.set_role_help(ctx, args.name, args.meaning)
+    data = actions.role.set_role_help(ctx, args.name, args.meaning)
     ctx.emit(data, f"role '{data['name']}': " + (data["help"] or "(what it means is not said)"))
 
 
 def role_remove(ctx, args):
-    data = actions.board.remove_role(ctx, args.name)
+    data = actions.role.remove_role(ctx, args.name)
     ctx.emit(data, f"role '{data['name']}' removed from profile {ctx.profile}")
 
 

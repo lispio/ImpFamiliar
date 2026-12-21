@@ -54,7 +54,7 @@ class Boards:
                 if role:
                     boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
                 if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
-                    actions.board.add_role(ctx, role, meaning)
+                    actions.role.add_role(ctx, role, meaning)
                 data = actions.board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
                 if role:
                     actions.board.set_role(ctx, fields["name"], role)
@@ -206,7 +206,7 @@ class Boards:
 
         def action(ctx):
             if meaning is not None:
-                actions.board.add_role(ctx, role, meaning)
+                actions.role.add_role(ctx, role, meaning)
             return actions.board.set_role(ctx, name, role or None, clear=not role)
 
         def done(data):
@@ -242,18 +242,18 @@ class Boards:
     def action_roles(self):
         """The roles and the boards with each, in this profile (familiar role list)."""
         try:
-            rows = actions.board.roles(self.ctx)
+            rows = actions.role.roles(self.ctx)
         except FamiliarError as e:
             self._tell("role list", e)
             return
         self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
-                                    self._role_rows(rows) or [actions.board.no_roles(self.ctx.profile)]))
+                                    self._role_rows(rows) or [actions.role.no_roles(self.ctx.profile)]))
 
     def _role_rows(self, roles):
         file = self.ctx.project.path.name if self.ctx.project else None
         shown = []
         for row in roles:
-            meaning, parts = actions.board.role_about(row, file, self.ctx.profile)
+            meaning, parts = actions.role.role_about(row, file, self.ctx.profile)
             shown.append(Row(row["name"], meaning or None, "\n".join(parts), "name" if row["allowed"] else "warning"))
         return shown
 
@@ -261,7 +261,7 @@ class Boards:
 
     def action_role_add(self):
         def add(name, meaning):
-            self.work("role add", lambda ctx: actions.board.add_role(ctx, name, meaning),
+            self.work("role add", lambda ctx: actions.role.add_role(ctx, name, meaning),
                       lambda data: self.notify(f"role '{data['name']}' added in profile {self.ctx.profile}"))
 
         self._new_role(add)
@@ -287,7 +287,7 @@ class Boards:
                 def done(data):
                     self.notify(f"role '{name}': " + (data["help"] or "(what it means is not said)"))
 
-                self.work("role help", lambda ctx: actions.board.set_role_help(ctx, name, found[1]), done)
+                self.work("role help", lambda ctx: actions.role.set_role_help(ctx, name, found[1]), done)
 
             meaning = profiles.defined_roles(self.ctx.profile).get(name, "")
             self.push_screen(RoleDefScreen(f"what role {name} means", name, meaning), answered)
@@ -296,7 +296,7 @@ class Boards:
 
     def action_role_remove(self):
         def chosen(name):
-            self.work("role remove", lambda ctx: actions.board.remove_role(ctx, name),
+            self.work("role remove", lambda ctx: actions.role.remove_role(ctx, name),
                       lambda data: self.notify(f"role '{name}' removed from profile {self.ctx.profile}"))
 
         self._own_role("Remove which role?", chosen)

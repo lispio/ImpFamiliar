@@ -134,4 +134,4 @@ class Details:
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
-        return actions.board.allowed_roles(self.ctx)
+        return actions.role.allowed_roles(self.ctx)

@@ -78,6 +78,12 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions.project
 ```
 
+## actions.role
+
+```{eval-rst}
+.. automodule:: familiar.actions.role
+```
+
 ## actions.run
 
 ```{eval-rst}
