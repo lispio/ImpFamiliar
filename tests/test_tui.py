@@ -32,7 +32,7 @@ from textual.widgets import (Button, DataTable, Input, OptionList, RadioButton, 
 from familiar.tui.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, LinkScreen, NoteScreen,  # noqa: E402
                                 PortScreen, RenameScreen, RoleDefScreen, RoleScreen)
 from familiar.tui.ui import ChooseScreen, ConfirmScreen, TuiUi  # noqa: E402
-from test_actions import CH, ESP, ESP_ID, RUN_PROJECT  # noqa: E402
+from data import CH, ESP, ESP2, ESP_ID, RUN_PROJECT  # noqa: E402
 
 PROJECT = '''[familiar]
 format = "v1"
@@ -1041,7 +1041,7 @@ async def rename(app, pilot, name, new):
 
 
 def test_rename_takes_the_roles_along_and_the_board_stays_highlighted(open_ctx, lab):
-    lab.insert(0, boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif"))
+    lab.insert(0, ESP2)
     boards.save(dict(boards.load(), first=boards.Board("first", "esp32c6-usb", "AA:BB:CC:00:00:02")))
     profiles.set_extra_roles("default", "desk", ["node"])
 
@@ -1563,8 +1563,6 @@ def test_shift_m_without_a_reset_in_the_board_type_is_refused_and_opens_nothing(
 
 
 # --- adding a board, its role -----------------------------------------------------------------------------------------
-
-ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
 
 
 async def add_dialog(app, pilot, lab):

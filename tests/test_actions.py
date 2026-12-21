@@ -12,6 +12,8 @@ from familiar import actions, boards, log, ports, profiles, trust
 from familiar import monitor as serial_monitor
 from familiar.errors import ConfigError, FamiliarError, UsageError
 
+from data import CH, ESP, ESP2, ESP_ID, RUN_PROJECT
+
 PROJECT = '''[familiar]
 format = "v1"
 
@@ -272,11 +274,6 @@ def test_a_failed_script_is_told_with_its_exit_code(open_ctx, scripts):
 
 
 # --- boards --------------------------------------------------------------------------------------------------------
-
-ESP_ID = "AA:BB:CC:00:00:01"
-ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
-ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
-CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
 
 BOARD_PROJECT = '''[familiar]
 format = "v1"
@@ -555,62 +552,10 @@ def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connecte
 
 # --- run -----------------------------------------------------------------------------------------------------------
 
-RUN_PROJECT = '''[familiar]
-format = "v1"
-
-[[variants.app]]
-name = "small"
-help = "the small one"
-role = "nexus"
-
-[[variants.app]]
-name = "big"
-role = "node"
-
-[[commands]]
-name = "build"
-variant = "app"
-output = "{builds}/{app.name}"
-run = ["true"]
-
-[[commands]]
-name = "flash"
-variant = "app"
-needs = "{builds}/{app.name}/image.bin"
-board = true
-interrupts = "The board restarts."
-run = ["sh", "-c", 'echo "flashed $0" > flashed.txt', "{port}"]
-
-[[commands]]
-name = "hello"
-run = ["sh", "-c", "echo hello > hello.txt"]
-
-[[commands]]
-name = "two"
-steps = [["true"], ["false"]]
-
-[[commands]]
-name = "say"
-args = true
-run = ["echo"]
-
-[[types]]
-name = "esp32c6-usb"
-vid = "303a"
-pid = "1001"
-id = "usb-serial"
-
-[[roles]]
-name = "nexus"
-
-[[roles]]
-name = "node"
-'''
-
-
 @pytest.fixture
 def lab(monkeypatch, home):
-    """The project above, with the board desk (role nexus) connected on a free port; nothing is built yet."""
+    """The project RUN_PROJECT (data.py), with the board desk (role nexus) connected on a free port; nothing is built
+    yet."""
     (home / "work" / "familiar.toml").write_text(RUN_PROJECT)
     monkeypatch.setattr(boards, "scan", lambda: [ESP])
     monkeypatch.setattr(ports, "holders", lambda device: [])

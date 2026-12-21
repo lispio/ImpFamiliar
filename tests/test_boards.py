@@ -15,13 +15,7 @@ from familiar import ports as familiar_ports
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
 
-ESP_ID = "AA:BB:CC:00:00:01"
-ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
-ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
-CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
-# One board with three ports: the J-Link of a Nordic board. Its serial number is the same on every port.
-JLINK = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", interface, "3-6.2")
-         for n, interface in ((3, "00"), (4, "02"), (5, "04"))]
+from data import CH, ESP, ESP2, ESP_ID, JLINK
 
 TYPES = """\
 [familiar]
