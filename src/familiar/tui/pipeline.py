@@ -13,7 +13,7 @@ def pipeline_rows(rows):
     found = []
     for row in rows:
         last = row["last_run"]
-        ended = f"{last['result']}, {actions.history.time_text(last['time'])[5:]}" if last else ""
+        ended = f"{last['result']}, {actions.history.short_time_text(last['time'])}" if last else ""
         found.append((row["name"], (row["name"], ended, row["help"])))
     return found
 

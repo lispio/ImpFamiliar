@@ -257,7 +257,7 @@ def port_text(row):
 def last_run(row):
     """"flash blinky (failed), 12-11 14:02": the last command run on the board, in any project; "" for none."""
     run = row["last_run"]
-    return f"{actions.history.run_text(run)}, {actions.history.time_text(run['time'])[5:]}" if run else ""
+    return f"{actions.history.run_text(run)}, {actions.history.short_time_text(run['time'])}" if run else ""
 
 
 def _count(row):

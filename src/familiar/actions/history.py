@@ -92,6 +92,11 @@ def time_text(text):
     return datetime.fromisoformat(text).astimezone().strftime("%Y-%m-%d %H:%M")
 
 
+def short_time_text(text):
+    """time_text without the year, "12-19 01:04": for a column that has little room."""
+    return time_text(text)[5:]
+
+
 def run_text(run):
     """"flash blinky", with the result when it was not ok: the last_run of a board."""
     return " ".join(part for part in (run["command"], run["variant"]) if part) + (
