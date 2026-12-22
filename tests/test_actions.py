@@ -8,8 +8,8 @@ from dataclasses import replace
 import pytest
 import serial
 
-from familiar import actions, boards, log, ports
-from familiar import monitor as serial_monitor
+from familiar import actions, boards, log
+from familiar.boards import monitor as serial_monitor, ports
 from familiar.config import profiles, trust
 from familiar.errors import ConfigError, FamiliarError, UsageError
 

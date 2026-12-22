@@ -10,7 +10,8 @@ import time
 import pytest
 import serial
 
-from familiar import ask, boards, log, monitor, pick, ports, project
+from familiar import ask, boards, log, project
+from familiar.boards import monitor, pick, ports
 from familiar.cli import main
 from familiar.config import paths, profiles
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError

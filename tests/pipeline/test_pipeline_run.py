@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from familiar import actions, boards, history, ports, project, ui
-from familiar import monitor as serial_monitor
+from familiar import actions, boards, history, project, ui
+from familiar.boards import monitor as serial_monitor, ports
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, ConfigError, FamiliarError
 
 from pipeline_helpers import (DESK, ESP, GROUP, HEAD, LAB, SHELF, cli, output, plan, run_it, trusted, write)

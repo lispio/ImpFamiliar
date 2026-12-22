@@ -8,7 +8,8 @@ are named by your name for them, their port or their maker.
 
 import dataclasses
 
-from .. import boards, pick, ports, project, runner
+from .. import boards, project, runner
+from ..boards import pick, ports
 from ..config import profiles
 from ..errors import FamiliarError, UsageError
 from . import history

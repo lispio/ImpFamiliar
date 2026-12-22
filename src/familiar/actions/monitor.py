@@ -15,8 +15,8 @@ connects again, maybe on another port, while the action still works with it.
 import time
 from dataclasses import replace
 
-from .. import boards, ports, project, runner
-from .. import monitor as serial_monitor
+from .. import boards, project, runner
+from ..boards import monitor as serial_monitor, ports
 from ..errors import FamiliarError, UsageError
 from . import board, history, running
 

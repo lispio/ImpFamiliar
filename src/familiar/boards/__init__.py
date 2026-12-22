@@ -51,10 +51,10 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config
-from .config import NAME, fail, known, named, paths
-from .errors import ConfigError, UsageError
-from .template import placeholders
+from .. import config
+from ..config import NAME, fail, known, named, paths
+from ..errors import ConfigError, UsageError
+from ..template import placeholders
 
 _HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
 _INTERFACE = re.compile(r"[0-9a-f]{2}")  # the number of a port of a board

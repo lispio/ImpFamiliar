@@ -3,8 +3,8 @@
 
 import pytest
 
-from familiar import boards, ports
-from familiar import monitor as serial_monitor
+from familiar import boards
+from familiar.boards import monitor as serial_monitor, ports
 from familiar.config import profiles
 
 from pipeline_helpers import DESK, FULL, LAB, SHELF

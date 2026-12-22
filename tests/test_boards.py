@@ -11,7 +11,7 @@ import pytest
 from serial.tools import list_ports
 
 from familiar import boards, log
-from familiar import ports as familiar_ports
+from familiar.boards import ports as familiar_ports
 from familiar.cli import main
 from familiar.config import profiles
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError

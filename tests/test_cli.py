@@ -5,7 +5,8 @@ import types
 
 import pytest
 
-from familiar import __version__, boards, history, log, ports, tui
+from familiar import __version__, boards, history, log, tui
+from familiar.boards import ports
 from familiar.cli import main
 from familiar.config import paths
 from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE

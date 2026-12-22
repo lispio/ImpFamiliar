@@ -14,6 +14,24 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.boards
 ```
 
+### boards.monitor
+
+```{eval-rst}
+.. automodule:: familiar.boards.monitor
+```
+
+### boards.pick
+
+```{eval-rst}
+.. automodule:: familiar.boards.pick
+```
+
+### boards.ports
+
+```{eval-rst}
+.. automodule:: familiar.boards.ports
+```
+
 ## card
 
 ```{eval-rst}
@@ -86,18 +104,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.log
 ```
 
-## monitor
-
-```{eval-rst}
-.. automodule:: familiar.monitor
-```
-
-## pick
-
-```{eval-rst}
-.. automodule:: familiar.pick
-```
-
 ## pipeline
 
 ```{eval-rst}
@@ -108,12 +114,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 
 ```{eval-rst}
 .. automodule:: familiar.pipeline_history
-```
-
-## ports
-
-```{eval-rst}
-.. automodule:: familiar.ports
 ```
 
 ## project

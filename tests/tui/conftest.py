@@ -5,8 +5,8 @@ import dataclasses
 
 import pytest
 
-from familiar import boards, ports
-from familiar import monitor as serial_monitor
+from familiar import boards
+from familiar.boards import monitor as serial_monitor, ports
 from familiar.config import profiles, trust
 
 from data import CH, ESP, ESP_ID, PIPELINES, ROLES_PROJECT, RUNS, USB

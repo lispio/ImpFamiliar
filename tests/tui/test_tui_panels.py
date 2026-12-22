@@ -8,7 +8,8 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, DataTable  # noqa: E402
 
-from familiar import boards, history, ports  # noqa: E402
+from familiar import boards, history  # noqa: E402
+from familiar.boards import ports  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.board import BoardScreen, NoteScreen, RenameScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402

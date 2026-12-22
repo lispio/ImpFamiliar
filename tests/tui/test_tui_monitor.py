@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 
 from textual.widgets import DataTable, Input  # noqa: E402
 
-from familiar import monitor as serial_monitor  # noqa: E402
+from familiar.boards import monitor as serial_monitor  # noqa: E402
 from familiar.config import trust  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.tabs import TILE_LINES  # noqa: E402
