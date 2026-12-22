@@ -4,7 +4,7 @@ import tomllib
 import pytest
 
 from familiar import config
-from familiar.errors import ConfigError
+from familiar.common.errors import ConfigError
 
 GOOD_USER = """\
 [familiar]

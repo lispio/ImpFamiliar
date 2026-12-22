@@ -1,0 +1,443 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The TUI application: the top bar, the panels (the boards; the commands, the scripts or the pipelines), the tabs with
+the output of the runs, and the actions it runs. The menus, the keys and the dialogs are in modules of their own.
+
+Everything works with the mouse and with the keyboard: a click, or Tab and Enter; Esc closes a menu or a dialog.
+Every action runs in its own worker thread, several at once (not the same one twice): its questions come as dialogs
+(TuiUi, one dialog at a time), its errors as notifications. A port is used by one action of this TUI at a time; a
+monitor gives its port to another action after a yes.
+A run works on what is highlighted in the panel shown: a command, its variant, and the board (for a command with
+board = true); a script; or a pipeline.
+The outputs are tiles in tabs (familiar.tui.tabs): 0 to 9 show a tab; s, x and t work on the tile chosen; z gives it
+the window.
+
+FamiliarApp is here; what it does is in the modules of this package, one class each that FamiliarApp is made of:
+details (Enter, the history), boards, project (the project, the profile, the paths, the configuration), tabs (the
+tabs and their tiles) and runs (a command, a script, a pipeline, the monitor).
+"""
+
+import dataclasses
+import threading
+import time
+from pathlib import Path
+
+from textual.app import App, ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.content import Content
+from textual.widgets import Footer, Static
+
+from ... import actions
+from ...common.errors import FamiliarError
+from ..dialogs.paths import NEW_PATH
+from ..info import InfoScreen
+from ..keys import KEYS
+from ..menu import MenuScreen, TopBar
+from ..panels import BoardsPanel, Panel, command_rows, script_path, script_rows, variant_rows
+from ..pipeline import pipeline_rows, step_rows
+from ..tabs import MAX_TABS, Tab
+from ..ui import TuiUi
+from .boards import Boards
+from .details import Details
+from .project import Project
+from .runs import Runs
+from .tabs import Tabs
+
+# the actions on the highlighted rows of the panels: not while the panels are hidden (a zoom, another tab)
+PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
+                 "remove_board", "next_panel", "board_history")
+SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
+
+TAKE_WAIT_S = 5  # how long an action waits for a monitor to give its port up
+WAIT_S = 0.05
+
+
+class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
+    """The TUI of one run: ctx is its Context, as for a command of the command line."""
+
+    TITLE = "familiar"
+    CSS = """
+    /* here, not in TopBar: the styles of Textual for a button go before the ones of a widget */
+    TopBar Button { height: 1; min-width: 0; border: none; padding: 0 1; background: $panel; }
+    TopBar Button.state { color: $text-muted; text-style: none; padding: 0; }
+    TopBar Button.tab { text-style: none; padding: 0; }
+    TopBar Button.shown { text-style: bold; color: $text-accent; }
+    TopBar Button:hover, TopBar Button:focus { background: $accent; }
+    /* a button has the background of its dialog: the frame tells them apart, in the colours of the panels */
+    ModalScreen Button { border: round $primary; }
+    ModalScreen Button:hover, ModalScreen Button:focus { border: round $accent; }
+    #panels { height: 1fr; }
+    #boards, #right { width: 1fr; }
+    #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
+    #right.scripts #scripts { display: block; }
+    #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    #about:focus { border: round $accent; }
+    #right.scripts #about.described { display: block; }
+    #right.pipelines #commands, #right.pipelines #variants, #pipelines, #steps { display: none; }
+    #right.pipelines #pipelines, #right.pipelines #steps { display: block; }
+    #outputs { height: 1fr; display: none; }
+    """
+    BINDINGS = [("q", "quit", "Quit"), ("f1", "keys", "Keys"), ("f5", "refresh", "Refresh"), ("r", "run", "Run"),
+                Binding("f2", "menu", "Menu", show=False),
+                Binding("R", "run_options", "Run with options", show=False),
+                Binding("o", "monitor_options", "Monitor with options", show=False),
+                Binding("h", "board_history", "History of the board", show=False),
+                ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
+                ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
+                ("s", "stop", "Stop"), ("x", "close_output", "Close"), ("t", "move_output", "Move to tab"),
+                Binding("X", "close_ended", "Close what ended", show=False),
+                *(Binding(str(number), f"tab({number})", show=False) for number in range(MAX_TABS)),
+                ("z", "zoom", "Zoom"), ("c", "next_panel", "Scripts/pipelines"),
+                ("p", "switch_profile", "Profile")]
+
+    def __init__(self, ctx):
+        super().__init__()
+        self.ctx = ctx
+        ctx.ui = TuiUi(self, "familiar")  # what the app reads itself; every action has its own TuiUi
+        self.started_log = ctx.log  # p switches self.ctx; this log stays the command line's to close
+        self.boards_error = None  # the last error of the Boards panel: it goes to the log once, not every time
+        self.connected = None  # how many boards are connected; None: not known
+        self.running = []  # the TuiUi of every action that runs now
+        self.dialog_lock = threading.Lock()  # one dialog of an action at a time
+        self.port_lock = threading.Lock()
+        self.taken = {}  # port -> the TuiUi of the action that uses it: ports.holders never names this process
+        self.wanted = {}  # port -> the TuiUi of the action that waits until the monitor on it gives it up
+        self.outputs_made = 0
+        self.tabs = [Tab(0, "Main")]  # in the order of their numbers
+        self.tab = self.tabs[0]  # the one shown
+        self.zoomed = False  # the tile chosen has the whole window (z)
+        self.before_hide = None  # the widget that had the focus before the panels were hidden
+        self.side = SIDES[0]  # what the right side shows (c)
+        self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.pipeline.list_all)
+        self.scripts = {}  # file -> the row of each script in the panel (actions.script.rows_of)
+        self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
+                                # its options the last time, in this TUI only, never saved
+
+    @property
+    def busy(self):
+        """The names of the actions that run now, or None."""
+        return ", ".join(ui.name for ui in self.running) or None
+
+    def compose(self) -> ComposeResult:
+        yield TopBar()
+        with Horizontal(id="panels"):
+            yield BoardsPanel(id="boards")
+            with Vertical(id="right"):
+                yield Panel("Commands", ("Command", "Help"), id="commands")
+                yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
+                yield Panel("Scripts", ("Script", "Help"), id="scripts")
+                with VerticalScroll(id="about"):
+                    yield Static(markup=False)
+                yield Panel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
+                yield Panel("Steps", ("", "Step"), id="steps")
+        with Vertical(id="outputs"):
+            yield self.tab.tiles
+        yield Footer()
+
+    def on_mount(self):
+        self._title_panels()
+        self._show_tabs()
+        self.refresh_panels()
+        self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the top bar: the arrows work at once
+        self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
+
+    def notify(self, message, *, markup=False, **options):
+        """The text as it is: a path or a name in it may hold [ ]."""
+        super().notify(message, markup=markup, **options)
+
+    def _failed(self, name, error):
+        """As in the command line: the kind of the error in the log, its text (paths) only with --debug."""
+        self.ctx.log.error("tui: %s failed (%s)", name, type(error).__name__)
+        self.ctx.log.debug("error: %s", error)
+
+    def _tell(self, name, error):
+        """An error outside the actions of work(): in the log, and to the user in a notification."""
+        self._failed(name, error)
+        self.notify(str(error), severity="error", timeout=10)
+
+    def _show_state(self):
+        self.query_one(TopBar).show(self.ctx.profile, actions.history.project_name(self.ctx), self.connected,
+                                    len(self.running))
+
+    # --- the panels --------------------------------------------------------------------------------------------------
+
+    def refresh_boards(self):
+        """Read the boards again: which are connected, which busy. Called by a timer and by the end of an action, so
+        also while the app closes: its widgets go one by one then (a table before its panel), nothing to refresh."""
+        if not self.is_running:
+            return
+        panel = self.query_one(BoardsPanel)
+        try:
+            rows = actions.board.list_all(self.ctx, all_=True)
+        except FamiliarError as e:
+            if str(e) != self.boards_error:
+                self._failed("boards", e)
+            self.boards_error, self.connected = str(e), None
+            self._show_state()
+            panel.show_boards([], str(e))
+            return
+        self.boards_error, self.connected = None, sum(1 for r in rows if r["port"])
+        self._show_state()
+        with self.port_lock:
+            taken = dict(self.taken)
+        for row in rows:
+            for part in row["ports"] or [row]:  # a board without a serial port: its place
+                ui = taken.get(part["port"])
+                if ui is not None:
+                    part["in_use"] = part["in_use"] + [f"{ui.here} here"]
+                    if part is not row:
+                        row["in_use"] = row["in_use"] + [f"{ui.here} here"]
+        panel.show_boards(rows, "" if self.connected else "no USB serial port connected")
+
+    def refresh_panels(self):
+        """Read the boards and the commands again; the highlighted rows stay where they were."""
+        if not self.is_running:  # the app closes
+            return
+        self.refresh_boards()
+        panel = self.query_one("#commands", Panel)
+        try:
+            rows = actions.run.commands(self.ctx)
+        except FamiliarError as e:
+            self._failed("commands", e)
+            panel.show([], str(e))
+        else:
+            panel.show(command_rows(rows), "" if rows else "no commands")
+        self.show_variants(panel.current())
+        self.show_scripts()
+        self.show_pipelines()
+
+    def _title_panels(self):
+        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it."""
+        for name in SIDES:
+            words = [f"[{'bold reverse ' if which == name else ''}@click=app.show_panel('{which}')]{which.title()}[/]"
+                     for which in SIDES]
+            self.query_one(f"#{name}", Panel).border_title = " | ".join(words)
+
+    def show_scripts(self):
+        """The scripts of every folder, under its name, and the ones used last."""
+        panel = self.query_one("#scripts", Panel)
+        try:
+            folders = [(f.title, actions.script.rows_of(f) if f.where.is_dir() else None)
+                       for f in actions.script.folders(self.ctx)]
+        except FamiliarError as e:  # no folder is set: not a failure
+            self.scripts = {}
+            self.show_about()
+            panel.show([], f"{e}; here: the menu Settings, Paths, {NEW_PATH}, the name scripts")
+            return
+        except OSError as e:
+            self.scripts = {}
+            self.show_about()
+            panel.show([], f"the scripts cannot be read ({e.strerror})")
+            return
+        self.scripts = {row["path"]: row for _, rows in folders for row in rows or ()}
+        panel.show(script_rows(folders, actions.script.recent(self.ctx)), "" if self.scripts else "no scripts")
+        self.show_about()
+
+    def show_about(self):
+        """Under the scripts: the whole description the highlighted one has at its start, only when it has one."""
+        row = self.scripts.get(script_path(self.query_one("#scripts", Panel).current()))
+        text = actions.script.about(Path(row["path"])) if row else ""
+        box = self.query_one("#about")
+        box.set_class(bool(text), "described")
+        if text:
+            box.border_title = Content(f"About {self._script_name(row)}")
+            box.query_one(Static).update(text)
+            box.scroll_home(animate=False)
+
+    def show_pipelines(self):
+        """The pipelines of the project, how each ended last, and the steps of the highlighted one."""
+        panel = self.query_one("#pipelines", Panel)
+        try:
+            rows = actions.pipeline.list_all(self.ctx)
+        except FamiliarError as e:  # no project: the panel of the commands has told it to the log
+            rows, note = [], str(e)
+        else:
+            none = self.ctx.project.pipelines is None
+            note = "" if rows else "no pipelines: the menu Project, New pipeline" + (
+                ', or pipelines = "pipelines.toml" in [project] of familiar.toml' if none else "")
+        self.pipelines = {row["name"]: row for row in rows}
+        panel.show(pipeline_rows(rows), note)
+        self.show_steps()
+
+    def show_steps(self):
+        """Under the pipelines: the steps of the highlighted one."""
+        row = self.pipelines.get(self.query_one("#pipelines", Panel).current())
+        panel = self.query_one("#steps", Panel)
+        panel.border_title = Content(f"Steps of {row['name']}" if row else "Steps")
+        panel.show(step_rows(row) if row else [])
+
+    def action_next_panel(self):
+        self.action_show_panel(SIDES[(SIDES.index(self.side) + 1) % len(SIDES)])
+
+    def action_show_panel(self, name):
+        """The right side: the commands with their variants, the scripts, or the pipelines with their steps; r, R, d
+        and Enter work on it."""
+        self.side = name
+        for side in SIDES:
+            self.query_one("#right").set_class(side == name, side)
+        self.query_one(f"#{name}", Panel).query_one("DataTable").focus()
+
+    def show_variants(self, name):
+        """The variants of the command name (None: no command), with what is built or ready."""
+        if not self.is_running:  # the app closes
+            return
+        panel = self.query_one("#variants", Panel)
+        panel.border_title = f"Variants of {name}" if name else "Variants"
+        if name is None:
+            panel.show([], "")
+            return
+        try:
+            command, kind, rows = actions.run.variants(self.ctx, name)
+        except FamiliarError as e:
+            self._failed("variants", e)
+            panel.show([], str(e))
+            return
+        panel.show(*variant_rows(command, kind, rows))
+
+    def on_data_table_row_highlighted(self, event):
+        panel = event.data_table.parent
+        if panel is None or not self.is_running:  # the app closes: its widgets go one by one
+            return
+        if panel.id == "commands":  # a heading never comes here: the panel stops it
+            self.show_variants(panel.current())
+        elif panel.id == "scripts":
+            self.show_about()
+        elif panel.id == "pipelines":
+            self.show_steps()
+
+    def action_refresh(self):
+        self.refresh_panels()
+
+    # --- the top bar, the menu ---------------------------------------------------------------------------------------
+
+    def on_button_pressed(self, event):
+        """The buttons of the top bar (those of a dialog come here too, and do nothing)."""
+        if event.button.id == "bar-menu":
+            self.action_menu()
+        elif event.button.id == "bar-profile":
+            self.action_switch_profile()
+        elif event.button.id == "bar-project":
+            self.action_project()
+        elif (event.button.id or "").startswith("bar-tab-"):
+            self.call_later(self.action_tab, int(event.button.id.removeprefix("bar-tab-")))
+
+    def action_menu(self):
+        def chosen(action):
+            if action:
+                self.call_later(self.run_action, action)
+
+        self.push_screen(MenuScreen(), chosen)
+
+    # --- the actions in their worker threads -------------------------------------------------------------------------
+
+    def work(self, name, action, done, here=None, yields=False):
+        """Run action(ctx) in a worker thread, with its own TuiUi (name; here and yields: see TuiUi); done(result)
+        on the app thread. Several actions at once, but not the same one twice."""
+        if any(ui.name == name for ui in self.running):
+            self.notify(f"{name} is running: wait until it ends", severity="warning")
+            return
+        ui = TuiUi(self, name, here, yields)
+        ctx = dataclasses.replace(self.ctx, ui=ui)
+        self.running.append(ui)
+        self._show_state()
+        self.ctx.log.info("tui: %s", name)
+
+        def job():
+            error = None
+            try:
+                result = action(ctx)
+            except FamiliarError as e:
+                self._failed(name, e)
+                error = e
+            finally:
+                self._release(ui)
+            if error is not None:
+                self.from_thread(self._ended, ui, None, (str(error), "error"))
+            else:
+                self.from_thread(self._ended, ui, lambda: done(result), None)
+
+        self.run_worker(job, thread=True)  # anything but a FamiliarError is a bug: the app ends and shows it
+
+    def from_thread(self, callback, *args):
+        """call_from_thread, unless the app has closed meanwhile (then nothing is shown any more)."""
+        try:
+            return self.call_from_thread(callback, *args)
+        except RuntimeError:
+            return None
+
+    def _ended(self, ui, then, error):
+        if ui in self.running:
+            self.running.remove(ui)
+        if error:
+            self.notify(error[0], severity=error[1], timeout=10)
+        if then:
+            then()
+        self.refresh_boards()  # its port is free now
+
+    # --- the ports of the actions of this TUI ----------------------------------------------------------------------
+
+    def port_users(self, device, ui):
+        """[(name, yields)] of the action of this TUI that uses device, if it is not ui."""
+        with self.port_lock:
+            other = self.taken.get(device)
+        return [] if other is None or other is ui else [(other.name, other.yields)]
+
+    def take_port(self, device, ui, yielding):
+        """device is used by ui from now on. The monitor that uses it gives it up first if its name is in yielding (the
+        user said yes), and goes on when ui ends. Called from the worker of ui. The names of those that gave it up."""
+        asked, deadline = [], time.monotonic() + TAKE_WAIT_S
+        while True:
+            with self.port_lock:
+                other = self.taken.get(device)
+                if other is None or other is ui:
+                    self.taken[device] = ui
+                    break
+                if other.name not in yielding:
+                    raise FamiliarError(f"port {device} is in use here by {other.name}: wait until it ends")
+                if time.monotonic() > deadline:
+                    self.wanted.pop(device, None)
+                    raise FamiliarError(f"port {device}: {other.name} did not give it up: nothing was done")
+                self.wanted[device] = ui
+                other.pause.set()
+                if other.name not in asked:
+                    asked.append(other.name)
+            time.sleep(WAIT_S)
+        self.from_thread(self.refresh_boards)
+        return asked
+
+    def release_port(self, device, ui):
+        """device is not used by ui any more, before its end: it goes straight to the action that wants it (its TuiUi
+        is returned), so nothing takes it in between, or it is free (None)."""
+        with self.port_lock:
+            if self.taken.get(device) is not ui:
+                return None
+            del self.taken[device]
+            other = self.wanted.pop(device, None)
+            if other is not None:
+                self.taken[device] = other
+            return other
+
+    def _release(self, ui):
+        """The action of ui has ended: its ports are free, and who waits for its end goes on."""
+        with self.port_lock:
+            for device in [d for d, user in self.taken.items() if user is ui]:
+                del self.taken[device]
+                self.wanted.pop(device, None)
+        ui.ended.set()
+
+    # --- the trust, the keys -----------------------------------------------------------------------------------------
+
+    def action_trust(self):
+        def done(result):
+            data, already = result
+            self.notify(actions.config.trust_text(data, already))
+
+        self.work("trust", actions.config.trust, done)
+
+    def action_keys(self):
+        self.push_screen(InfoScreen("keys", KEYS, tabs=True))
+
+    def check_action(self, action, parameters):
+        """A key that works on a highlighted row does nothing, and is not in the footer, while the panels are hidden:
+        nobody sees which board or command it would take."""
+        return not ((self.zoomed or self.tab is not self.tabs[0]) and action in PANEL_ACTIONS)

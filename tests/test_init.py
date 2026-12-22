@@ -7,9 +7,11 @@ import re
 
 import pytest
 
-from familiar import log, profiles, project, starter
+from familiar import project
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.common import log
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.config import profiles, starter
 
 
 def cli(capfd, *argv):

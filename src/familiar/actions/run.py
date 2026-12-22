@@ -4,8 +4,9 @@
 import os
 from dataclasses import dataclass
 
-from .. import project, runner
-from ..errors import ConfigError, UsageError
+from .. import project
+from ..common import runner
+from ..common.errors import ConfigError, UsageError
 from . import board, config, history, output, running
 
 

@@ -6,13 +6,13 @@ import stat
 
 import pytest
 
-from familiar import actions, boards, history, ports, profiles
-from familiar import monitor as serial_monitor
+from familiar import actions, boards, history
+from familiar.boards import monitor as serial_monitor, ports
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
+from familiar.config import profiles
 
-ESP_ID = "AA:BB:CC:00:00:01"
-ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
+from data import ESP, ESP_ID
 
 LAB = """\
 [familiar]

@@ -11,4 +11,4 @@ action that interrupts a board, the "user action" lines in the log, no secrets i
 """
 
 from . import board, command, config, doctor, history, library, monitor, output, pipeline  # noqa: F401
-from . import pipeline_history, profile, project, run, running, script  # noqa: F401
+from . import pipeline_history, profile, project, role, run, running, script  # noqa: F401

@@ -5,9 +5,10 @@ import json
 
 import pytest
 
-from familiar import actions, project, trust
+from familiar import actions, project
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
+from familiar.config import trust
 
 LAB = """[familiar]
 format = "v1"

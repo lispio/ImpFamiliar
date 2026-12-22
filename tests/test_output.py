@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-from familiar import log
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
+from familiar.common import log
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 
 LAB = """\
 [familiar]
@@ -128,7 +128,7 @@ def test_a_link_below_the_builds_folder_that_leads_out_is_refused(capfd, lab, ho
 
 
 def test_builds_from_the_profile(capfd, lab, home):
-    from familiar import profiles
+    from familiar.config import profiles
     profiles.create("lab", home / "work")
     path = profiles.path_of("lab")
     path.write_text(path.read_text() + f'\n[paths]\nbuilds = "{home / "ssd"}"\n')
@@ -197,7 +197,7 @@ def test_the_only_ready_variant_is_taken_and_several_need_a_choice(capfd, lab, h
 
 
 def test_remove_refused_by_the_user_is_a_failure(capfd, lab, home, monkeypatch):
-    from familiar import ask
+    from familiar.common import ask
     built(home, "big")
     assert cli(capfd, "config", "trust", "--yes")[0] == EXIT_OK
     monkeypatch.setattr(ask, "confirm", lambda question, yes=False, **k: False)

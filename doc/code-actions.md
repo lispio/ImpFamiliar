@@ -60,6 +60,18 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions.pipeline
 ```
 
+### actions.pipeline.planning
+
+```{eval-rst}
+.. automodule:: familiar.actions.pipeline.planning
+```
+
+### actions.pipeline.execution
+
+```{eval-rst}
+.. automodule:: familiar.actions.pipeline.execution
+```
+
 ## actions.pipeline_history
 
 ```{eval-rst}
@@ -76,6 +88,12 @@ The package `familiar.actions`.
 
 ```{eval-rst}
 .. automodule:: familiar.actions.project
+```
+
+## actions.role
+
+```{eval-rst}
+.. automodule:: familiar.actions.role
 ```
 
 ## actions.run

@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from .. import boards, history
-from ..errors import FamiliarError, UsageError
+from ..common.errors import FamiliarError, UsageError
 from .config import need_project
 
 LAST = 20  # how many events are shown when nothing else is said
@@ -90,6 +90,11 @@ def latest(ctx, names):
 def time_text(text):
     """The time of an event in the time of this computer."""
     return datetime.fromisoformat(text).astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def short_time_text(text):
+    """time_text without the year, "12-19 01:04": for a column that has little room."""
+    return time_text(text)[5:]
 
 
 def run_text(run):

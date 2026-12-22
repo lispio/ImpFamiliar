@@ -5,9 +5,10 @@ import json
 
 import pytest
 
-from familiar import boards, profiles
+from familiar import boards
 from familiar.cli import main
-from familiar.errors import EXIT_OK, EXIT_USAGE
+from familiar.common.errors import EXIT_OK, EXIT_USAGE
+from familiar.config import profiles
 
 HEAD = '[familiar]\nformat = "v1"\n'
 

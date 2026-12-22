@@ -4,8 +4,11 @@
 import shlex
 from pathlib import Path
 
-from .. import config, context, history, paths, pipeline_history, profiles, project, starter, trust as trusted_files
-from ..errors import ConfigError, FamiliarError, UsageError
+from .. import config, context, history, project
+from ..common import paths
+from ..common.errors import ConfigError, FamiliarError, UsageError
+from ..config import profiles, starter, trust as trusted_files
+from ..history import pipelines as pipeline_history
 
 
 def check(ctx):

@@ -5,9 +5,11 @@ import types
 
 import pytest
 
-from familiar import __version__, boards, history, log, paths, ports, tui
+from familiar import __version__, boards, history, tui
+from familiar.boards import ports
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.common import log, paths
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
 
 
 def run(capsys, *argv):

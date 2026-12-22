@@ -27,7 +27,7 @@ version = { attr = "familiar.__version__" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]  # tests: data.py and fakes.py, also for the tests in its folders
 # Every test run also measures coverage (pip install -e ".[dev]"). No threshold: the report shows what has no
 # test; a covered line is not a checked result.
 addopts = "--cov=familiar --cov-report=term-missing"

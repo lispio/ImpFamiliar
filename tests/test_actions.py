@@ -8,9 +8,13 @@ from dataclasses import replace
 import pytest
 import serial
 
-from familiar import actions, boards, log, ports, profiles, trust
-from familiar import monitor as serial_monitor
-from familiar.errors import ConfigError, FamiliarError, UsageError
+from familiar import actions, boards
+from familiar.boards import monitor as serial_monitor, ports
+from familiar.common import log
+from familiar.common.errors import ConfigError, FamiliarError, UsageError
+from familiar.config import profiles, trust
+
+from data import CH, ESP, ESP2, ESP_ID, RUN_PROJECT
 
 PROJECT = '''[familiar]
 format = "v1"
@@ -273,11 +277,6 @@ def test_a_failed_script_is_told_with_its_exit_code(open_ctx, scripts):
 
 # --- boards --------------------------------------------------------------------------------------------------------
 
-ESP_ID = "AA:BB:CC:00:00:01"
-ESP = boards.Port("/dev/ttyACM0", "303a", "1001", ESP_ID, "Espressif")
-ESP2 = boards.Port("/dev/ttyACM1", "303a", "1001", "AA:BB:CC:00:00:02", "Espressif")
-CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
-
 BOARD_PROJECT = '''[familiar]
 format = "v1"
 
@@ -464,7 +463,7 @@ def test_roles_lists_the_roles_of_the_project_then_the_others_with_their_boards(
     profiles.set_role("default", "xiao", "node")
     profiles.set_extra_roles("default", "xiao", ["nexus"])
     profiles.set_role("default", "old", "probe")  # a role familiar.toml does not have
-    assert actions.board.roles(ctx) == [
+    assert actions.role.roles(ctx) == [
         {"name": "nexus", "help": None, "source": "project", "allowed": True, "boards": ["desk"],
          "extra_boards": ["xiao"]},
         {"name": "node", "help": None, "source": "project", "allowed": True, "boards": ["xiao"], "extra_boards": []},
@@ -475,25 +474,25 @@ def test_roles_are_added_in_the_profile_beside_those_of_the_project(open_ctx, co
     connected.append(ESP)
     ctx = open_ctx()
     actions.board.add(ctx, "desk")
-    assert actions.board.add_role(ctx, "probe", " a test probe ") == {"name": "probe", "help": "a test probe",
-                                                                       "source": "profile"}
-    assert list(actions.board.allowed_roles(ctx)) == ["nexus", "node", "probe"]
+    assert actions.role.add_role(ctx, "probe", " a test probe ") == {"name": "probe", "help": "a test probe",
+                                                                      "source": "profile"}
+    assert list(actions.role.allowed_roles(ctx)) == ["nexus", "node", "probe"]
     assert actions.board.set_role(ctx, "desk", "probe")["role"] == "probe"
     with pytest.raises(UsageError, match="nexus is a role of familiar.toml: it is defined there"):
-        actions.board.add_role(ctx, "nexus")
+        actions.role.add_role(ctx, "nexus")
     with pytest.raises(UsageError, match="role 'probe' is defined already"):
-        actions.board.add_role(ctx, "probe")
+        actions.role.add_role(ctx, "probe")
     with pytest.raises(UsageError, match="one line of text"):
-        actions.board.add_role(ctx, "x", "two\nlines")
-    assert actions.board.set_role_help(ctx, "probe")["help"] is None
+        actions.role.add_role(ctx, "x", "two\nlines")
+    assert actions.role.set_role_help(ctx, "probe")["help"] is None
     with pytest.raises(UsageError, match="nexus is a role of familiar.toml: change what it means there"):
-        actions.board.set_role_help(ctx, "nexus", "x")
+        actions.role.set_role_help(ctx, "nexus", "x")
     with pytest.raises(UsageError, match="role 'probe' is used by: desk; take it away from them first"):
-        actions.board.remove_role(ctx, "probe")
+        actions.role.remove_role(ctx, "probe")
     actions.board.set_role(ctx, "desk", clear=True)
-    assert actions.board.remove_role(ctx, "probe") == {"name": "probe"}
+    assert actions.role.remove_role(ctx, "probe") == {"name": "probe"}
     with pytest.raises(UsageError, match="no role 'probe' defined in profile default"):
-        actions.board.remove_role(ctx, "probe")
+        actions.role.remove_role(ctx, "probe")
     assert "role added: probe" in _log(ctx) and "a test probe" not in _log(ctx)  # what it means: never logged
 
 
@@ -502,10 +501,10 @@ def test_without_a_project_a_role_defined_in_the_profile_limits_the_names(open_c
     boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
     ctx = open_ctx()
     assert actions.board.set_role(ctx, "desk", "anything")["role"] == "anything"  # none defined: any name
-    actions.board.add_role(ctx, "hub")
+    actions.role.add_role(ctx, "hub")
     with pytest.raises(UsageError, match="no role 'other' \\(roles: hub\\); add it: familiar role add other"):
         actions.board.set_role(ctx, "desk", "other")
-    rows = actions.board.roles(ctx)
+    rows = actions.role.roles(ctx)
     assert [(r["name"], r["source"], r["allowed"]) for r in rows] == [("hub", "profile", True),
                                                                     ("anything", None, False)]
 
@@ -555,62 +554,10 @@ def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connecte
 
 # --- run -----------------------------------------------------------------------------------------------------------
 
-RUN_PROJECT = '''[familiar]
-format = "v1"
-
-[[variants.app]]
-name = "small"
-help = "the small one"
-role = "nexus"
-
-[[variants.app]]
-name = "big"
-role = "node"
-
-[[commands]]
-name = "build"
-variant = "app"
-output = "{builds}/{app.name}"
-run = ["true"]
-
-[[commands]]
-name = "flash"
-variant = "app"
-needs = "{builds}/{app.name}/image.bin"
-board = true
-interrupts = "The board restarts."
-run = ["sh", "-c", 'echo "flashed $0" > flashed.txt', "{port}"]
-
-[[commands]]
-name = "hello"
-run = ["sh", "-c", "echo hello > hello.txt"]
-
-[[commands]]
-name = "two"
-steps = [["true"], ["false"]]
-
-[[commands]]
-name = "say"
-args = true
-run = ["echo"]
-
-[[types]]
-name = "esp32c6-usb"
-vid = "303a"
-pid = "1001"
-id = "usb-serial"
-
-[[roles]]
-name = "nexus"
-
-[[roles]]
-name = "node"
-'''
-
-
 @pytest.fixture
 def lab(monkeypatch, home):
-    """The project above, with the board desk (role nexus) connected on a free port; nothing is built yet."""
+    """The project RUN_PROJECT (data.py), with the board desk (role nexus) connected on a free port; nothing is built
+    yet."""
     (home / "work" / "familiar.toml").write_text(RUN_PROJECT)
     monkeypatch.setattr(boards, "scan", lambda: [ESP])
     monkeypatch.setattr(ports, "holders", lambda device: [])

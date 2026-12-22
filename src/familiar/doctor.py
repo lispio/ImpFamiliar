@@ -15,9 +15,11 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, card, pipeline, profiles, project, trust
-from .errors import ConfigError
-from .template import expand
+from . import boards, project
+from .common.errors import ConfigError
+from .common.template import expand
+from .config import profiles, trust
+from .project import card, pipeline
 
 STATUSES = ("ok", "info", "warning", "problem")
 # A program is checked, not run: board values stand in for the ones a board would give.

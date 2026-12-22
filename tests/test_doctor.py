@@ -6,12 +6,13 @@ import json
 
 import pytest
 
-from familiar import boards, doctor, log, profiles
+from familiar import boards, doctor
 from familiar.cli import main
-from familiar.errors import EXIT_FAILED, EXIT_OK
+from familiar.common import log
+from familiar.common.errors import EXIT_FAILED, EXIT_OK
+from familiar.config import profiles
 
-ESP = boards.Port("/dev/ttyACM0", "303a", "1001", "AA:BB:CC:00:00:01", "Espressif")
-CH = boards.Port("/dev/ttyUSB0", "1a86", "7523", None, "QinHeng")
+from data import CH, ESP
 
 LAB = """\
 [familiar]

@@ -3,8 +3,9 @@
 
 from pathlib import Path
 
-from .. import profiles, project
-from ..errors import UsageError
+from .. import project
+from ..config import profiles
+from ..common.errors import UsageError
 
 
 def row(ctx, name):

@@ -1,9 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The card of the project: what its configuration says of it, with what familiar knows already (read only)."""
 
-from .. import card as cards, trust
-from ..errors import FamiliarError, UsageError
-from . import board
+from ..common.errors import FamiliarError, UsageError
+from ..config import trust
+from ..project import card as cards
+from . import role
 from .config import need_project
 from .run import grouped
 
@@ -41,7 +42,7 @@ def show(ctx):
         "devices": [_row(device) for device in card.devices.values()],
         "parts": parts(card.devices.values()),
         "types": [{"name": t.name, "help": t.help or None} for t in proj.types.values()],
-        "roles": board.roles(ctx),
+        "roles": role.roles(ctx),
         "docs": [{"name": name, "link": link} for name, link in card.docs],
         "notes": card.notes,
         "problems": cards.problems(proj),
