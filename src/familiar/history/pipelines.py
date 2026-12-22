@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The history of the pipelines: when each ran and how it ended, with its steps. One file for every project and
-profile, next to the history of the boards: pipeline-history.jsonl (familiar.journal).
+profile, next to the history of the boards: pipeline-history.jsonl (familiar.history.journal).
 
 A run is a line with event "pipeline" and a line with event "step" for each step (for each of its boards), written
 together when the run ends:

@@ -3,7 +3,7 @@
 
 Lines are only added, never changed, so the file can be loaded into a database as it is, also twice (every line has an
 id of its own). Every field is in every line, with a plain value, null when it says nothing: a field is a column.
-The files: familiar.history (the boards) and familiar.pipeline_history.
+The files: familiar.history (the boards) and familiar.history.pipelines.
 """
 
 import json
@@ -11,7 +11,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from .config import paths
+from ..config import paths
 
 
 def now():

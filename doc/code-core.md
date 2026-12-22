@@ -86,22 +86,22 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.history
 ```
 
-## journal
+### history.journal
 
 ```{eval-rst}
-.. automodule:: familiar.journal
+.. automodule:: familiar.history.journal
+```
+
+### history.pipelines
+
+```{eval-rst}
+.. automodule:: familiar.history.pipelines
 ```
 
 ## log
 
 ```{eval-rst}
 .. automodule:: familiar.log
-```
-
-## pipeline_history
-
-```{eval-rst}
-.. automodule:: familiar.pipeline_history
 ```
 
 ## project

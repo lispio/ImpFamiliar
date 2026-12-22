@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""familiar pipeline history: how the pipelines ended (familiar.pipeline_history), written down by their runs."""
+"""familiar pipeline history: how the pipelines ended (familiar.history.pipelines), written down by their runs."""
 
 from pathlib import Path
 
-from .. import pipeline_history
 from ..errors import FamiliarError, UsageError
+from ..history import pipelines as pipeline_history
 from ..project import pipeline
 from .config import need_project
 from .history import LAST, project_name, time_text
@@ -25,7 +25,7 @@ def add(ctx, result, began, run_id, parent=None):
 
 
 def show(ctx, name=None, last=LAST, every_project=False):
-    """The runs, the newest first (familiar.pipeline_history.runs): of the project of this run, or of every project;
+    """The runs, the newest first (familiar.history.pipelines.runs): of the project of this run, or of every project;
     name: only of this pipeline; last: this many at most (None: all)."""
     proj = None if every_project else need_project(ctx)
     if last is not None and last < 1:

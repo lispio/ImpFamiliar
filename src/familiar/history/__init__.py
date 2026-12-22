@@ -3,7 +3,7 @@
 collection of boards is one: board-history.jsonl in [history] folder of the user configuration, or in the data folder
 (~/.local/share/familiar); readable only by the user.
 
-One event in a line, as JSON (familiar.journal):
+One event in a line, as JSON (familiar.history.journal):
 
     schema       1, the version of this format
     id           of the event, unique

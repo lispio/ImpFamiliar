@@ -6,7 +6,7 @@ import stat
 
 import pytest
 
-from familiar import pipeline_history
+from familiar.history import pipelines as pipeline_history
 from familiar.cli import main
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 

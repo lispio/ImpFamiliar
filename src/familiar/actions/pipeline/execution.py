@@ -11,7 +11,7 @@ from pathlib import Path
 
 from ... import boards, runner
 from ...errors import ConfigError, FamiliarError
-from ...journal import now
+from ...history.journal import now
 from ...project import pipeline
 from .. import board, config, monitor, pipeline_history, running, script
 from .. import run as command_run
