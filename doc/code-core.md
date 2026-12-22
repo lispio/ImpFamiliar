@@ -1,6 +1,8 @@
 # Core
 
-The modules of `familiar`, under the actions: files, boards, ports, programs.
+The modules of `familiar` under the actions, by topic: `common`, `config`, `history`, `boards`, `project`, and
+`context` and `doctor` above them. What goes where, and which may import which:
+[where the code goes](code.md#where-the-code-goes).
 
 ## boards
 
