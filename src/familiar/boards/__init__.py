@@ -52,9 +52,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .. import config
-from ..config import NAME, fail, known, named, paths
-from ..errors import ConfigError, UsageError
-from ..template import placeholders
+from ..common import paths
+from ..common.errors import ConfigError, UsageError
+from ..common.template import placeholders
+from ..config import NAME, fail, known, named
 
 _HEX4 = re.compile(r"[0-9A-Fa-f]{4}")
 _INTERFACE = re.compile(r"[0-9a-f]{2}")  # the number of a port of a board

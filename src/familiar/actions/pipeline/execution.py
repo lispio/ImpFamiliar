@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ... import boards, runner
-from ...errors import ConfigError, FamiliarError
+from ... import boards
+from ...common import runner
+from ...common.errors import ConfigError, FamiliarError
 from ...history.journal import now
 from ...project import pipeline
 from .. import board, config, monitor, pipeline_history, running, script

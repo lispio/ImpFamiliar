@@ -8,10 +8,11 @@ from dataclasses import replace
 import pytest
 import serial
 
-from familiar import actions, boards, log
+from familiar import actions, boards
 from familiar.boards import monitor as serial_monitor, ports
+from familiar.common import log
+from familiar.common.errors import ConfigError, FamiliarError, UsageError
 from familiar.config import profiles, trust
-from familiar.errors import ConfigError, FamiliarError, UsageError
 
 from data import CH, ESP, ESP2, ESP_ID, RUN_PROJECT
 

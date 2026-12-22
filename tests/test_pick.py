@@ -10,11 +10,13 @@ import time
 import pytest
 import serial
 
-from familiar import ask, boards, log, project
+from familiar import boards, project
 from familiar.boards import monitor, pick, ports
 from familiar.cli import main
-from familiar.config import paths, profiles
-from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError
+from familiar.common import ask, log, paths
+from familiar.common.errors import (EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError,
+                                    UsageError)
+from familiar.config import profiles
 
 from data import CH, ESP, ESP2, ESP_ID, JLINK
 from fakes import FakeUi

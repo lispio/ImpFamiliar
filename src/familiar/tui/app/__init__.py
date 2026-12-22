@@ -28,7 +28,7 @@ from textual.content import Content
 from textual.widgets import Footer, Static
 
 from ... import actions
-from ...errors import FamiliarError
+from ...common.errors import FamiliarError
 from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS

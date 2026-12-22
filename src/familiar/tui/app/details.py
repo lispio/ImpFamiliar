@@ -2,7 +2,7 @@
 """The details of what is highlighted, for FamiliarApp: Enter, a double click; the history."""
 
 from ... import actions
-from ...errors import FamiliarError
+from ...common.errors import FamiliarError
 from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
                              history_screen)
 from ..info import InfoScreen

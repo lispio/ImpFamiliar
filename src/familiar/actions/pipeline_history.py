@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from ..errors import FamiliarError, UsageError
+from ..common.errors import FamiliarError, UsageError
 from ..history import pipelines as pipeline_history
 from ..project import pipeline
 from .config import need_project

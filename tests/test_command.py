@@ -7,8 +7,8 @@ import pytest
 
 from familiar import actions, project
 from familiar.cli import main
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
 from familiar.config import trust
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
 
 LAB = """[familiar]
 format = "v1"

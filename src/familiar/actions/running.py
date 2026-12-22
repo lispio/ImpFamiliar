@@ -5,8 +5,7 @@ import shutil
 from datetime import datetime
 from pathlib import Path
 
-from .. import runner
-from ..config import paths
+from ..common import paths, runner
 
 
 def _gib(size):

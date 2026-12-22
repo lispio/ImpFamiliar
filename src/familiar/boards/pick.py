@@ -24,9 +24,9 @@ of the main USB device of the board.
 from dataclasses import dataclass
 
 from .. import boards
+from ..common.errors import UsageError
+from ..common.ui import TerminalUi
 from ..config import profiles
-from ..ui import TerminalUi
-from ..errors import UsageError
 
 
 @dataclass(frozen=True)

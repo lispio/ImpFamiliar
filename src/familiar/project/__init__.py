@@ -90,9 +90,9 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .. import boards, config
+from ..common.errors import UsageError
+from ..common.template import expand, placeholders
 from ..config import NAME, fail, known, named
-from ..template import expand, placeholders
-from ..errors import UsageError
 from . import card, pipeline
 
 KEY = re.compile(r"[a-z][a-z0-9_]*")

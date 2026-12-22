@@ -3,8 +3,8 @@ import stat
 
 import pytest
 
+from familiar.common.errors import ConfigError, UsageError
 from familiar.config import profiles
-from familiar.errors import ConfigError, UsageError
 
 
 @pytest.mark.parametrize("name", ["lab", "Imp-Lab_2", "default"])

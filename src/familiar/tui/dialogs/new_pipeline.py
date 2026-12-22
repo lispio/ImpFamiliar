@@ -15,8 +15,8 @@ from textual.widgets import (Button, Checkbox, Input, OptionList, Select, Static
                              Tabs)
 from textual.widgets.option_list import Option
 
-from ... import runner
-from ...errors import FamiliarError
+from ...common import runner
+from ...common.errors import FamiliarError
 from ...project.pipeline import label
 from ..info import tilde
 from ..ui import ConfirmScreen

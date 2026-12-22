@@ -4,9 +4,9 @@ import stat
 
 import pytest
 
-from familiar import ask
-from familiar.config import paths, trust
-from familiar.errors import UsageError
+from familiar.common import ask, paths
+from familiar.common.errors import UsageError
+from familiar.config import trust
 
 
 def test_a_file_is_trusted_until_it_changes(home):

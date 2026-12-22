@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .. import project
 from ..config import profiles
-from ..errors import UsageError
+from ..common.errors import UsageError
 
 
 def row(ctx, name):

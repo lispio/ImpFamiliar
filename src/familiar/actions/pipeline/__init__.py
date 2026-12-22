@@ -12,7 +12,7 @@ Here: the list, the details, a new pipeline. What one would run on which boards:
 Their functions for the views are here too (plan, dry_run, lines, run, summary, ...)."""
 
 from ... import boards, config as config_file, project
-from ...errors import ConfigError, FamiliarError, UsageError
+from ...common.errors import ConfigError, FamiliarError, UsageError
 from ...project import pipeline
 from .. import board, config, pipeline_history, script
 from .execution import run, summary  # noqa: F401

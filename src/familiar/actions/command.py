@@ -7,7 +7,7 @@ import re
 import shlex
 
 from .. import project
-from ..errors import ConfigError, FamiliarError, UsageError
+from ..common.errors import ConfigError, FamiliarError, UsageError
 from . import config
 
 _PORT = re.compile(r"/dev/(?:tty(?:ACM|USB)\d+|serial/\S+)")  # of a board: the number changes

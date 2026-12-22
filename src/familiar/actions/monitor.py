@@ -15,9 +15,10 @@ connects again, maybe on another port, while the action still works with it.
 import time
 from dataclasses import replace
 
-from .. import boards, project, runner
+from .. import boards, project
 from ..boards import monitor as serial_monitor, ports
-from ..errors import FamiliarError, UsageError
+from ..common import runner
+from ..common.errors import FamiliarError, UsageError
 from . import board, history, running
 
 RECONNECT_POLL_S = 0.1  # how often a monitor looks for its board

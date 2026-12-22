@@ -6,9 +6,10 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, log, project, runner, ui
-from .config import paths, profiles
-from .errors import ConfigError, UsageError
+from . import config, project
+from .common import log, paths, runner, ui
+from .common.errors import ConfigError, UsageError
+from .config import profiles
 
 USER_FILE = "config.toml"
 WARN_AFTER = "24h"

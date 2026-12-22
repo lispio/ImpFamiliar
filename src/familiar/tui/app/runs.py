@@ -5,8 +5,9 @@ quit."""
 import shlex
 from pathlib import Path
 
-from ... import actions, project, runner
-from ...errors import FamiliarError
+from ... import actions, project
+from ...common import runner
+from ...common.errors import FamiliarError
 from ..dialogs.common import OptionsScreen
 from ..panels import BoardsPanel, Panel, is_port, script_path
 from ..ui import ConfirmScreen

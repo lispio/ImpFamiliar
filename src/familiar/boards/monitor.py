@@ -13,8 +13,8 @@ computer in front (Zephyr writes the time since the board started).
 import termios
 import time
 
-from ..errors import FamiliarError
-from ..runner import stamp
+from ..common.errors import FamiliarError
+from ..common.runner import stamp
 
 READ_TIMEOUT_S = 0.2
 

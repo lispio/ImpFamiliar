@@ -24,8 +24,8 @@ import re
 import tomllib
 from pathlib import Path
 
-from ..errors import ConfigError, UsageError
-from . import paths
+from ..common import paths
+from ..common.errors import ConfigError, UsageError
 
 FORMAT = 1
 FORMAT_TEXT = f"v{FORMAT}"

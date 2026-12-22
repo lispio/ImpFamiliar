@@ -9,8 +9,9 @@ Without a COMMAND: the help, or the TUI with mode = "tui" in config.toml.
 import argparse
 import sys
 
-from .. import __version__, context, log
-from ..errors import EXIT_OK, EXIT_USAGE, FamiliarError
+from .. import __version__, context
+from ..common import log
+from ..common.errors import EXIT_OK, EXIT_USAGE, FamiliarError
 
 DEBUG_WARNING = ("familiar: debug mode: the log of this profile gets identifiers of boards and hosts (DEBUG lines); "
                  "do not share it publicly as it is")
@@ -58,7 +59,8 @@ def build_parser(commands, groups):
 
 
 def main(argv=None):
-    """Run one command: its exit code (familiar.errors). An error is one line on stderr, its kind goes to the log."""
+    """Run one command: its exit code (familiar.common.errors). An error is one line on stderr, its kind goes to the
+    log."""
     from . import commands
 
     parser = build_parser(commands.COMMANDS, commands.GROUPS)

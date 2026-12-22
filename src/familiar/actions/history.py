@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from datetime import datetime
 
 from .. import boards, history
-from ..errors import FamiliarError, UsageError
+from ..common.errors import FamiliarError, UsageError
 from .config import need_project
 
 LAST = 20  # how many events are shown when nothing else is said

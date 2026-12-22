@@ -10,7 +10,8 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 
-from familiar import actions, boards, log  # noqa: E402
+from familiar import actions, boards  # noqa: E402
+from familiar.common import log  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.common import OutputsScreen, ProfileScreen  # noqa: E402
 from familiar.tui.dialogs.library import LibraryScreen  # noqa: E402

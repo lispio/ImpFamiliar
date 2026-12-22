@@ -7,7 +7,7 @@ What a role means is the user's own text, as a note: it never goes to the log.
 
 from .. import boards
 from ..config import profiles
-from ..errors import UsageError
+from ..common.errors import UsageError
 
 
 def project_roles(ctx):

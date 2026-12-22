@@ -6,10 +6,11 @@ import json
 
 import pytest
 
-from familiar import boards, doctor, log
+from familiar import boards, doctor
 from familiar.cli import main
+from familiar.common import log
+from familiar.common.errors import EXIT_FAILED, EXIT_OK
 from familiar.config import profiles
-from familiar.errors import EXIT_FAILED, EXIT_OK
 
 from data import CH, ESP
 

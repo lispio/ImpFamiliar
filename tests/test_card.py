@@ -10,7 +10,7 @@ import pytest
 from familiar import project
 from familiar.project import card
 from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
 
 HEAD = '[familiar]\nformat = "v1"\n'
 

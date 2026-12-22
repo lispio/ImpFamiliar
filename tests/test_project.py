@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from familiar import project
-from familiar.errors import ConfigError, UsageError
+from familiar.common.errors import ConfigError, UsageError
 
 HEAD = '[familiar]\nformat = "v1"\n'
 

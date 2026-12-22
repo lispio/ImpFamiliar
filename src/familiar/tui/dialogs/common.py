@@ -9,8 +9,8 @@ from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Input, SelectionList, Static
 
-from ... import runner
-from ...errors import FamiliarError
+from ...common import runner
+from ...common.errors import FamiliarError
 from ..window import Window
 
 

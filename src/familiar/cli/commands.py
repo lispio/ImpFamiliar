@@ -7,8 +7,9 @@ person, or JSON with --json; and it chooses the exit code. Everything else is in
 
 import dataclasses
 
-from .. import actions, boards, project, runner
-from ..errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
+from .. import actions, boards, project
+from ..common import runner
+from ..common.errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
 from ..project import pipeline
 from .spec import Command, Param
 

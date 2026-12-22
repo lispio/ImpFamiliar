@@ -3,7 +3,8 @@
 
 import pytest
 
-from familiar import boards, context, log
+from familiar import boards, context
+from familiar.common import log
 
 from fakes import FakeUi
 

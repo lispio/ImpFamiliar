@@ -11,12 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from familiar import log, runner
 from familiar.actions import running
 from familiar.cli import main
-from familiar.config import paths, trust
-from familiar.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
-                             UsageError)
+from familiar.common import log, paths, runner
+from familiar.common.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
+                                    UsageError)
+from familiar.config import trust
 
 STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d (.*)")
 

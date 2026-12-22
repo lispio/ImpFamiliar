@@ -12,7 +12,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from . import paths
+from ..common import paths
 
 
 def _file(profile):

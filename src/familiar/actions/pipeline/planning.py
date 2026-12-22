@@ -5,10 +5,10 @@ from dataclasses import dataclass, replace
 
 from ... import boards, project
 from ...boards import pick
+from ...common.errors import FamiliarError, UsageError
+from ...common.template import expand
 from ...config import profiles
 from ...project import pipeline
-from ...errors import FamiliarError, UsageError
-from ...template import expand
 from .. import board, config, script
 
 

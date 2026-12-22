@@ -9,8 +9,8 @@ import pytest
 from familiar import actions, boards, history
 from familiar.boards import monitor as serial_monitor, ports
 from familiar.cli import main
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 from familiar.config import profiles
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 
 from data import ESP, ESP_ID
 

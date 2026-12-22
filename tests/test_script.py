@@ -7,11 +7,10 @@ import stat
 
 import pytest
 
-from familiar import log
 from familiar.actions import script
 from familiar.cli import main
-from familiar.config import paths
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE
+from familiar.common import log, paths
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE
 
 LAB = """\
 [familiar]

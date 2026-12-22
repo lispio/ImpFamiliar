@@ -2,12 +2,6 @@
 
 The modules of `familiar`, under the actions: files, boards, ports, programs.
 
-## ask
-
-```{eval-rst}
-.. automodule:: familiar.ask
-```
-
 ## boards
 
 ```{eval-rst}
@@ -32,16 +26,58 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.boards.ports
 ```
 
+## common
+
+```{eval-rst}
+.. automodule:: familiar.common
+```
+
+### common.ask
+
+```{eval-rst}
+.. automodule:: familiar.common.ask
+```
+
+### common.errors
+
+```{eval-rst}
+.. automodule:: familiar.common.errors
+```
+
+### common.log
+
+```{eval-rst}
+.. automodule:: familiar.common.log
+```
+
+### common.paths
+
+```{eval-rst}
+.. automodule:: familiar.common.paths
+```
+
+### common.runner
+
+```{eval-rst}
+.. automodule:: familiar.common.runner
+```
+
+### common.template
+
+```{eval-rst}
+.. automodule:: familiar.common.template
+```
+
+### common.ui
+
+```{eval-rst}
+.. automodule:: familiar.common.ui
+```
+
 ## config
 
 ```{eval-rst}
 .. automodule:: familiar.config
-```
-
-### config.paths
-
-```{eval-rst}
-.. automodule:: familiar.config.paths
 ```
 
 ### config.profiles
@@ -74,12 +110,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.doctor
 ```
 
-## errors
-
-```{eval-rst}
-.. automodule:: familiar.errors
-```
-
 ## history
 
 ```{eval-rst}
@@ -98,12 +128,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.history.pipelines
 ```
 
-## log
-
-```{eval-rst}
-.. automodule:: familiar.log
-```
-
 ## project
 
 ```{eval-rst}
@@ -120,22 +144,4 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 
 ```{eval-rst}
 .. automodule:: familiar.project.pipeline
-```
-
-## runner
-
-```{eval-rst}
-.. automodule:: familiar.runner
-```
-
-## template
-
-```{eval-rst}
-.. automodule:: familiar.template
-```
-
-## ui
-
-```{eval-rst}
-.. automodule:: familiar.ui
 ```

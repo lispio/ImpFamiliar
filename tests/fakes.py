@@ -5,7 +5,7 @@ import io
 import threading
 import time
 
-from familiar.ui import PartUi
+from familiar.common.ui import PartUi
 
 
 class FakeUi:

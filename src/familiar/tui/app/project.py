@@ -6,9 +6,10 @@ import dataclasses
 import re
 from pathlib import Path
 
-from ... import __version__, actions, config, context, log, project
+from ... import __version__, actions, config, context, project
+from ...common import log
+from ...common.errors import FamiliarError
 from ...config import profiles
-from ...errors import FamiliarError
 from ..dialogs import library
 from ..dialogs.common import OutputsScreen, ProfileScreen
 from ..dialogs.new_command import CommandScreen

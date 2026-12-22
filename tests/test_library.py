@@ -7,8 +7,8 @@ import pytest
 
 from familiar import boards
 from familiar.cli import main
+from familiar.common.errors import EXIT_OK, EXIT_USAGE
 from familiar.config import profiles
-from familiar.errors import EXIT_OK, EXIT_USAGE
 
 HEAD = '[familiar]\nformat = "v1"\n'
 

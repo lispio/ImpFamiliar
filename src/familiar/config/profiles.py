@@ -47,8 +47,8 @@ from pathlib import Path
 
 from .. import config
 from ..config import NAME
-from ..errors import ConfigError, UsageError
-from . import paths
+from ..common import paths
+from ..common.errors import ConfigError, UsageError
 
 DEFAULT = "default"
 ENV = "FAMILIAR_PROFILE"

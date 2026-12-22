@@ -11,9 +11,8 @@ import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import runner
-from ..config import paths
-from ..errors import ConfigError, UsageError
+from ..common import paths, runner
+from ..common.errors import ConfigError, UsageError
 from . import running
 
 ABOUT_LINES = 200  # how far from the start of a script its description may go
