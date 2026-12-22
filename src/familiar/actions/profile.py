@@ -3,7 +3,8 @@
 
 from pathlib import Path
 
-from .. import profiles, project
+from .. import project
+from ..config import profiles
 from ..errors import UsageError
 
 

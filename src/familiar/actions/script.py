@@ -11,7 +11,8 @@ import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 
-from .. import paths, runner
+from .. import runner
+from ..config import paths
 from ..errors import ConfigError, UsageError
 from . import running
 

@@ -4,7 +4,8 @@ import stat
 
 import pytest
 
-from familiar import ask, paths, trust
+from familiar import ask
+from familiar.config import paths, trust
 from familiar.errors import UsageError
 
 

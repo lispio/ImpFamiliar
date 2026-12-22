@@ -5,7 +5,8 @@ each. The role of a board is set in familiar.actions.board.
 What a role means is the user's own text, as a note: it never goes to the log.
 """
 
-from .. import boards, profiles
+from .. import boards
+from ..config import profiles
 from ..errors import UsageError
 
 

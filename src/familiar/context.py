@@ -6,7 +6,8 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, log, paths, profiles, project, runner, ui
+from . import config, log, project, runner, ui
+from .config import paths, profiles
 from .errors import ConfigError, UsageError
 
 USER_FILE = "config.toml"
@@ -19,7 +20,7 @@ MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 class Options:
     """What one run is opened with, from the command line or from a view of the TUI."""
 
-    profile: str | None = None  # --profile; None: chosen as familiar.profiles says
+    profile: str | None = None  # --profile; None: chosen as familiar.config.profiles says
     config: str | None = None  # --config FILE
     path_flags: list | None = None  # --path NAME=DIR, as given
     debug: bool = False  # --debug: identifiers in the log

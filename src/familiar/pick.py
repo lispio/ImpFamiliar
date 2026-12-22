@@ -23,7 +23,8 @@ of the main USB device of the board.
 
 from dataclasses import dataclass
 
-from . import boards, profiles
+from . import boards
+from .config import profiles
 from .ui import TerminalUi
 from .errors import UsageError
 

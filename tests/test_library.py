@@ -5,8 +5,9 @@ import json
 
 import pytest
 
-from familiar import boards, profiles
+from familiar import boards
 from familiar.cli import main
+from familiar.config import profiles
 from familiar.errors import EXIT_OK, EXIT_USAGE
 
 HEAD = '[familiar]\nformat = "v1"\n'

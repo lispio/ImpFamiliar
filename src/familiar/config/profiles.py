@@ -45,9 +45,10 @@ Names: letters, digits, - and _ only (a name is part of a file name, e.g. the pr
 
 from pathlib import Path
 
-from . import config, paths
-from .config import NAME
-from .errors import ConfigError, UsageError
+from .. import config
+from ..config import NAME
+from ..errors import ConfigError, UsageError
+from . import paths
 
 DEFAULT = "default"
 ENV = "FAMILIAR_PROFILE"

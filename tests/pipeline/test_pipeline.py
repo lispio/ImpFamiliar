@@ -6,7 +6,8 @@ from dataclasses import replace
 
 import pytest
 
-from familiar import actions, boards, profiles, project, trust
+from familiar import actions, boards, project
+from familiar.config import profiles, trust
 from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError, FamiliarError, UsageError
 
 from pipeline_helpers import (DESK, FULL, GROUP, HEAD, LAB, SHELF, UART, cli, output, plan, run_it, trusted,

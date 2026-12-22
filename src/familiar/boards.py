@@ -32,7 +32,7 @@ familiar (familiar board add, rename, remove, note, port, link, unlink), readabl
     port_names = { "04" = "logs" }  # optional: the user's names for its ports
     links = [ { name = "usb", vid = "303a", pid = "1001", id = "..." } ]   # optional: its other USB devices
 
-The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.profiles.
+The role of a board (what it is in one project) is kept in the profile ([roles]), see familiar.config.profiles.
 A board is never recognised by the USB socket it is in: the same board may be in any socket.
 
 A board may have several ports: the ports of one USB device are one board (by_device), e.g. the J-Link of a Nordic
@@ -51,8 +51,8 @@ from collections import Counter
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import config, paths
-from .config import NAME, fail, known, named
+from . import config
+from .config import NAME, fail, known, named, paths
 from .errors import ConfigError, UsageError
 from .template import placeholders
 

@@ -3,7 +3,8 @@
 
 from dataclasses import dataclass, replace
 
-from ... import boards, pick, pipeline, profiles, project
+from ... import boards, pick, pipeline, project
+from ...config import profiles
 from ...errors import FamiliarError, UsageError
 from ...template import expand
 from .. import board, config, script

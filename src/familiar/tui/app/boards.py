@@ -2,7 +2,8 @@
 """The boards, for FamiliarApp: add, remove, rename, their roles, their linked devices and their ports, their note;
 the roles of the profile."""
 
-from ... import actions, boards, profiles
+from ... import actions, boards
+from ...config import profiles
 from ...errors import FamiliarError
 from ..dialogs.board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options
 from ..info import InfoScreen, Row, tilde

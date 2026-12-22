@@ -5,8 +5,9 @@ import json
 
 import pytest
 
-from familiar import actions, project, trust
+from familiar import actions, project
 from familiar.cli import main
+from familiar.config import trust
 from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
 
 LAB = """[familiar]

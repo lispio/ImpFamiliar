@@ -10,8 +10,9 @@ import time
 import pytest
 import serial
 
-from familiar import ask, boards, log, monitor, paths, pick, ports, profiles, project
+from familiar import ask, boards, log, monitor, pick, ports, project
 from familiar.cli import main
+from familiar.config import paths, profiles
 from familiar.errors import EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError, UsageError
 
 from data import CH, ESP, ESP2, ESP_ID, JLINK

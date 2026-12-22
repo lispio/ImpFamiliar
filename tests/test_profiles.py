@@ -3,7 +3,7 @@ import stat
 
 import pytest
 
-from familiar import profiles
+from familiar.config import profiles
 from familiar.errors import ConfigError, UsageError
 
 

@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 import stat
 
-from familiar import log, paths
+from familiar import log
+from familiar.config import paths
 
 
 def mode(path):

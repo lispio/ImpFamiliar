@@ -15,7 +15,7 @@ import os
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 
-from . import paths
+from .config import paths
 
 MAX_KIB = 1024
 BACKUPS = 3

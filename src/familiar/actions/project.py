@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The card of the project: what its configuration says of it, with what familiar knows already (read only)."""
 
-from .. import card as cards, trust
+from .. import card as cards
+from ..config import trust
 from ..errors import FamiliarError, UsageError
 from . import role
 from .config import need_project

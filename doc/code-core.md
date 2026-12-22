@@ -26,6 +26,30 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.config
 ```
 
+### config.paths
+
+```{eval-rst}
+.. automodule:: familiar.config.paths
+```
+
+### config.profiles
+
+```{eval-rst}
+.. automodule:: familiar.config.profiles
+```
+
+### config.starter
+
+```{eval-rst}
+.. automodule:: familiar.config.starter
+```
+
+### config.trust
+
+```{eval-rst}
+.. automodule:: familiar.config.trust
+```
+
 ## context
 
 ```{eval-rst}
@@ -68,12 +92,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.monitor
 ```
 
-## paths
-
-```{eval-rst}
-.. automodule:: familiar.paths
-```
-
 ## pick
 
 ```{eval-rst}
@@ -98,12 +116,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.ports
 ```
 
-## profiles
-
-```{eval-rst}
-.. automodule:: familiar.profiles
-```
-
 ## project
 
 ```{eval-rst}
@@ -116,22 +128,10 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.runner
 ```
 
-## starter
-
-```{eval-rst}
-.. automodule:: familiar.starter
-```
-
 ## template
 
 ```{eval-rst}
 .. automodule:: familiar.template
-```
-
-## trust
-
-```{eval-rst}
-.. automodule:: familiar.trust
 ```
 
 ## ui

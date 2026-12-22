@@ -8,7 +8,8 @@ file of a project or of a profile that cannot be read is a problem to show; the 
 
 from pathlib import Path
 
-from .. import boards, card as cards, config, profiles, project
+from .. import boards, card as cards, config, project
+from ..config import profiles
 from ..errors import ConfigError, UsageError
 from . import history
 from .project import _columns, _row

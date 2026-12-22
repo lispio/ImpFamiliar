@@ -12,7 +12,7 @@ knows is refused: the file is left as it is, familiar has to be updated.
 Unknown tables and keys are errors, reported with the file and, where it can be found, the line.
 
     user     ~/.config/familiar/config.toml            general settings (optional)
-    profile  ~/.config/familiar/profiles/<name>.toml   one profile (familiar.profiles)
+    profile  ~/.config/familiar/profiles/<name>.toml   one profile (familiar.config.profiles)
     project  any name, by default familiar.toml        what a project defines (familiar.project)
     pipelines  the file pipelines in [project] names   the pipelines of a project (familiar.pipeline)
     board-types  ~/.config/familiar/board-types.toml   the user's board types (familiar.boards)
@@ -24,8 +24,8 @@ import re
 import tomllib
 from pathlib import Path
 
+from ..errors import ConfigError, UsageError
 from . import paths
-from .errors import ConfigError, UsageError
 
 FORMAT = 1
 FORMAT_TEXT = f"v{FORMAT}"
@@ -45,10 +45,10 @@ SCHEMAS = {
     "profile": {
         "familiar": {"format": str},
         "profile": {"project": str, "config": str},
-        "paths": None,  # checked by familiar.profiles and familiar.project
-        "roles": None,  # checked by familiar.profiles
-        "extra_roles": None,  # checked by familiar.profiles
-        "defined_roles": None,  # checked by familiar.profiles
+        "paths": None,  # checked by familiar.config.profiles and familiar.project
+        "roles": None,  # checked by familiar.config.profiles
+        "extra_roles": None,  # checked by familiar.config.profiles
+        "defined_roles": None,  # checked by familiar.config.profiles
     },
     # Only the tables here; what is in them is checked by familiar.project, familiar.boards and familiar.card.
     "project": {

@@ -128,7 +128,7 @@ def test_a_link_below_the_builds_folder_that_leads_out_is_refused(capfd, lab, ho
 
 
 def test_builds_from_the_profile(capfd, lab, home):
-    from familiar import profiles
+    from familiar.config import profiles
     profiles.create("lab", home / "work")
     path = profiles.path_of("lab")
     path.write_text(path.read_text() + f'\n[paths]\nbuilds = "{home / "ssd"}"\n')

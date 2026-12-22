@@ -6,7 +6,7 @@ A comment starts with "# ", an example with "#" alone: without that "#" the exam
 (the tests check both).
 """
 
-from . import config
+from .. import config
 
 TEXT = '''\
 # The project configuration of ImpFamiliar: what this project can do, the same for everyone who works on it. Keep it in

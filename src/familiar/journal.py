@@ -11,7 +11,7 @@ import os
 import uuid
 from datetime import datetime, timezone
 
-from . import paths
+from .config import paths
 
 
 def now():

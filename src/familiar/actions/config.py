@@ -4,7 +4,8 @@
 import shlex
 from pathlib import Path
 
-from .. import config, context, history, paths, pipeline_history, profiles, project, starter, trust as trusted_files
+from .. import config, context, history, pipeline_history, project
+from ..config import paths, profiles, starter, trust as trusted_files
 from ..errors import ConfigError, FamiliarError, UsageError
 
 
