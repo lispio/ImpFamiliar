@@ -32,12 +32,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.boards.ports
 ```
 
-## card
-
-```{eval-rst}
-.. automodule:: familiar.card
-```
-
 ## config
 
 ```{eval-rst}
@@ -104,12 +98,6 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.log
 ```
 
-## pipeline
-
-```{eval-rst}
-.. automodule:: familiar.pipeline
-```
-
 ## pipeline_history
 
 ```{eval-rst}
@@ -120,6 +108,18 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 
 ```{eval-rst}
 .. automodule:: familiar.project
+```
+
+### project.card
+
+```{eval-rst}
+.. automodule:: familiar.project.card
+```
+
+### project.pipeline
+
+```{eval-rst}
+.. automodule:: familiar.project.pipeline
 ```
 
 ## runner

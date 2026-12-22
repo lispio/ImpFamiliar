@@ -14,7 +14,7 @@ Unknown tables and keys are errors, reported with the file and, where it can be 
     user     ~/.config/familiar/config.toml            general settings (optional)
     profile  ~/.config/familiar/profiles/<name>.toml   one profile (familiar.config.profiles)
     project  any name, by default familiar.toml        what a project defines (familiar.project)
-    pipelines  the file pipelines in [project] names   the pipelines of a project (familiar.pipeline)
+    pipelines  the file pipelines in [project] names   the pipelines of a project (familiar.project.pipeline)
     board-types  ~/.config/familiar/board-types.toml   the user's board types (familiar.boards)
     boards   ~/.config/familiar/boards.toml            the collection of boards (familiar.boards)
 """
@@ -50,7 +50,7 @@ SCHEMAS = {
         "extra_roles": None,  # checked by familiar.config.profiles
         "defined_roles": None,  # checked by familiar.config.profiles
     },
-    # Only the tables here; what is in them is checked by familiar.project, familiar.boards and familiar.card.
+    # Only the tables here; what is in them is checked by familiar.project, familiar.boards and familiar.project.card.
     "project": {
         "familiar": {"format": str},
         "project": None,
@@ -65,7 +65,7 @@ SCHEMAS = {
     "pipelines": {
         "familiar": {"format": str},
         "project": {"name": str},
-        "pipelines": None,  # checked by familiar.pipeline
+        "pipelines": None,  # checked by familiar.project.pipeline
     },
     "board-types": {
         "familiar": {"format": str},

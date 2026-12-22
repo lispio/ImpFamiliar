@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The pipelines of the project configuration (familiar.pipeline): their list, a new one, what one would run on which
-boards, and running it.
+"""The pipelines of the project configuration (familiar.project.pipeline): their list, a new one, what one would run
+on which boards, and running it.
 
 A run asks once, before its first step: with the whole list, the boards that are missing, and what happens to the ones
 that are not. Then the steps go one after another; the first that does not end well ends the pipeline.
@@ -11,8 +11,9 @@ What is parallel in a step (its boards, the steps of its group) works at once, e
 Here: the list, the details, a new pipeline. What one would run on which boards: planning; running it: execution.
 Their functions for the views are here too (plan, dry_run, lines, run, summary, ...)."""
 
-from ... import boards, config as config_file, pipeline, project
+from ... import boards, config as config_file, project
 from ...errors import ConfigError, FamiliarError, UsageError
+from ...project import pipeline
 from .. import board, config, pipeline_history, script
 from .execution import run, summary  # noqa: F401
 from .planning import _commands, _find, _of, _step_data, dry_run, heading, lines, numbered, plan  # noqa: F401

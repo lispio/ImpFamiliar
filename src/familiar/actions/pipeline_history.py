@@ -3,8 +3,9 @@
 
 from pathlib import Path
 
-from .. import pipeline, pipeline_history
+from .. import pipeline_history
 from ..errors import FamiliarError, UsageError
+from ..project import pipeline
 from .config import need_project
 from .history import LAST, project_name, time_text
 

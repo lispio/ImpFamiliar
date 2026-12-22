@@ -79,8 +79,8 @@ A project may also bring board types ([[types]], as in familiar.boards) and the 
 With [[roles]], familiar board role accepts only these names; without them, any name.
 
 Several commands, scripts and the monitor, one after another, are in a file of their own (pipelines = "pipelines.toml"
-in [project]): see familiar.pipeline. What the project is, its devices, documents and notes (familiar project): see
-familiar.card.
+in [project]): see familiar.project.pipeline. What the project is, its devices, documents and notes (familiar project):
+see familiar.project.card.
 """
 
 import os
@@ -89,10 +89,11 @@ import shlex
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import boards, card, config, pipeline
-from .config import NAME, fail, known, named
-from .template import expand, placeholders
-from .errors import UsageError
+from .. import boards, config
+from ..config import NAME, fail, known, named
+from ..template import expand, placeholders
+from ..errors import UsageError
+from . import card, pipeline
 
 KEY = re.compile(r"[a-z][a-z0-9_]*")
 BUILTINS = ("project", "workdir", "cpus", "cpus_half")
@@ -148,8 +149,8 @@ class Project:
     builds_from: str = "default"  # one of PATH_SOURCES
     paths: dict = None  # name -> Path
     paths_from: dict = None  # name -> one of PATH_SOURCES
-    card: object = None  # familiar.card.Card: what the project says of itself
-    pipelines: object = None  # familiar.pipeline.Pipelines: the file of the pipelines; None: the project has none
+    card: object = None  # familiar.project.card.Card: what the project says of itself
+    pipelines: object = None  # familiar.project.pipeline.Pipelines: the file of the pipelines; None: there is none
 
 
 def _variants(path, data):

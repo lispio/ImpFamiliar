@@ -17,7 +17,7 @@ from textual.widgets.option_list import Option
 
 from ... import runner
 from ...errors import FamiliarError
-from ...pipeline import label
+from ...project.pipeline import label
 from ..info import tilde
 from ..ui import ConfirmScreen
 from .common import Dialog

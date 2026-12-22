@@ -15,8 +15,9 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, card, pipeline, project
+from . import boards, project
 from .config import profiles, trust
+from .project import card, pipeline
 from .errors import ConfigError
 from .template import expand
 
