@@ -1603,6 +1603,7 @@ asks, and gives the command `{port}` or `{probe}`.
 
 - **Another role.** When the variant has a `role` that the board has neither as its role nor as an extra role,
   familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
+  The same for a board without a role ("…, this board has no role.").
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
   checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
   says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers

@@ -81,6 +81,8 @@ W TUI:
 
 - Zatrzymanie (`s`, Ctrl+C, `--duration`) kończy też programy uruchomione przez program (`west` uruchamia `esptool`).
   Wcześniej działały dalej i trzymały port płytki.
+- Build dla roli na płytce bez roli: familiar mówi o tym przed pytaniem („The build hello_world is for sample, this
+  board has no role.”). Wcześniej pytał tylko o to, co robi polecenie, bez tej linii.
 - Program, którego nie da się uruchomić (brak prawa wykonania, skrypt bez `#!`), daje komunikat, a nie traceback.
 - Przy uszkodzonym pliku zaufania familiar pyta od nowa, zamiast pokazać traceback.
 - `board rename` i `board remove` niczego nie zmieniają, gdy plik któregoś profilu jest uszkodzony. Wcześniej płytka

@@ -683,6 +683,14 @@ def test_a_build_for_another_role_is_warned_about(open_ctx, lab):
     assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The build big is for node, this board is nexus."
 
 
+def test_a_build_for_a_role_on_a_board_without_a_role_is_warned_about(open_ctx, lab):
+    _built(lab, "small")
+    profiles.set_role("default", "desk", None)  # the only board connected, chosen without --board or --role
+    ctx = open_ctx(True, True)
+    actions.run.run(ctx, actions.run.plan(ctx, "flash", "small"))
+    assert ctx.ui.asked[1][1][1] == "familiar: desk: The build small is for nexus, this board has no role."
+
+
 def test_a_build_for_an_extra_role_of_the_board_is_not_warned_about(open_ctx, lab):
     _built(lab, "big")
     profiles.set_extra_roles("default", "desk", ["node"])  # desk: role nexus, extra role node

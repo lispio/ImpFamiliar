@@ -1609,6 +1609,7 @@ podaje poleceniu `{port}` albo `{probe}`.
 
 - **Inna rola.** Gdy wariant ma `role`, której płytka nie ma ani jako swojej roli, ani jako roli dodatkowej,
   familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
+  Tak samo przy płytce bez roli („…, this board has no role.”).
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
   familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
   familiar mówi który i nic nie robi („close it first”). `familiar board monitor` w innym terminalu: familiar

@@ -80,6 +80,8 @@ In the TUI:
 
 - A stop (`s`, Ctrl+C, `--duration`) also ends the programs a program has started (`west` starts `esptool`). They used
   to go on and keep the port of the board.
+- A build for a role on a board without a role: familiar now says so before the question ("The build hello_world is
+  for sample, this board has no role."). Before, it asked only what the command does, without this line.
 - A program that cannot be started (no right to run it, a script without `#!`) gives a message, not a traceback.
 - A damaged file of the trust means that familiar asks again, not a traceback.
 - `board rename` and `board remove` change nothing when the file of a profile is damaged. Before, the board had its new

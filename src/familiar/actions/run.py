@@ -150,9 +150,10 @@ def warnings_of(ctx, command, variant, on_board):
     warnings = [command.interrupts] if command.interrupts else []
     warnings += board.which_board_warnings(ctx, command, on_board)
     build_role = variant.values.get("role") if variant else None
-    if build_role and on_board.main and build_role not in (on_board.main, *on_board.extra_roles):
+    if build_role and build_role not in (on_board.main, *on_board.extra_roles):
         extra = "".join(f" +{r}" for r in on_board.extra_roles)
-        warnings.append(f"The build {variant.name} is for {build_role}, this board is {on_board.main}{extra}.")
+        has = f"is {on_board.main}" if on_board.main else "has no role"
+        warnings.append(f"The build {variant.name} is for {build_role}, this board {has}{extra}.")
     return warnings
 
 
