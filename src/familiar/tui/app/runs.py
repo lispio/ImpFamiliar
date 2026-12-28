@@ -49,11 +49,11 @@ class Runs:
         title = f"script {name}" + (f" -- {shlex.join(extra)}" if extra else "")
 
         def action(ctx):
-            planned = actions.script.plan(ctx, f"{row['folder']}/{row['name']}", extra)
+            planned = actions.act_script.plan(ctx, f"{row['folder']}/{row['name']}", extra)
             if dry:
                 return self._dry_output(ctx, title, planned.cwd, [planned.step])
             return self._run_output(ctx, title, planned.path.name,
-                                 lambda: actions.script.run(ctx, planned, save, duration, duration_text))
+                                 lambda: actions.act_script.run(ctx, planned, save, duration, duration_text))
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
@@ -67,17 +67,17 @@ class Runs:
         title = f"pipeline {name}"
 
         def action(ctx):
-            planned = actions.pipeline.planning.plan(ctx, name)
+            planned = actions.act_pipeline.planning.plan(ctx, name)
             if dry:
-                data = actions.pipeline.planning.dry_run(ctx, planned)
+                data = actions.act_pipeline.planning.dry_run(ctx, planned)
                 out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
-                for line in actions.pipeline.planning.lines(data):
+                for line in actions.act_pipeline.planning.lines(data):
                     out.line(line)
                 return out, "error" if data["problems"] else "ok"
 
             def run():
-                result = actions.pipeline.execution.run(ctx, planned)
-                for line in actions.pipeline.execution.summary(result):
+                result = actions.act_pipeline.execution.run(ctx, planned)
+                for line in actions.act_pipeline.execution.summary(result):
                     ctx.ui.output.line(line)
                 return runner.Result(result["status"])
 
@@ -112,15 +112,15 @@ class Runs:
             name += f" on {board or port}"
 
         def action(ctx):
-            planned = actions.run.plan(ctx, command, variant, board, None, port, extra)
+            planned = actions.act_run.plan(ctx, command, variant, board, None, port, extra)
             title = planned.label + (f" -- {shlex.join(extra)}".rstrip() if extra is not None else "")
             title += f" · {planned.target.describe()}" if planned.target else ""
             if dry:
-                data = actions.run.dry_run(ctx, planned)
+                data = actions.act_run.dry_run(ctx, planned)
                 where = f" (board: {data['board']})" if data["board"] else ""
                 return self._dry_output(ctx, title, data["workdir"] + where, data["steps"])
             return self._run_output(ctx, title, planned.label,
-                                 lambda: actions.run.run(ctx, planned, save, duration, duration_text))
+                                 lambda: actions.act_run.run(ctx, planned, save, duration, duration_text))
 
         self.work(name, action, self._run_ended, here=command)
 
@@ -169,7 +169,7 @@ class Runs:
 
     def _save_folder(self):
         """Where a save without a file goes, with ~ for the home folder."""
-        folder, home = str(actions.running.save_folder(self.ctx)), str(Path.home())
+        folder, home = str(actions.act_running.save_folder(self.ctx)), str(Path.home())
         return "~" + folder[len(home):] if folder.startswith(home + "/") else folder
 
     def action_run_options(self):
@@ -226,8 +226,8 @@ class Runs:
         def action(ctx):
             out = self.from_thread(self._new_output, ctx.ui, f"monitor {name}")
             try:
-                status = actions.monitor.watch(ctx, board, None, port, reset=reset, save=save, duration=duration,
-                                               duration_text=duration_text, reconnect="")
+                status = actions.act_monitor.watch(ctx, board, None, port, reset=reset, save=save, duration=duration,
+                                                   duration_text=duration_text, reconnect="")
             except FamiliarError as e:
                 out.note(f"familiar: {e}")
                 self.from_thread(self.mark_output, out.output, "error")

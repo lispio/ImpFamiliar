@@ -14,5 +14,5 @@ oldest go. Every folder and file is readable only by its owner: a .config may ho
 network. What is in the files never goes to the log.
 
 The modules: store (the folders, the limit, how many builds there are) and snapshot (one build: its copies and
-build.json). The package knows folders and files, not the project: familiar.actions.archive gives it the paths.
+build.json). The package knows folders and files, not the project: familiar.actions.act_archive gives it the paths.
 """

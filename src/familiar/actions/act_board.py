@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The boards: the connected ports, your collection (one for every project), the board types, the roles of a board in
-a profile (the roles themselves: familiar.actions.role).
+a profile (the roles themselves: familiar.actions.act_role).
 
 The identifier of a board (MAC, USB serial number) never goes to a message or to the log without --debug: boards
 are named by your name for them, their port or their maker.
@@ -13,8 +13,8 @@ from ..boards import catalog, inventory, pick, ports, usb
 from ..common import runner
 from ..common.errors import FamiliarError, UsageError
 from ..config import profiles
-from . import history
-from .role import allowed_roles
+from . import act_history
+from .act_role import allowed_roles
 
 
 def types(ctx):
@@ -85,7 +85,7 @@ def list_all(ctx, all_=False):
                              "type": board.type, "types": [], "id": None,
                              "candidates": None, "in_use": [], "note": board.note or None, "ports": [],
                              "main_connected": False, "links": _links(board)})
-    latest = history.latest(ctx, [r["board"] for r in rows if r["board"]])
+    latest = act_history.latest(ctx, [r["board"] for r in rows if r["board"]])
     for row in rows:
         run, used = latest.get(row["board"], (None, None))
         row["last_run"] = run and {key: run[key] for key in ("time", "command", "variant", "result")}
@@ -171,7 +171,7 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
     inventory.save(collection)
     ctx.log.info("board added: %s (%s)", name, board_type.name)
     ctx.log.debug("board %s: id %s", name, board_id)
-    history.add(ctx, "added", name)
+    act_history.add(ctx, "added", name)
     return {"name": name, "type": board_type.name}
 
 
@@ -193,7 +193,7 @@ def rename(ctx, old, new):
     profiles.rename_board(old, new)  # first: a damaged profile stops it before anything has changed
     inventory.save(collection)
     ctx.log.info("board renamed: %s -> %s", old, new)
-    history.add(ctx, "renamed", new, old_name=old)
+    act_history.add(ctx, "renamed", new, old_name=old)
     return {"old": old, "new": new, "type": board.type}
 
 
@@ -208,7 +208,7 @@ def remove(ctx, name, yes=False):
     profiles.forget_board(name)  # first, as in rename
     inventory.save(collection)
     ctx.log.info("board removed: %s", name)
-    history.add(ctx, "removed", name)
+    act_history.add(ctx, "removed", name)
     return {"name": name}
 
 
@@ -228,7 +228,7 @@ def _roles_now(ctx, name):
 def _roles_changed(ctx, name):
     """The new roles of a board go to its history; the result of the action."""
     now = _roles_now(ctx, name)
-    history.add(ctx, "role", name, role=now["role"], extra_roles=",".join(now["extra_roles"]) or None)
+    act_history.add(ctx, "role", name, role=now["role"], extra_roles=",".join(now["extra_roles"]) or None)
     return now
 
 
@@ -533,7 +533,8 @@ def identify(ctx, device, type_name=None, yes=False):
         raise FamiliarError("nothing was done")
     ctx.log.info("user action: read the identifier of the %s (%s)%s", who, board_type.name,
                  ", the board resets" if board_type.read_id_resets else "")
-    with history.use(ctx, "identify", pick.Target(port, known, role_of(ctx, known.name) if known else None)) as outcome:
+    target = pick.Target(port, known, role_of(ctx, known.name) if known else None)
+    with act_history.use(ctx, "identify", target) as outcome:
         result = runner.run([step], ctx.cwd, out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
         outcome.update(result=result.status, exit_code=result.code)
     if result.status != "ok":

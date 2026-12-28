@@ -8,7 +8,7 @@ from datetime import datetime
 from ..boards import inventory
 from ..history import board_history, journal
 from ..common.errors import FamiliarError, UsageError
-from .config import need_project
+from .act_config import need_project
 
 LAST = 20  # how many events are shown when nothing else is said
 

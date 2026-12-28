@@ -4,9 +4,9 @@
 from ..common.errors import FamiliarError, UsageError
 from ..config import trust
 from ..project import card as cards
-from . import role
-from .config import need_project
-from .run import grouped
+from . import act_role
+from .act_config import need_project
+from .act_run import grouped
 
 
 def parts(devices):
@@ -42,7 +42,7 @@ def show(ctx):
         "devices": [_row(device) for device in card.devices.values()],
         "parts": parts(card.devices.values()),
         "types": [{"name": t.name, "help": t.help or None} for t in proj.types.values()],
-        "roles": role.roles(ctx),
+        "roles": act_role.roles(ctx),
         "docs": [{"name": name, "link": link} for name, link in card.docs],
         "notes": card.notes,
         "problems": cards.problems(proj),

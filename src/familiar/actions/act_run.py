@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from ..project import fill, model
 from ..common import runner
 from ..common.errors import ConfigError, UsageError
-from . import archive, board, config, history, output, running
+from . import act_archive, act_board, act_config, act_history, act_output, act_running
 
 
 OTHER = "other"  # the group of the commands without one, when others have one
@@ -24,14 +24,14 @@ def commands(ctx):
     """The commands of the project: name, help, the set of variants it needs, its group (None: not given), whether
     it runs on a board, whether it takes arguments after -- (args), and the paths it uses: where they are, which
     place gives them (default, project, profile, --path), whether the folder is there."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     return [_row(proj, c) for c in proj.commands.values()]
 
 
 def command(ctx, name):
     """One command as commands gives it, with its steps as written in the file (the values not filled in)."""
-    proj = config.need_project(ctx)
-    found = output.command_of(proj, name)
+    proj = act_config.need_project(ctx)
+    found = act_output.command_of(proj, name)
     return dict(_row(proj, found), steps=[fill.show(step) for step in found.steps])
 
 
@@ -56,16 +56,16 @@ def _built_rows(proj, command, built_only):
         if built_only and not built:
             continue
         rows.append({"name": variant.name, "help": variant.help,
-                     "built": output.time_text(path.lstat().st_mtime) if built else None,
-                     "size": output.size(path) if built else None})
+                     "built": act_output.time_text(path.lstat().st_mtime) if built else None,
+                     "size": act_output.size(path) if built else None})
     return rows
 
 
 def variants(ctx, name, built_only=False):
     """The variants of a command, as (command, kind, rows). kind: "none" (it takes no variant), "built" (it makes
     an output: built time and size, or None), "ready" (it needs a file: the variants where it is there) or "all"."""
-    proj = config.need_project(ctx)
-    command = output.command_of(proj, name)
+    proj = act_config.need_project(ctx)
+    command = act_output.command_of(proj, name)
     if built_only and command.output is None:
         raise UsageError(f"command '{name}' has no output, so nothing is built by it (--built)")
     if command.variant is None:
@@ -73,7 +73,7 @@ def variants(ctx, name, built_only=False):
     if command.output is not None and command.needs is None:
         return command, "built", _built_rows(proj, command, built_only)
     if command.needs is not None:
-        return command, "ready", [{"name": v.name, "help": v.help, "made": output.time_text(made)}
+        return command, "ready", [{"name": v.name, "help": v.help, "made": act_output.time_text(made)}
                                   for v, made in fill.ready(proj, command)]
     return command, "all", [{"name": v.name, "help": v.help} for v in proj.variants[command.variant].values()]
 
@@ -100,7 +100,7 @@ def _variant_for(ctx, proj, command, name):
     if len(found) == 1:
         ctx.ui.notice(f"{command.name}: {found[0][0].name} (the only one ready)")
         return found[0][0]
-    options = [f"{v.name}  made {output.time_text(made)}" for v, made in found]
+    options = [f"{v.name}  made {act_output.time_text(made)}" for v, made in found]
     index = ctx.ui.choose(f"Which one for '{command.name}'?", options, f"give it: familiar run {command.name} VARIANT")
     return found[index][0]
 
@@ -114,10 +114,10 @@ def check_args(proj, command):
 def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False):
     """What a run of the command would run: the variant (asked for when several are ready), the board, every value
     filled in; extra: the arguments after -- (None: there was no --); also_extra: --extra. Nothing runs yet."""
-    proj = config.need_project(ctx)
-    command = output.command_of(proj, name)
+    proj = act_config.need_project(ctx)
+    command = act_output.command_of(proj, name)
     chosen = _variant_for(ctx, proj, command, variant)
-    on_board = board.target(ctx, command, board_name, role, port, also_extra)
+    on_board = act_board.target(ctx, command, board_name, role, port, also_extra)
     if extra is not None:
         check_args(proj, command)
     steps = fill.resolve(proj, command, chosen, on_board.values() if on_board else None, extra)
@@ -148,7 +148,7 @@ def _maker_hint(proj, path):
 def warnings_of(ctx, command, variant, on_board):
     """What the user must know before the command touches the board."""
     warnings = [command.interrupts] if command.interrupts else []
-    warnings += board.which_board_warnings(ctx, command, on_board)
+    warnings += act_board.which_board_warnings(ctx, command, on_board)
     build_role = variant.values.get("role") if variant else None
     if build_role and build_role not in (on_board.main, *on_board.extra_roles):
         extra = "".join(f" +{r}" for r in on_board.extra_roles)
@@ -161,21 +161,21 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     """Run a planned command: the file it needs must be there, the project trusted, and what it does to a board
     said and agreed to first; save: the file of --save ("" for a new one, None without); pipeline: the name of the
     one it is a step of, which has asked about the trust and the board before its first step. A command with
-    archive_flash or archive_info keeps its build in the archive, whatever the result (actions.archive). The
+    archive_flash or archive_info keeps its build in the archive, whatever the result (actions.act_archive). The
     runner.Result."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     command, variant, on_board = planned.command, planned.variant, planned.target
     if not proj.workdir.is_dir():
         raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
     needed = fill.needs_path(proj, command, variant)
     if needed is not None and not needed.is_file():
-        raise UsageError(f"{output.shown(proj, needed)} does not exist{_maker_hint(proj, needed)}")
+        raise UsageError(f"{act_output.shown(proj, needed)} does not exist{_maker_hint(proj, needed)}")
     if pipeline is None:
-        config.ensure_trusted(ctx, proj, yes)
-    keep = archive.keeps(command) and archive.check(ctx, planned.label, yes)
+        act_config.ensure_trusted(ctx, proj, yes)
+    keep = act_archive.keeps(command) and act_archive.check(ctx, planned.label, yes)
     if on_board is not None:
         warnings = warnings_of(ctx, command, variant, on_board) if pipeline is None else []
-        board.before_board(ctx, on_board, planned.label, warnings, yes)
+        act_board.before_board(ctx, on_board, planned.label, warnings, yes)
         ctx.log.info("%s: %s on %s", "user action" if command.interrupts else "board", planned.label,
                      on_board.describe())
         if on_board.board is not None:
@@ -184,24 +184,25 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     if on_board is not None:
         place = on_board.port.device.rsplit("/", 1)[-1].replace(":", "-")
         board_name = on_board.board.name if on_board.board else place
-    save_file = running.open_save(ctx, (command.name, variant.name if variant else None, board_name), save, duration,
-                                  command.endless)
+    save_file = act_running.open_save(ctx, (command.name, variant.name if variant else None, board_name), save,
+                                      duration, command.endless)
     steps = planned.steps  # never planned.shown
     build = result = None
     try:
-        build = archive.start(ctx, planned) if keep else None
+        build = act_archive.start(ctx, planned) if keep else None
         ctx.log.info("run: %s (%d step%s)", planned.label, len(steps), "" if len(steps) == 1 else "s")
-        with history.use(ctx, "run", on_board, command=command.name,
-                         variant=variant.name if variant else None, pipeline=pipeline) as outcome:
+        with act_history.use(ctx, "run", on_board, command=command.name,
+                             variant=variant.name if variant else None, pipeline=pipeline) as outcome:
             result = runner.run(steps, proj.workdir, command.shell, command.low_priority,
-                                archive.output(save_file, build), duration, ctx.ui.output, ctx.ui.stop, ctx.ui.direct)
+                                act_archive.output(save_file, build), duration, ctx.ui.output, ctx.ui.stop,
+                                ctx.ui.direct)
             outcome.update(result=result.status, exit_code=result.code)
     finally:
         if save_file is not None:
             save_file.close()
         if build is not None and result is None:  # it could not be started: kept all the same
-            archive.finish(ctx, planned, build, None)
-    running.finish(ctx, "run", planned.label, result, len(steps), duration_text)
+            act_archive.finish(ctx, planned, build, None)
+    act_running.finish(ctx, "run", planned.label, result, len(steps), duration_text)
     if build is not None:
-        archive.finish(ctx, planned, build, result)
+        act_archive.finish(ctx, planned, build, result)
     return result

@@ -94,8 +94,8 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         self.zoomed = False  # the tile chosen has the whole window (z)
         self.before_hide = None  # the widget that had the focus before the panels were hidden
         self.side = SIDES[0]  # what the right side shows (c)
-        self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.pipeline.listing.list_all)
-        self.scripts = {}  # file -> the row of each script in the panel (actions.script.rows_of)
+        self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.act_pipeline.listing.list_all)
+        self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
         self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
                                 # its options the last time, in this TUI only, never saved
 
@@ -142,7 +142,7 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         self.notify(str(error), severity="error", timeout=10)
 
     def _show_state(self):
-        self.query_one(TopBar).show(self.ctx.profile, actions.history.project_name(self.ctx), self.connected,
+        self.query_one(TopBar).show(self.ctx.profile, actions.act_history.project_name(self.ctx), self.connected,
                                     len(self.running))
 
     # --- the panels --------------------------------------------------------------------------------------------------
@@ -154,7 +154,7 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
             return
         panel = self.query_one(BoardsPanel)
         try:
-            rows = actions.board.list_all(self.ctx, all_=True)
+            rows = actions.act_board.list_all(self.ctx, all_=True)
         except FamiliarError as e:
             if str(e) != self.boards_error:
                 self._failed("boards", e)
@@ -182,7 +182,7 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         self.refresh_boards()
         panel = self.query_one("#commands", Panel)
         try:
-            rows = actions.run.commands(self.ctx)
+            rows = actions.act_run.commands(self.ctx)
         except FamiliarError as e:
             self._failed("commands", e)
             panel.show([], str(e))
@@ -203,8 +203,8 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         """The scripts of every folder, under its name, and the ones used last."""
         panel = self.query_one("#scripts", Panel)
         try:
-            folders = [(f.title, actions.script.rows_of(f) if f.where.is_dir() else None)
-                       for f in actions.script.folders(self.ctx)]
+            folders = [(f.title, actions.act_script.rows_of(f) if f.where.is_dir() else None)
+                       for f in actions.act_script.folders(self.ctx)]
         except FamiliarError as e:  # no folder is set: not a failure
             self.scripts = {}
             self.show_about()
@@ -216,13 +216,13 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
             panel.show([], f"the scripts cannot be read ({e.strerror})")
             return
         self.scripts = {row["path"]: row for _, rows in folders for row in rows or ()}
-        panel.show(script_rows(folders, actions.script.recent(self.ctx)), "" if self.scripts else "no scripts")
+        panel.show(script_rows(folders, actions.act_script.recent(self.ctx)), "" if self.scripts else "no scripts")
         self.show_about()
 
     def show_about(self):
         """Under the scripts: the whole description the highlighted one has at its start, only when it has one."""
         row = self.scripts.get(script_path(self.query_one("#scripts", Panel).current()))
-        text = actions.script.about(Path(row["path"])) if row else ""
+        text = actions.act_script.about(Path(row["path"])) if row else ""
         box = self.query_one("#about")
         box.set_class(bool(text), "described")
         if text:
@@ -234,7 +234,7 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         """The pipelines of the project, how each ended last, and the steps of the highlighted one."""
         panel = self.query_one("#pipelines", Panel)
         try:
-            rows = actions.pipeline.listing.list_all(self.ctx)
+            rows = actions.act_pipeline.listing.list_all(self.ctx)
         except FamiliarError as e:  # no project: the panel of the commands has told it to the log
             rows, note = [], str(e)
         else:
@@ -273,7 +273,7 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
             panel.show([], "")
             return
         try:
-            command, kind, rows = actions.run.variants(self.ctx, name)
+            command, kind, rows = actions.act_run.variants(self.ctx, name)
         except FamiliarError as e:
             self._failed("variants", e)
             panel.show([], str(e))
@@ -416,9 +416,9 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
     def action_trust(self):
         def done(result):
             data, already = result
-            self.notify(actions.config.trust_text(data, already))
+            self.notify(actions.act_config.trust_text(data, already))
 
-        self.work("trust", actions.config.trust, done)
+        self.work("trust", actions.act_config.trust, done)
 
     def action_keys(self):
         self.push_screen(InfoScreen("keys", KEYS, tabs=True))

@@ -8,7 +8,7 @@ from datetime import datetime
 
 from ..project import fill, loading
 from ..common.errors import ConfigError, FamiliarError, UsageError
-from . import config
+from . import act_config
 
 
 def time_text(timestamp):
@@ -75,7 +75,7 @@ def line(proj, row):
 
 def list_all(ctx, command=None):
     """The outputs that exist: of one command, or of every command with an output."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     commands = [_with_output(proj, command)] if command else [
         c for c in proj.commands.values() if c.output is not None]
     return [row for c in commands for row in outputs(proj, c)]
@@ -83,7 +83,7 @@ def list_all(ctx, command=None):
 
 def plan_remove(ctx, command=None, variants=(), all_=False):
     """The outputs a removal would take: some variants of a command, all of a command (all_), or all (all_)."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     if all_ and variants:
         raise UsageError("give the variants, or --all, not both")
     if command is None:
@@ -110,8 +110,8 @@ def plan_remove(ctx, command=None, variants=(), all_=False):
 def remove(ctx, rows, yes=False):
     """Remove the outputs of plan_remove: the project must be trusted, every folder is checked again, the user says
     yes. A link goes alone, not what it points to."""
-    proj = config.need_project(ctx)
-    config.ensure_trusted(ctx, proj, yes)
+    proj = act_config.need_project(ctx)
+    act_config.ensure_trusted(ctx, proj, yes)
     real = dataclasses.replace(proj, builds=proj.builds.resolve())  # links in the way are followed for the check
     for row in rows:
         path = row["path"]

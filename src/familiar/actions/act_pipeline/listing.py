@@ -7,7 +7,7 @@ from ...common.errors import ConfigError, FamiliarError, UsageError
 from ...config.writing import set_value
 from ...project import pipeline
 from ...project.model import BUILTINS
-from .. import board, config, pipeline_history, script
+from .. import act_board, act_config, act_pipeline_history, act_script
 from .planning import _commands, _find, _of, _step_data
 
 FILE = "pipelines.toml"  # the file made with the first pipeline of a project
@@ -16,7 +16,7 @@ FILE = "pipelines.toml"  # the file made with the first pipeline of a project
 def list_all(ctx):
     """The pipelines of the project: name, help, the steps in a few words each (a group: "flash a + flash b"), the
     last run (None: none yet)."""
-    found, latest = _of(ctx, config.need_project(ctx)), pipeline_history.latest(ctx)
+    found, latest = _of(ctx, act_config.need_project(ctx)), act_pipeline_history.latest(ctx)
     rows = []
     for p in found.values():
         last = latest.get(p.name)
@@ -29,7 +29,7 @@ def list_all(ctx):
 def _script_rows(ctx):
     """The scripts a step may run, by the name it gives them: with the folder when two have the same one."""
     try:
-        rows, _ = script.list_all(ctx)
+        rows, _ = act_script.list_all(ctx)
     except (FamiliarError, OSError):  # no scripts folder: no scripts
         return []
     names = [row["name"] for row in rows]
@@ -40,19 +40,19 @@ def _script_rows(ctx):
 def choices(ctx):
     """What the steps of a new pipeline may be made of, for a form: the commands with their variants, the scripts, the
     pipelines another one can run, and the boards of the collection with their roles in this profile."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args,
                  "variants": [{"name": v.name, "role": v.values.get("role")} for v in proj.variants[c.variant].values()]
                  if c.variant else []} for c in proj.commands.values()]
     found = proj.pipelines.by_name.values() if proj.pipelines else ()
     collection = inventory.load()
     connected = {b.name for b in (usb.board_of(ports[0], collection)
-                                  for ports in usb.connected(board.types(ctx), collection)) if b}
+                                  for ports in usb.connected(act_board.types(ctx), collection)) if b}
     return {"commands": commands, "scripts": _script_rows(ctx),
             "pipelines": [{"name": p.name, "help": p.help or None} for p in found
                           if not any(step.kind == "pipeline" for step in p.steps)],
-            "boards": [{"name": b.name, "type": b.type, "role": board.role_of(ctx, b.name),
-                        "extra_roles": board.extra_roles_of(ctx, b.name), "connected": b.name in connected}
+            "boards": [{"name": b.name, "type": b.type, "role": act_board.role_of(ctx, b.name),
+                        "extra_roles": act_board.extra_roles_of(ctx, b.name), "connected": b.name in connected}
                        for b in collection.values()]}
 
 
@@ -60,7 +60,7 @@ def create(ctx, name, steps, about="", dry_run=False, yes=False):
     """familiar pipeline create: a new pipeline at the end of the file of them; steps: entries (pipeline.read_step).
     What is in the file stays as it is. A project without such a file gets one, named in its configuration, after a
     question. The trust does not change: familiar asks about a changed file before the next run."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     values = BUILTINS + tuple(proj.paths)
     new_file = proj.pipelines is None
     path = proj.folder / FILE if new_file else proj.pipelines.path
@@ -105,7 +105,7 @@ def create_lines(data):
 
 def details(ctx, name):
     """A pipeline as it is written, with what each step runs; no board is looked for (that is plan)."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     found = _find(ctx, proj, name)
 
     def row(step):

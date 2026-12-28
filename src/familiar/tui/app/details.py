@@ -28,8 +28,8 @@ class Details:
     def show_pipeline(self, name):
         """What the steps of the pipeline run, and its history in this project."""
         try:
-            data = actions.pipeline.listing.details(self.ctx, name)
-            runs = actions.pipeline_history.show(self.ctx, name, last=None)
+            data = actions.act_pipeline.listing.details(self.ctx, name)
+            runs = actions.act_pipeline_history.show(self.ctx, name, last=None)
         except FamiliarError as e:
             self._tell("pipeline details", e)
             return
@@ -38,7 +38,7 @@ class Details:
     def show_script(self, path):
         row = self.scripts[path]
         try:
-            planned = actions.script.plan(self.ctx, f"{row['folder']}/{row['name']}")
+            planned = actions.act_script.plan(self.ctx, f"{row['folder']}/{row['name']}")
         except FamiliarError as e:  # e.g. not executable
             self._tell("script details", e)
             return
@@ -47,7 +47,7 @@ class Details:
     def show_command(self, name):
         """What the command runs and where the paths it uses are (its scripts, its builds)."""
         try:
-            data = actions.run.command(self.ctx, name)
+            data = actions.act_run.command(self.ctx, name)
         except FamiliarError as e:
             self._tell("command details", e)
             return
@@ -57,7 +57,7 @@ class Details:
         """The details of the board key (a name, or the port of an unknown board), with the buttons of what can be done
         with it: more for a board of the collection; Add board and Link with a board for an unknown one."""
         try:
-            data = actions.board.details(self.ctx, key)
+            data = actions.act_board.details(self.ctx, key)
         except FamiliarError as e:
             self._tell("board details", e)
             return
@@ -89,7 +89,7 @@ class Details:
 
         def reveal():
             try:
-                shown = actions.board.details(self.ctx, key, show_id=True)
+                shown = actions.act_board.details(self.ctx, key, show_id=True)
             except FamiliarError as e:
                 self._tell("board id", e)
                 return None
@@ -124,14 +124,14 @@ class Details:
 
     def _history(self, name):
         try:
-            events = actions.history.show(self.ctx, name, last=None)
-            runs = (actions.pipeline_history.show(self.ctx, last=None) if name is None and self.ctx.project is not None
-                    else None)
+            events = actions.act_history.show(self.ctx, name, last=None)
+            runs = (actions.act_pipeline_history.show(self.ctx, last=None)
+                    if name is None and self.ctx.project is not None else None)
         except FamiliarError as e:
             self._tell("board history", e)
             return
-        self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name, runs))
+        self.push_screen(history_screen(events, actions.act_history.project_name(self.ctx), name, runs))
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
-        return actions.role.allowed_roles(self.ctx)
+        return actions.act_role.allowed_roles(self.ctx)

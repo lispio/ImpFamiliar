@@ -109,8 +109,8 @@ def test_the_monitor_and_identify_are_written_down(open_ctx, lab, monkeypatch):
 
     monkeypatch.setattr(serial_monitor, "open_port", lambda device, baud: Opened())
     monkeypatch.setattr(serial_monitor, "run", lambda *args: "disconnected")
-    actions.monitor.watch(open_ctx())
-    actions.board.identify(open_ctx(True), "/dev/ttyACM0")
+    actions.act_monitor.watch(open_ctx())
+    actions.act_board.identify(open_ctx(True), "/dev/ttyACM0")
     assert [(e["event"], e["result"]) for e in events()] == [("monitor", "disconnected"), ("identify", "ok")]
 
 

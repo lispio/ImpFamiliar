@@ -19,7 +19,7 @@ from ..project import fill
 from ..boards import monitor as serial_monitor, ports, usb
 from ..common import runner
 from ..common.errors import FamiliarError, UsageError
-from . import board, history, running
+from . import act_board, act_history, act_running
 
 RECONNECT_POLL_S = 0.1  # how often a monitor looks for its board
 BUSY_POLL_S = 0.5  # the same, while something else uses its port: finding that out takes longer
@@ -112,10 +112,10 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
         raise UsageError("--baud must be a positive number, e.g. 115200")
     limit_text = reconnect or ctx.reconnect
     limit = runner.parse_duration(limit_text) if reconnect is not None and limit_text else None
-    chosen = chosen or board.target(ctx, None, board_name, role, port, also_extra)
-    how = board.reset_of(ctx, chosen) if reset else None
+    chosen = chosen or act_board.target(ctx, None, board_name, role, port, also_extra)
+    how = act_board.reset_of(ctx, chosen) if reset else None
     warnings = reset_warnings(how) if pipeline is None else []
-    board.before_board(ctx, chosen, "Monitor with a reset" if how else "Monitor", warnings, yes)
+    act_board.before_board(ctx, chosen, "Monitor with a reset" if how else "Monitor", warnings, yes)
     name = chosen.board.name if chosen.board else chosen.port.device.rsplit("/", 1)[-1]
     if how is not None:
         ctx.log.info("user action: reset of %s for the monitor", chosen.describe())
@@ -126,12 +126,12 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     opened = serial_monitor.open_port(chosen.port.device, baud)
     if how == "rts":
         serial_monitor.reset_rts(opened)
-    save_file = running.open_save(ctx, ("monitor", name), save, duration, True)
+    save_file = act_running.open_save(ctx, ("monitor", name), save, duration, True)
     ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; {ctx.ui.stop_key} ends it")
     ctx.log.info("monitor: %s", chosen.describe())
     ends, left, why = time.monotonic() + duration if duration else None, duration, ""
     try:
-        with history.use(ctx, "monitor", chosen, pipeline=pipeline) as outcome:
+        with act_history.use(ctx, "monitor", chosen, pipeline=pipeline) as outcome:
             while True:
                 status = serial_monitor.run(opened, ctx.ui.output, save_file, left, ctx.ui.stop,
                                             ctx.ui.pause if reconnect is not None else None)

@@ -30,8 +30,8 @@ class Boards:
     def _add_board(self, port, values=None, said=()):
         """The dialog that adds the unknown board on port; values, said: after Read id (AddBoardScreen)."""
         try:
-            data = actions.board.details(self.ctx, port)
-            types = [t for t in actions.board.type_rows(self.ctx) if t["name"] in data["types"]]
+            data = actions.act_board.details(self.ctx, port)
+            types = [t for t in actions.act_board.type_rows(self.ctx) if t["name"] in data["types"]]
         except FamiliarError as e:
             self._tell("board details", e)
             return
@@ -56,10 +56,10 @@ class Boards:
                 if role:
                     inventory.check_name(role, "role")  # before it is added: a wrong role adds nothing
                 if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
-                    actions.role.add_role(ctx, role, meaning)
-                data = actions.board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
+                    actions.act_role.add_role(ctx, role, meaning)
+                data = actions.act_board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
                 if role:
-                    actions.board.set_role(ctx, fields["name"], role)
+                    actions.act_board.set_role(ctx, fields["name"], role)
                 return data
 
             def done(data):
@@ -87,7 +87,7 @@ class Boards:
 
         self.work(f"identify {port}", lambda ctx: self._run_output(
             ctx, f"identify {port}", f"identify {port}",
-            lambda: actions.board.identify(ctx, port, fields["type"])[0]), done, here="identify")
+            lambda: actions.act_board.identify(ctx, port, fields["type"])[0]), done, here="identify")
 
     # --- the boards: their linked devices and their ports -------------------------------------------------------------
 
@@ -107,7 +107,7 @@ class Boards:
 
         def answered(found):
             if found is not None:
-                self.work("board link", lambda ctx: actions.board.link(ctx, found[0], port, found[1]), done)
+                self.work("board link", lambda ctx: actions.act_board.link(ctx, found[0], port, found[1]), done)
 
         self.push_screen(LinkScreen(port, names), answered)
 
@@ -139,7 +139,7 @@ class Boards:
             self.refresh_boards()
             self.show_board(name)
 
-        self.work("board port", lambda ctx: actions.board.set_port(
+        self.work("board port", lambda ctx: actions.act_board.set_port(
             ctx, name, number, what == "monitor", text if what == "name" else None, what == "clear"), done)
 
     def _unlink_device(self, name, link):
@@ -147,7 +147,7 @@ class Boards:
             if not ctx.ui.confirm(f"Unlink '{link}' from board '{name}'?",
                                   ["What you have set for its ports (names, the monitor) goes too."]):
                 raise FamiliarError("nothing was done")
-            return actions.board.unlink(ctx, name, link)
+            return actions.act_board.unlink(ctx, name, link)
 
         def done(data):
             self.notify(f"'{link}' is no longer linked with board '{name}'")
@@ -188,7 +188,7 @@ class Boards:
             panel.choose(new)
             self.show_board(new)
 
-        self.work("board rename", lambda ctx: actions.board.rename(ctx, old, new), done)
+        self.work("board rename", lambda ctx: actions.act_board.rename(ctx, old, new), done)
 
     def _remove_board(self, name):
         """Remove a board from the collection: the core asks first (No has the focus)."""
@@ -196,7 +196,7 @@ class Boards:
             self.notify(f"board '{data['name']}' removed")
             self.refresh_boards()
 
-        self.work("board remove", lambda ctx: actions.board.remove(ctx, name), done)
+        self.work("board remove", lambda ctx: actions.act_board.remove(ctx, name), done)
 
     def _set_role(self, name, role, meaning=None):
         """The role chosen for a board; NEW_ROLE: the dialog of a new role first, then it is defined and given."""
@@ -208,8 +208,8 @@ class Boards:
 
         def action(ctx):
             if meaning is not None:
-                actions.role.add_role(ctx, role, meaning)
-            return actions.board.set_role(ctx, name, role or None, clear=not role)
+                actions.act_role.add_role(ctx, role, meaning)
+            return actions.act_board.set_role(ctx, name, role or None, clear=not role)
 
         def done(data):
             self.notify(f"board '{name}' " + (f"is {data['role']}" if data["role"] else "has no role") +
@@ -227,11 +227,11 @@ class Boards:
         def action(ctx):
             data = None
             for role in [r for r in current if r not in chosen]:
-                data = actions.board.remove_extra(ctx, name, role)
+                data = actions.act_board.remove_extra(ctx, name, role)
             for role in [r for r in chosen if r not in current]:
-                data = actions.board.add_extra(ctx, name, role)
-            return data or {"name": name, "role": actions.board.role_of(ctx, name),
-                            "extra_roles": actions.board.extra_roles_of(ctx, name)}
+                data = actions.act_board.add_extra(ctx, name, role)
+            return data or {"name": name, "role": actions.act_board.role_of(ctx, name),
+                            "extra_roles": actions.act_board.extra_roles_of(ctx, name)}
 
         def done(data):
             extra = ", ".join(data["extra_roles"]) or "none"
@@ -244,18 +244,18 @@ class Boards:
     def action_roles(self):
         """The roles and the boards with each, in this profile (familiar role list)."""
         try:
-            rows = actions.role.roles(self.ctx)
+            rows = actions.act_role.roles(self.ctx)
         except FamiliarError as e:
             self._tell("role list", e)
             return
         self.push_screen(InfoScreen(f"roles of the boards in profile {self.ctx.profile}",
-                                    self._role_rows(rows) or [actions.role.no_roles(self.ctx.profile)]))
+                                    self._role_rows(rows) or [actions.act_role.no_roles(self.ctx.profile)]))
 
     def _role_rows(self, roles):
         file = self.ctx.project.path.name if self.ctx.project else None
         shown = []
         for row in roles:
-            meaning, parts = actions.role.role_about(row, file, self.ctx.profile)
+            meaning, parts = actions.act_role.role_about(row, file, self.ctx.profile)
             shown.append(Row(row["name"], meaning or None, "\n".join(parts), "name" if row["allowed"] else "warning"))
         return shown
 
@@ -263,7 +263,7 @@ class Boards:
 
     def action_role_add(self):
         def add(name, meaning):
-            self.work("role add", lambda ctx: actions.role.add_role(ctx, name, meaning),
+            self.work("role add", lambda ctx: actions.act_role.add_role(ctx, name, meaning),
                       lambda data: self.notify(f"role '{data['name']}' added in profile {self.ctx.profile}"))
 
         self._new_role(add)
@@ -289,7 +289,7 @@ class Boards:
                 def done(data):
                     self.notify(f"role '{name}': " + (data["help"] or "(what it means is not said)"))
 
-                self.work("role help", lambda ctx: actions.role.set_role_help(ctx, name, found[1]), done)
+                self.work("role help", lambda ctx: actions.act_role.set_role_help(ctx, name, found[1]), done)
 
             meaning = profiles.defined_roles(self.ctx.profile).get(name, "")
             self.push_screen(RoleDefScreen(f"what role {name} means", name, meaning), answered)
@@ -298,7 +298,7 @@ class Boards:
 
     def action_role_remove(self):
         def chosen(name):
-            self.work("role remove", lambda ctx: actions.role.remove_role(ctx, name),
+            self.work("role remove", lambda ctx: actions.act_role.remove_role(ctx, name),
                       lambda data: self.notify(f"role '{name}' removed from profile {self.ctx.profile}"))
 
         self._own_role("Remove which role?", chosen)
@@ -313,4 +313,4 @@ class Boards:
             self.refresh_boards()
             self.show_board(name)
 
-        self.work("board note", lambda ctx: actions.board.set_note(ctx, name, text or None, clear=not text), done)
+        self.work("board note", lambda ctx: actions.act_board.set_note(ctx, name, text or None, clear=not text), done)

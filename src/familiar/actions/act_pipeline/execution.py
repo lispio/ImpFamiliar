@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Running a planned pipeline (familiar.actions.pipeline.planning): the question before its first step, its steps one
-after another, what is parallel at once, and how it ended (summary)."""
+"""Running a planned pipeline (familiar.actions.act_pipeline.planning): the question before its first step, its
+steps one after another, what is parallel at once, and how it ended (summary)."""
 
 import threading
 import time
@@ -14,9 +14,9 @@ from ...common import runner
 from ...common.errors import ConfigError, FamiliarError
 from ...history.journal import now
 from ...project import pipeline
-from .. import board, config, monitor, pipeline_history, running, script
-from .. import run as command_run
-from ..pipeline_history import seconds_text
+from .. import act_board, act_config, act_monitor, act_pipeline_history, act_running, act_script
+from .. import act_run as command_run
+from ..act_pipeline_history import seconds_text
 from .planning import PlannedStep, _arguments, _command, _commands, _data, _endless, lines, numbered
 
 PORT_WAIT_S = 10  # how long a board may be away between two steps: after a flash it connects again
@@ -30,13 +30,13 @@ def _warnings(ctx, proj, planned):
     for p in planned.leaves:
         for target in p.targets:
             if p.step.kind == "monitor":
-                found = monitor.reset_warnings(board.reset_of(ctx, target) if p.step.reset else None)
+                found = act_monitor.reset_warnings(act_board.reset_of(ctx, target) if p.step.reset else None)
             else:
                 found = command_run.warnings_of(ctx, *_command(proj, p.step), target)
-            _, _, port_warnings = board.port_state(ctx, target)
+            _, _, port_warnings = act_board.port_state(ctx, target)
             if port_warnings:
                 in_use.add(target.board.name)
-            lines += [line for line in board.warning_lines(target, found + port_warnings) if line not in lines]
+            lines += [line for line in act_board.warning_lines(target, found + port_warnings) if line not in lines]
     return lines, in_use
 
 
@@ -67,11 +67,11 @@ def _run_step(ctx, proj, name, step, target, saved, save, yes):
         target = replace(target, port=port)
     duration = runner.parse_duration(step.duration) if step.duration else None
     if step.kind == "monitor":
-        status = monitor.watch(ctx, reset=step.reset, save=save, duration=duration, duration_text=step.duration,
-                               yes=yes, chosen=target, pipeline=name)
+        status = act_monitor.watch(ctx, reset=step.reset, save=save, duration=duration, duration_text=step.duration,
+                                   yes=yes, chosen=target, pipeline=name)
     elif step.kind == "script":
-        status = script.run(ctx, script.plan(ctx, step.name, _arguments(proj, step, saved)), save, duration,
-                            step.duration).status
+        status = act_script.run(ctx, act_script.plan(ctx, step.name, _arguments(proj, step, saved)), save, duration,
+                                step.duration).status
     else:
         planned = command_run.Planned(*_command(proj, step), target, _commands(ctx, proj, step, target, saved),
                                       step.label())
@@ -85,7 +85,7 @@ def _save_path(ctx, step, target, taken):
     """A new file for the output of a step, named as --save does it; taken: the files of those that start with it."""
     kind = None if step.kind == "run" else step.kind
     name = Path(step.name).stem if step.kind == "script" else step.name
-    return str(running.save_path(ctx, (kind, name, step.variant, target.board.name if target else None), "", taken))
+    return str(act_running.save_path(ctx, (kind, name, step.variant, target.board.name if target else None), "", taken))
 
 
 @dataclass
@@ -242,7 +242,7 @@ def _run(ctx, run, planned, before="", parent=None):
         saved = [file for job in jobs for file in job.saved] or saved
     ctx.log.info("pipeline %s: %s", name, status)
     result = {"pipeline": name, "status": status, "seconds": round(time.monotonic() - began), "steps": rows}
-    pipeline_history.add(ctx, result, at, run_id, parent)
+    act_pipeline_history.add(ctx, result, at, run_id, parent)
     return result, saved or []
 
 
@@ -251,14 +251,14 @@ def run(ctx, planned, yes=False):
     {"pipeline", "status", "seconds", "steps"}; status: "ok", or how the step that ended it did ("failed", "stopped",
     "interrupted"); a step has a row for each of its boards, the ones after the end with the status "not run". The steps
     of a group have the same number; inner: the rows of the pipeline a step has run."""
-    proj, name = config.need_project(ctx), planned.pipeline.name
+    proj, name = act_config.need_project(ctx), planned.pipeline.name
     if planned.problems:
         raise FamiliarError(f"pipeline {name} did not start: {'; '.join(planned.problems)} "
                             f"(the whole list: familiar pipeline run {name} --dry-run)")
     if not proj.workdir.is_dir():
         raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
-    config.ensure_trusted(ctx, proj, yes)
-    config.ensure_pipelines_trusted(ctx, proj, yes)
+    act_config.ensure_trusted(ctx, proj, yes)
+    act_config.ensure_pipelines_trusted(ctx, proj, yes)
     warnings, in_use = _warnings(ctx, proj, planned)
     if any(p.targets for p in planned.leaves):
         if not ctx.ui.confirm(f"Run pipeline {name}?", lines(_data(ctx, planned)) + warnings, yes):

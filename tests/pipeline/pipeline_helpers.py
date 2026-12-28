@@ -106,16 +106,16 @@ def cli(capfd, *argv):
 
 
 def plan(ctx):
-    return actions.pipeline.planning.dry_run(ctx, actions.pipeline.planning.plan(ctx, "check"))
+    return actions.act_pipeline.planning.dry_run(ctx, actions.act_pipeline.planning.plan(ctx, "check"))
 
 
 def run_it(ctx):
-    return actions.pipeline.execution.run(ctx, actions.pipeline.planning.plan(ctx, "check"))
+    return actions.act_pipeline.execution.run(ctx, actions.act_pipeline.planning.plan(ctx, "check"))
 
 
 def trusted(open_ctx, *answers):
     """A context in which both files are trusted: the answers are for what comes after."""
-    actions.config.trust(open_ctx(), yes=True)
+    actions.act_config.trust(open_ctx(), yes=True)
     return open_ctx(*answers)
 
 

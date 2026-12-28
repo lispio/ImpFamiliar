@@ -589,7 +589,7 @@ def test_a_folder_changed_in_the_profile_is_used_at_once_and_an_empty_one_is_the
         assert folder(app, "scripts") == (str(mine), "profile")
         assert app.screen.query_one("OptionList").highlighted == 1  # where it was: builds, scripts, ...
         assert profiles.load("default")["paths"] == {"scripts": str(mine)}
-        assert actions.run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
+        assert actions.act_run.command(app.ctx, "check")["paths"][0]["from"] == "profile"
         await change_path(app, pilot, "scripts", "")
         await until(pilot, lambda: isinstance(app.screen, PathsScreen))
         assert folder(app, "scripts") == (before, "project")

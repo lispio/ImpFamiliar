@@ -176,7 +176,7 @@ def command_rows(rows):
     """The rows of familiar run: (command, help), a key for each; under the heading of their group, e.g.
     "── build (2) ──", when the commands have a group."""
     found = []
-    for group, entries in actions.run.grouped(rows):
+    for group, entries in actions.act_run.grouped(rows):
         if group is not None:
             found.append((SECTION + group, (f"── {group} ({len(entries)}) ──", "")))
         found.extend((r["name"], (r["name"], r["help"] or "")) for r in entries)
@@ -188,7 +188,7 @@ PATH_FROM = {"default": "the default", "project": "[paths] of the project", "pro
 
 
 def command_sections(data):
-    """The details of a command (actions.run.command), for an InfoScreen: what it is, what it runs as written in the
+    """The details of a command (actions.act_run.command), for an InfoScreen: what it is, what it runs as written in the
     file, and where the paths it uses are (the scripts, the builds), with the place that gives them."""
     sections = [
         Section("COMMAND", (
@@ -258,7 +258,7 @@ def port_text(row):
 def last_run(row):
     """"flash blinky (failed), 12-11 14:02": the last command run on the board, in any project; "" for none."""
     run = row["last_run"]
-    return f"{actions.history.run_text(run)}, {actions.history.short_time_text(run['time'])}" if run else ""
+    return f"{actions.act_history.run_text(run)}, {actions.act_history.short_time_text(run['time'])}" if run else ""
 
 
 def _count(row):
@@ -321,7 +321,7 @@ class BoardsPanel(Panel):
 
     def __init__(self, id):
         super().__init__("Boards", ("Board", "Role", "Port", "Last run", "Note", "Type"), id)
-        self.read = []  # the rows of actions.board.list_all shown now
+        self.read = []  # the rows of actions.act_board.list_all shown now
         self.opened_boards = set()  # their keys
 
     def show_boards(self, rows, note=""):
@@ -337,8 +337,8 @@ class BoardsPanel(Panel):
         return board_key(self.current())
 
     def part(self):
-        """(whether the row of a part is highlighted, its port as in the ports of actions.board.list_all, or None when
-        this part is not connected)."""
+        """(whether the row of a part is highlighted, its port as in the ports of actions.act_board.list_all, or None
+        when this part is not connected)."""
         current = self.current()
         if current is None or PART not in current:
             return False, None
@@ -400,17 +400,18 @@ def script_rows(folders, recent):
 
 
 def script_details(row, planned):
-    """The details of a script: what it does, its file, what runs and where (actions.script.plan, no arguments)."""
+    """The details of a script: what it does, its file, what runs and where (actions.act_script.plan, no arguments)."""
     return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", fill.show(planned.step)),
             Row("in", planned.cwd)]
 
 
 def variant_rows(command, kind, rows):
-    """(rows, note) of familiar run COMMAND --list: (variant, state, help); kind as actions.run.variants gives it."""
+    """(rows, note) of familiar run COMMAND --list: (variant, state, help); kind as actions.act_run.variants gives
+    it."""
     if kind == "none":
         return [], f"command '{command.name}' takes no variant"
     if kind == "built":
-        state = {r["name"]: f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-"
+        state = {r["name"]: f"built {r['built']}  {actions.act_output.mib(r['size'])}" if r["built"] else "-"
                  for r in rows}
     elif kind == "ready":
         state = {r["name"]: f"made {r['made']}" for r in rows}

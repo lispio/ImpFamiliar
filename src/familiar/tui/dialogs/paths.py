@@ -8,7 +8,7 @@ from typing import NamedTuple
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, OptionList, Static
 
-from ...actions.script import is_scripts
+from ...actions.act_script import is_scripts
 from ..info import tilde
 from .common import Dialog
 
@@ -39,7 +39,7 @@ class Folder(NamedTuple):
 
 
 def path_rows(data, profile_paths, user):
-    """The rows of the window: data: the result of actions.config.check; profile_paths: [paths] of the profile;
+    """The rows of the window: data: the result of actions.act_config.check; profile_paths: [paths] of the profile;
     user: the user configuration."""
     used = data["paths"]
     if used is None:  # no project: only what the profile says

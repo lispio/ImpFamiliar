@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The roles: those of the project ([[roles]]) and those defined in a profile, what each means, and the boards with
-each. The role of a board is set in familiar.actions.board.
+each. The role of a board is set in familiar.actions.act_board.
 
 What a role means is the user's own text, as a note: it never goes to the log.
 """

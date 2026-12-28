@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..common import paths, runner
 from ..common.errors import ConfigError, UsageError
-from . import running
+from . import act_running
 
 ABOUT_LINES = 200  # how far from the start of a script its description may go
 RECENT_KEPT = 20  # files remembered: more than are shown, as some may be of another project or gone
@@ -194,7 +194,7 @@ def plan(ctx, name, extra=None):
 
 def run(ctx, planned, save=None, duration=None, duration_text=None):
     """Run a planned script; save: the file of --save ("" for a new one, None without); the runner.Result."""
-    save_file = running.open_save(ctx, ("script", planned.path.stem), save, duration, False)
+    save_file = act_running.open_save(ctx, ("script", planned.path.stem), save, duration, False)
     ctx.log.info("script: %s (%d argument%s)", planned.path.name, planned.arguments,
                  "" if planned.arguments == 1 else "s")
     ctx.log.debug("script path: %s", planned.path)
@@ -205,5 +205,5 @@ def run(ctx, planned, save=None, duration=None, duration_text=None):
     finally:
         if save_file is not None:
             save_file.close()
-    running.finish(ctx, "script", planned.path.name, result, 1, duration_text)
+    act_running.finish(ctx, "script", planned.path.name, result, 1, duration_text)
     return result

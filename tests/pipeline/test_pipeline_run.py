@@ -134,18 +134,18 @@ def test_a_dry_run_leaves_saved_as_it_is(open_ctx, lab, home):
 def test_a_board_is_found_again_on_another_port(open_ctx, lab, home, serial):
     write(home, 'run = "flash", variant = "small"', 'monitor = true, role = "node", duration = "1s"')
     ctx = trusted(open_ctx, True)
-    planned = actions.pipeline.planning.plan(ctx, "check")
+    planned = actions.act_pipeline.planning.plan(ctx, "check")
     lab[:] = [usb.Port("/dev/ttyACM7", serial=DESK.serial, **ESP)]
-    assert actions.pipeline.execution.run(ctx, planned)["status"] == "ok"
+    assert actions.act_pipeline.execution.run(ctx, planned)["status"] == "ok"
     assert b"flash small /dev/ttyACM7" in ctx.ui.output.getvalue() and serial.opened == ["/dev/ttyACM7"]
 
 
 def test_a_board_that_does_not_come_back_fails_its_step(open_ctx, lab, home, serial, monkeypatch):
-    monkeypatch.setattr(actions.pipeline.execution, "PORT_WAIT_S", 0)
+    monkeypatch.setattr(actions.act_pipeline.execution, "PORT_WAIT_S", 0)
     ctx = trusted(open_ctx, True)
-    planned = actions.pipeline.planning.plan(ctx, "check")
+    planned = actions.act_pipeline.planning.plan(ctx, "check")
     lab.clear()
-    result = actions.pipeline.execution.run(ctx, planned)
+    result = actions.act_pipeline.execution.run(ctx, planned)
     assert ends(result)[2] == (3, "desk", "failed")
     assert "flash small on desk: board desk is not connected any more" in ctx.ui.notices
 
@@ -216,7 +216,7 @@ def test_each_lane_goes_on_its_own_after_one_question_and_the_next_step_gets_all
     (question, details), = ctx.ui.asked
     assert "1. pipeline master, at once" in details and "   1.1. flash plain  on role hub" in details
     assert "master | [1.1/2] flash plain on shelf" in ctx.ui.notices
-    assert "   1.3. test" in [line[2:14] for line in actions.pipeline.execution.summary(result)]
+    assert "   1.3. test" in [line[2:14] for line in actions.act_pipeline.execution.summary(result)]
 
 
 def test_a_lane_that_fails_does_not_stop_the_other_one(open_ctx, lab, home):
@@ -254,7 +254,7 @@ def test_a_problem_in_a_pipeline_is_shown_at_its_step(capfd, lab, home):
 def test_the_history_has_a_run_of_each_pipeline_and_joins_them(open_ctx, lab, home):
     write_all(home, entry("check", 'pipeline = "master"', 'run = "test"'), entry("master", 'run = "test"'))
     run_it(trusted(open_ctx))
-    check, master = actions.pipeline_history.show(open_ctx())
+    check, master = actions.act_pipeline_history.show(open_ctx())
     assert (check["pipeline"], master["pipeline"]) == ("check", "master")
     assert check["parent"] is None and master["parent"] == check["run"]
     assert [(step["kind"], step["name"]) for step in check["steps"]] == [("pipeline", "master"), ("run", "test")]
@@ -262,8 +262,8 @@ def test_the_history_has_a_run_of_each_pipeline_and_joins_them(open_ctx, lab, ho
 
 def test_the_details_show_the_steps_of_the_pipelines_it_runs(open_ctx, lab, home):
     write_all(home, entry("check", 'pipeline = "master"', 'run = "test"'), entry("master", 'run = "test"'))
-    steps = actions.pipeline.listing.details(open_ctx(), "check")["steps"]
-    assert [(place, row["kind"]) for place, row in actions.pipeline.planning.numbered(steps)] == [
+    steps = actions.act_pipeline.listing.details(open_ctx(), "check")["steps"]
+    assert [(place, row["kind"]) for place, row in actions.act_pipeline.planning.numbered(steps)] == [
         ("1", "pipeline"), ("1.1", "run"), ("2", "run")]
 
 
@@ -313,7 +313,7 @@ def test_the_steps_of_a_group_work_at_once_and_the_next_one_after_them(open_ctx,
                             (3, None, "ok")]
     saved = [row["saved"] for row in result["steps"] if row["kind"] == "monitor"]
     assert (home / "work" / "report.txt").read_text().splitlines() == saved and len(set(saved)) == 2
-    [run] = actions.pipeline_history.show(open_ctx())
+    [run] = actions.act_pipeline_history.show(open_ctx())
     assert [step["number"] for step in run["steps"]] == [1, 1, 2, 2, 3]
 
 

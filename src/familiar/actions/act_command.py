@@ -8,7 +8,7 @@ import shlex
 
 from ..project import adding, fill
 from ..common.errors import ConfigError, FamiliarError, UsageError
-from . import config
+from . import act_config
 
 _PORT = re.compile(r"/dev/(?:tty(?:ACM|USB)\d+|serial/\S+)")  # of a board: the number changes
 _QUOTED = re.compile(r"""\\.|'[^']*'|"((?:\\.|[^"\\])*)\"""", re.DOTALL)  # group 1: what is in double quotes
@@ -52,7 +52,7 @@ def _warnings(run, interrupts):
 def create(ctx, name, run, about="", group=None, interrupts=None, dry_run=False):
     """familiar command create; run: the program and its arguments, as they are. The trust does not change: familiar
     asks about a changed file before the next run. warnings: for the user, the command is written all the same."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     if not run:
         raise UsageError("give the command after --, e.g. familiar command create NAME -- west build -b BOARD APP")
     try:

@@ -8,7 +8,7 @@ from ...common.errors import FamiliarError, UsageError
 from ...common.template import expand
 from ...config import profiles
 from ...project import fill, pipeline
-from .. import board, config, script
+from .. import act_board, act_config, act_script
 
 
 @dataclass(frozen=True)
@@ -73,7 +73,7 @@ def _fits(name, step, roles, extra):
 def _connected(ctx, collection, wanted):
     """{name of a board: its ports}. wanted: the names the pipeline may use. A board
     that does not present itself is asked about once, not at every step; only when it may be one of those."""
-    known_types, found, unsure = board.types(ctx), {}, []
+    known_types, found, unsure = act_board.types(ctx), {}, []
     for ports in usb.connected(known_types, collection):
         known = usb.board_of(ports[0], collection)
         if known is not None:
@@ -120,7 +120,7 @@ def _commands(ctx, proj, step, target=None, saved=None, shown=False):
         return []
     args = _arguments(proj, step, saved)
     if step.kind == "script":
-        return [script.plan(ctx, step.name, args).step]
+        return [act_script.plan(ctx, step.name, args).step]
     command, variant = _command(proj, step)
     values = target.values(shown) if target else None
     if target is None and step.role:  # not known which board: its values stay as they are written
@@ -136,7 +136,7 @@ def _endless(proj, step):
 def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     """The PlannedStep of a step on a board: the boards that fit it, or why it cannot run."""
     fitting = [b for b in collection.values() if _fits(b.name, step, roles, extra)]
-    known_types, command = board.types(ctx), proj.commands[step.name] if step.kind == "run" else None
+    known_types, command = act_board.types(ctx), proj.commands[step.name] if step.kind == "run" else None
     on_port = command is None or fill.uses(command, "port")  # None: the monitor
     ports = {b.name: usb.monitor_port(connected[b.name], b, known_types) for b in fitting if b.name in connected}
     no_port = [usb.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
@@ -145,7 +145,7 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
                                 tuple(extra.get(b.name, [])), usb.main_device(connected[b.name]))
                     for b in fitting if b.name in connected)
     missing = tuple(b.name for b in fitting if b.name not in connected)
-    no_probe = [why for why in (board.no_probe(command, t) for t in targets) if why] if command else []
+    no_probe = [why for why in (act_board.no_probe(command, t) for t in targets) if why] if command else []
     problem = None
     if not targets:
         problem = f"no connected board with the role {step.role}"
@@ -158,7 +158,7 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     elif step.reset:
         try:
             for target in targets:
-                board.reset_of(ctx, target)
+                act_board.reset_of(ctx, target)
         except UsageError as e:
             problem = str(e)
     commands = {t.board.name: _commands(ctx, proj, step, t, shown=not ctx.debug) for t in targets}
@@ -200,7 +200,7 @@ def _same_board(steps):
 def plan(ctx, name):
     """What the pipeline would run and on which boards (Planned); nothing runs. What keeps it from running is in its
     problems, so the whole list can be shown all the same."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     found = _find(ctx, proj, name)
     collection, roles, extra = inventory.load(), profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
     on_board = [s for s in pipeline.leaves(found.steps) if s.role]

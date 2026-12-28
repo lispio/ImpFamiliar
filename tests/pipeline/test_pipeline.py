@@ -74,7 +74,7 @@ def test_a_dry_run_as_json(capfd, lab):
 
 def test_the_details_need_no_board(open_ctx, lab):
     lab.clear()
-    data = actions.pipeline.listing.details(open_ctx(), "check")
+    data = actions.act_pipeline.listing.details(open_ctx(), "check")
     assert data["steps"][2]["steps"] == [["echo", "flash", "small", "{port}"]] and data["steps"][2]["role"] == "node"
     assert data["help"] == "the whole check" and all(step["problem"] is None for step in data["steps"])
 
@@ -185,17 +185,17 @@ def test_a_script_that_is_not_there_is_a_problem(open_ctx, lab, home):
 
 def test_each_file_is_trusted_on_its_own(open_ctx, lab, home):
     ctx = open_ctx(True, True)
-    data, already = actions.config.trust(ctx)
+    data, already = actions.act_config.trust(ctx)
     assert data["pipelines_file"] == str(home / "work" / "pipelines.toml") and not already
     question, shown = ctx.ui.asked[1]
     assert question == "Trust pipelines.toml and let familiar run these pipelines in profile default?"
     assert shown[1:3] == ["  check:", "    test -- -s '{builds}/one'"]
     write(home, 'run = "test"')  # only this file changed: only it is asked about, and the commands go on
     ctx = open_ctx(True)
-    data = actions.config.check(ctx)
+    data = actions.act_config.check(ctx)
     assert data["project_trusted"] and not data["pipelines_trusted"]
-    assert not actions.config.trust(ctx)[1] and len(ctx.ui.asked) == 1
-    assert actions.config.trust(open_ctx())[1]
+    assert not actions.act_config.trust(ctx)[1] and len(ctx.ui.asked) == 1
+    assert actions.act_config.trust(open_ctx())[1]
 
 
 def test_the_configuration_check_and_the_doctor_tell_about_the_file(capfd, lab, home):
@@ -407,13 +407,13 @@ def test_the_first_pipeline_makes_the_file_after_a_yes(open_ctx, lab, home):
     own.write_text(without)
     steps = [{"run": "build", "variant": "small"}]
     with pytest.raises(UsageError, match="does not name it"):  # it is there: whose it is, familiar does not know
-        actions.pipeline.listing.create(open_ctx(), "new", steps)
+        actions.act_pipeline.listing.create(open_ctx(), "new", steps)
     path.unlink()
     with pytest.raises(FamiliarError, match="nothing was written"):
-        actions.pipeline.listing.create(open_ctx(False), "new", steps)
+        actions.act_pipeline.listing.create(open_ctx(False), "new", steps)
     assert not path.exists() and own.read_text() == without
     ctx = open_ctx(True)
-    assert actions.pipeline.listing.create(ctx, "new", steps)["new_file"]
+    assert actions.act_pipeline.listing.create(ctx, "new", steps)["new_file"]
     proj = loading.load(own)
     assert list(proj.pipelines.by_name) == ["new"] and proj.pipelines.project == "Lab"
     assert "# a comment" in own.read_text()
@@ -422,13 +422,13 @@ def test_the_first_pipeline_makes_the_file_after_a_yes(open_ctx, lab, home):
 def test_familiar_asks_about_the_file_changed_by_a_new_pipeline(open_ctx, lab):
     ctx = trusted(open_ctx)
     assert trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
-    actions.pipeline.listing.create(ctx, "new", [{"run": "test"}])
+    actions.act_pipeline.listing.create(ctx, "new", [{"run": "test"}])
     assert not trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
 
 
 def test_the_choices_for_a_step(open_ctx, lab):
     profiles.set_extra_roles("default", "desk", ["hub"])
-    found = actions.pipeline.listing.choices(open_ctx())
+    found = actions.act_pipeline.listing.choices(open_ctx())
     commands = {c["name"]: c for c in found["commands"]}
     assert commands["flash"]["board"] and not commands["build"]["board"] and commands["test"]["args"]
     assert commands["flash"]["variants"] == [{"name": "small", "role": "node"}, {"name": "plain", "role": None}]

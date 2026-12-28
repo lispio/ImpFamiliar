@@ -46,6 +46,9 @@ When something new is added:
 - Code of one topic goes into the package of that topic.
 - A new topic gets a package of its own, made the same way. Its action goes to `actions/`, its command to
   `cli/commands.py`, its dialogs to `tui/dialogs/`.
+- A module of the actions is named for its group of commands, with the prefix `act_`: `actions.act_board` for
+  `familiar board ...`, `actions.act_doctor` for `familiar doctor`. The prefix keeps it apart from the package of
+  its topic (`boards`, `utils.doctor`) and from a variable of the same name (`board`).
 - A module that grows too long becomes a package of the same name: its code goes to modules inside, and the code
   that uses it imports those (`from familiar.project import loading`, then `loading.load(...)`).
 - A module is named for what it holds, with a name that is not a variable of the code that uses it:
@@ -55,7 +58,7 @@ When something new is added:
 - The `__init__.py` of a package does not import the names of its modules again for others. Import the module
   where it is (`from familiar.boards import usb`), so that a test that replaces a function
   (`monkeypatch.setattr(usb, "scan", ...)`) replaces the one that is used. Only `familiar.actions` imports its
-  modules, so that a view reaches each one as `actions.NAME`.
+  modules, so that a view reaches each one as `actions.act_NAME`.
 
 ### The same name in several places
 
@@ -67,28 +70,28 @@ The pipelines are in six places; the action is a package of three modules:
 | Module | Layer | What is there | Open it when |
 |---|---|---|---|
 | `familiar.project.pipeline` | core | The file of the pipelines (`pipelines.toml`): reading and checking it, a pipeline and its steps (`Pipelines`, `Pipeline`, `Step`), a step given as text (`read_step`), the text of a new entry. No board, no program, no question. | what may be written in the file, or what a step means |
-| `familiar.actions.pipeline.listing` | action | `familiar pipeline list / create`: the list, the details of one (for the TUI), what the steps of a new one may be made of, a new pipeline written at the end of the file (a new file only after a question). `familiar pipeline run` is the two modules below. | what a command does with the pipelines |
-| `familiar.actions.pipeline.planning` | action | What a pipeline would run on which boards (`plan`), the dry run. Reads the boards that are connected, runs nothing. | which board a step goes to, why a board is missing |
-| `familiar.actions.pipeline.execution` | action | Running a plan: the question before the first step, the steps one after another, what works at once, how it ended. | what happens while a pipeline runs |
+| `familiar.actions.act_pipeline.listing` | action | `familiar pipeline list / create`: the list, the details of one (for the TUI), what the steps of a new one may be made of, a new pipeline written at the end of the file (a new file only after a question). `familiar pipeline run` is the two modules below. | what a command does with the pipelines |
+| `familiar.actions.act_pipeline.planning` | action | What a pipeline would run on which boards (`plan`), the dry run. Reads the boards that are connected, runs nothing. | which board a step goes to, why a board is missing |
+| `familiar.actions.act_pipeline.execution` | action | Running a plan: the question before the first step, the steps one after another, what works at once, how it ended. | what happens while a pipeline runs |
 | `familiar.history.pipelines` | core | The file of the history of the pipelines (`pipeline-history.jsonl`): a line for each run and step, reading them back. | what is written down after a run |
-| `familiar.actions.pipeline_history` | action | `familiar pipeline history`: what a run writes down, and the runs as they are shown. | what the history command shows |
+| `familiar.actions.act_pipeline_history` | action | `familiar pipeline history`: what a run writes down, and the runs as they are shown. | what the history command shows |
 | `familiar.tui.pipeline` | view | The rows of the panel of the pipelines and of their steps, the details and the history as sections. | how the TUI shows the pipelines |
 | `familiar.tui.dialogs.new_pipeline` | view | The window of a new pipeline and the form of one step. | how the TUI asks for a new pipeline |
 
-In short: `project.pipeline` is the file, `actions.pipeline` is what is done with it, `history.pipelines` is what is
-left after a run, `tui.pipeline` is how it looks.
+In short: `project.pipeline` is the file, `actions.act_pipeline` is what is done with it, `history.pipelines` is
+what is left after a run, `tui.pipeline` is how it looks.
 
 Other names that come back in several layers:
 
 | Name | Core | Action | View |
 |---|---|---|---|
-| boards | `boards.catalog`, `boards.inventory`, `boards.usb`: types, collection, connected ports | `actions.board`: `familiar board ...` | `tui.dialogs.board`: the windows of a board |
-| monitor | `boards.monitor`: reading a serial port | `actions.monitor`: `familiar board monitor`, the restart, the reconnect | the tiles of `tui.output` |
-| config | `config`: reading and checking the files | `actions.config`: `familiar config ...` | |
-| history | `history`: the files of the histories | `actions.history`: `familiar board history` | |
-| archive | `archive`: the folders and files of the kept builds | `actions.archive`: what a run keeps, `familiar archive info` | the folder in `tui.dialogs.paths` |
-| project | `project`: the project configuration | `actions.project`: `familiar project`, the card | `tui.dialogs.project`, `tui.app.project` |
-| doctor | `utils.doctor`: the checks | `actions.doctor`: `familiar doctor` and its lines | |
+| boards | `boards.catalog`, `boards.inventory`, `boards.usb`: types, collection, connected ports | `actions.act_board`: `familiar board ...` | `tui.dialogs.board`: the windows of a board |
+| monitor | `boards.monitor`: reading a serial port | `actions.act_monitor`: `familiar board monitor`, the restart, the reconnect | the tiles of `tui.output` |
+| config | `config`: reading and checking the files | `actions.act_config`: `familiar config ...` | |
+| history | `history`: the files of the histories | `actions.act_history`: `familiar board history` | |
+| archive | `archive`: the folders and files of the kept builds | `actions.act_archive`: what a run keeps, `familiar archive info` | the folder in `tui.dialogs.paths` |
+| project | `project`: the project configuration | `actions.act_project`: `familiar project`, the card | `tui.dialogs.project`, `tui.app.project` |
+| doctor | `utils.doctor`: the checks | `actions.act_doctor`: `familiar doctor` and its lines | |
 | ui | `common.ui`: what a Ui is, the one of the terminal | | `tui.ui`: the Ui of the TUI, its dialogs |
 | paths | `common.paths`: where familiar keeps its files | | `tui.dialogs.paths`: the paths of a profile |
 

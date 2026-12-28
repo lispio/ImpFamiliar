@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The card of the project (actions.project): its window with a tab for each part, and the window of one device; and
+"""The card of the project (actions.act_project): its window with a tab for each part, and the window of one device; and
 the dialog for a new project configuration."""
 
 from textual.containers import Horizontal, Vertical
@@ -15,7 +15,7 @@ DEVICES = "Devices"
 
 
 def project_sections(data, roles, notes):
-    """The tabs of the card, as actions.project.show gives it; roles: its Rows; notes: the text, or None. A tab with
+    """The tabs of the card, as actions.act_project.show gives it; roles: its Rows; notes: the text, or None. A tab with
     nothing to say is not there."""
     variants = ", ".join(f"{name} ({count})" for name, count in data["variants"].items())
     overview = [
@@ -25,7 +25,7 @@ def project_sections(data, roles, notes):
     overview += [Row(f"path {name}", entry["path"]) for name, entry in data["paths"].items()]
     overview += [Row("warning", problem, kind="warning") for problem in data["problems"]]
     devices = []
-    for group, rows in actions.run.grouped(data["devices"]):
+    for group, rows in actions.act_run.grouped(data["devices"]):
         if group:
             devices.append(f"── {group} ({len(rows)}) ──")
         devices += [Row(r["name"], r["help"], kind="name") for r in rows]
@@ -41,14 +41,14 @@ def project_sections(data, roles, notes):
 
 
 def device_sections(data):
-    """One device, as actions.project.device gives it."""
+    """One device, as actions.act_project.device gives it."""
     sections = [Section("DEVICE", (Row("help", data["help"]), Row("group", data["group"]), Row("board", data["board"]),
                                    Row("docs", data["docs"], data["docs_problem"])))]
     if data["parts"]:
         sections.append(Section("PARTS", tuple(data["parts"])))
     if data["wiring"]:
         sections.append(Section(f"WIRING ({data['wiring']['file']})",
-                                (Drawing("\n".join(actions.project.text_lines(data["wiring"]))),)))
+                                (Drawing("\n".join(actions.act_project.text_lines(data["wiring"]))),)))
     return sections
 
 

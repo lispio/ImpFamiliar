@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The details of a board (actions.board.details) and the dialogs that add a board, link a USB device with it, set its
-ports, its role and its extra roles, write its note, rename it, add a role or change what it means; and the window of
-the history."""
+"""The details of a board (actions.act_board.details) and the dialogs that add a board, link a USB device with it,
+set its ports, its role and its extra roles, write its note, rename it, add a role or change what it means; and the
+window of the history."""
 
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content  # a text as it is: it may hold [ ]
@@ -21,7 +21,7 @@ ID_KINDS = {"usb-serial": "the USB serial number: the board presents itself",
 
 
 def board_sections(data):
-    """The details of a board, as actions.board.details gives them, for an InfoScreen."""
+    """The details of a board, as actions.act_board.details gives them, for an InfoScreen."""
     if data["board"]:
         name = data["board"]
     elif data["candidates"]:
@@ -54,9 +54,9 @@ def board_sections(data):
                                Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
     ]
     if data["board"]:
-        run, used, shown = data["last_run"], data["last_used"], actions.history.time_text
+        run, used, shown = data["last_run"], data["last_used"], actions.act_history.time_text
         sections.append(Section("HISTORY", (
-            Row("last run", f"{actions.history.run_text(run)}, {shown(run['time'])}" if run else None),
+            Row("last run", f"{actions.act_history.run_text(run)}, {shown(run['time'])}" if run else None),
             Row("last used", shown(used) if used else None))))
     sections.append(Section("IDENTIFIER", (*ids, Row("id", identifier))))
     if not data["board"]:
@@ -74,19 +74,20 @@ _COLOURS = {"ok": "ok", "failed": "problem", "disconnected": "problem"}
 
 
 def history_rows(events, with_board, with_project):
-    """Events (actions.history.show) as rows: the time, what was done and how it ended, where."""
+    """Events (actions.act_history.show) as rows: the time, what was done and how it ended, where."""
     rows = []
     for event in events[:HISTORY_SHOWN]:
-        what = actions.history.what(event) + (f": {event['result']}" if event["result"] else "")
-        rows.append(Row(actions.history.time_text(event["time"]), f"{event['board']}  {what}" if with_board else what,
-                        actions.history.where(event, with_project), _COLOURS.get(event["result"])))
+        what = actions.act_history.what(event) + (f": {event['result']}" if event["result"] else "")
+        rows.append(Row(actions.act_history.time_text(event["time"]),
+                        f"{event['board']}  {what}" if with_board else what,
+                        actions.act_history.where(event, with_project), _COLOURS.get(event["result"])))
     return tuple(rows)
 
 
 def history_screen(events, project, name=None, runs=None):
     """The window of the history: what was done with the boards in the project of now, then everything, in a tab each;
     without a project only everything. name: the board, None: all of them. runs: those of the pipelines of the project
-    (actions.pipeline_history.show), a tab more; None: no such tab."""
+    (actions.act_pipeline_history.show), a tab more; None: no such tab."""
     full = history_rows(events, name is None, True) or ("nothing yet",)
     if project is None:
         body = full
@@ -308,7 +309,7 @@ class AddBoardScreen(Dialog):
     """An unknown board: its name and role, its type when several fit, and its identifier when it may not present
     itself. Dismissed with (what, fields), or None (Esc, Cancel). what: "add" (Add, Enter in the last field, a role
     chosen in the list) or "read" (Read id); fields: name, role ("" for no role, NEW_ROLE for a new one), type, id (""
-    for none given). types: the rows of actions.board.type_rows that fit it; has_serial: it has a USB serial number;
+    for none given). types: the rows of actions.act_board.type_rows that fit it; has_serial: it has a USB serial number;
     values: the fields of the last time; said: the lines the program of Read id wrote."""
 
     DEFAULT_CSS = """
@@ -433,7 +434,7 @@ class LinkScreen(Dialog):
 
 
 class PortScreen(Dialog):
-    """One port of a board (a row of the ports of actions.board.list_all): dismissed with ("name", the text) (Enter,
+    """One port of a board (a row of the ports of actions.act_board.list_all): dismissed with ("name", the text) (Enter,
     Save name), ("monitor", None), ("clear", None), or None (Esc, Cancel)."""
 
     DEFAULT_CSS = """

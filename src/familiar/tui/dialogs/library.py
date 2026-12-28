@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The library (actions.library): its window, with the boards and the modules in a tab each and one search for both,
+"""The library (actions.act_library): its window, with the boards and the modules in a tab each and one search for both,
 and what is said of one of them."""
 
 from textual.binding import Binding
@@ -17,15 +17,15 @@ NONE = {"boards": "no boards in your collection: add one in the panel Boards (a)
 
 
 def board_sections(row):
-    """One board, as actions.library.show gives it."""
+    """One board, as actions.act_library.show gives it."""
     run = row["last_run"]
-    roles = tuple(Row(f"profile {r['profile']}", actions.library.role_text(r),
+    roles = tuple(Row(f"profile {r['profile']}", actions.act_library.role_text(r),
                       f"project {r['project']}" if r["project"] else None, "name") for r in row["roles"])
     return [
         Section("BOARD", (
             Row("type", row["type"]), Row("note", row["note"]),
-            Row("last used", actions.history.time_text(row["last_used"]) if row["last_used"] else None),
-            Row("last run", f"{actions.history.time_text(run['time'])}  {actions.history.run_text(run)}"
+            Row("last used", actions.act_history.time_text(row["last_used"]) if row["last_used"] else None),
+            Row("last run", f"{actions.act_history.time_text(run['time'])}  {actions.act_history.run_text(run)}"
                 if run else None))),
         Section("ROLES", roles or ("none in any profile",))]
 
@@ -44,7 +44,7 @@ def module_sections(row):
 class LibraryScreen(InfoScreen):
     """The library. What is typed goes to the search, always: it leaves the rows with that text in both tabs. Up and
     Down choose a row, Left and Right the tab; Enter or a click calls opened(kind, row): its window comes over this
-    one. data: from actions.library.show."""
+    one. data: from actions.act_library.show."""
 
     # before the search, which would move its cursor
     BINDINGS = [Binding("left", "sideways(-1)", "Tab before", priority=True),
@@ -84,7 +84,7 @@ class LibraryScreen(InfoScreen):
         """The rows with text in what is shown of them; the titles of the tabs say how many."""
         text = text.strip().casefold()
         for kind in KINDS:
-            rows = actions.library.rows(self.data[kind], kind)
+            rows = actions.act_library.rows(self.data[kind], kind)
             width = max((len(name) for name, _ in rows), default=0)
             found = [(i, f"{name:<{width}}  {about}".rstrip()) for i, (name, about) in enumerate(rows)
                      if text in f"{name}\n{about}".casefold()]

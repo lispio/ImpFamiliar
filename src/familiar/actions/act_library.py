@@ -12,8 +12,8 @@ from ..boards import inventory
 from ..common.errors import ConfigError, UsageError
 from ..config import profiles, reading
 from ..project import card as cards, loading
-from . import history
-from .project import _columns, _row
+from . import act_history
+from .act_project import _columns, _row
 
 
 def _name(proj):
@@ -57,7 +57,7 @@ def _read(ctx):
 
 def _boards(ctx, found):
     collection = inventory.load()
-    latest = history.latest(ctx, list(collection))
+    latest = act_history.latest(ctx, list(collection))
     rows = []
     for board in sorted(collection.values(), key=lambda b: b.name.casefold()):
         run, used = latest[board.name]
@@ -146,8 +146,8 @@ def details_lines(data):
         run = data["last_run"]
         shown = _columns([
             ("board", data["name"]), ("type", data["type"]), ("note", data["note"] or "-"),
-            ("last used", history.time_text(data["last_used"]) if data["last_used"] else "-"),
-            ("last run", f"{history.time_text(run['time'])}  {history.run_text(run)}" if run else "-")], "")
+            ("last used", act_history.time_text(data["last_used"]) if data["last_used"] else "-"),
+            ("last run", f"{act_history.time_text(run['time'])}  {act_history.run_text(run)}" if run else "-")], "")
         shown += ["", "roles:"] + (_columns([
             (f"profile {row['profile']}", role_text(row) + (f"  ({row['project']})" if row["project"] else ""))
             for row in data["roles"]]) or ["  none (familiar board role)"])

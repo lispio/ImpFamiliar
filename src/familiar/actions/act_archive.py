@@ -12,7 +12,7 @@ from ..archive import snapshot, store
 from ..project import fill
 from ..common import paths, runner
 from ..common.errors import FamiliarError
-from . import config
+from . import act_config
 
 
 def folder(ctx):
@@ -167,7 +167,7 @@ def finish(ctx, planned, build, result):
 def info(ctx):
     """What is kept in the archive and where: the folder and where it comes from, the commands that keep their build
     with their two lists of files (as written in the file), the builds in current by role and variant, the limit."""
-    proj = config.need_project(ctx)
+    proj = act_config.need_project(ctx)
     where, source = folder(ctx)
     name = proj.card.name or proj.folder.name
     problem_now = store.folder_problem(where)

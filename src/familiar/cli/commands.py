@@ -28,7 +28,7 @@ GROUPS = {
 
 
 def profile_list(ctx, args):
-    rows = actions.profile.list_all(ctx)
+    rows = actions.act_profile.list_all(ctx)
     lines = []
     for row in rows:
         line = f"{'*' if row['active'] else ' '} {row['name']}"
@@ -39,12 +39,12 @@ def profile_list(ctx, args):
 
 
 def profile_create(ctx, args):
-    data = actions.profile.create(ctx, args.name, args.project, args.project_config)
+    data = actions.act_profile.create(ctx, args.name, args.project, args.project_config)
     ctx.emit(data, f"profile '{data['name']}' created: {data['file']}")
 
 
 def profile_show(ctx, args):
-    row = actions.profile.show(ctx, args.name)
+    row = actions.act_profile.show(ctx, args.name)
     text = [f"profile: {row['name']}{' (active)' if row['active'] else ''}", f"file:    {row['file']}",
             f"project: {row['project'] or '-'}", f"config:  {row['config'] or '-'}"]
     if row["paths"]:
@@ -54,7 +54,7 @@ def profile_show(ctx, args):
 
 
 def profile_path(ctx, args):
-    data = actions.profile.set_path(ctx, args.name, args.folder, args.clear)
+    data = actions.act_profile.set_path(ctx, args.name, args.folder, args.clear)
     if data["path"] is None:
         ctx.emit(data, f"profile {data['profile']} has no path {data['name']}")
     else:
@@ -62,52 +62,52 @@ def profile_path(ctx, args):
 
 
 def config_check(ctx, args):
-    data = actions.config.check(ctx)
-    ctx.emit(data, "\n".join(actions.config.check_lines(data)))
+    data = actions.act_config.check(ctx)
+    ctx.emit(data, "\n".join(actions.act_config.check_lines(data)))
 
 
 def config_path(ctx, args):
-    data = actions.config.set_path(ctx, args.name, args.folder, args.clear)
-    ctx.emit(data, "\n".join(actions.config.path_lines(data)))
+    data = actions.act_config.set_path(ctx, args.name, args.folder, args.clear)
+    ctx.emit(data, "\n".join(actions.act_config.path_lines(data)))
 
 
 def config_init(ctx, args):
-    data = actions.config.init(ctx, args.folder)
-    ctx.emit(data, "\n".join([f"created: {data['file']}"] + actions.config.init_lines(ctx, data)))
+    data = actions.act_config.init(ctx, args.folder)
+    ctx.emit(data, "\n".join([f"created: {data['file']}"] + actions.act_config.init_lines(ctx, data)))
 
 
 def doctor_command(ctx, args):
-    found = actions.doctor.check(ctx)
-    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(actions.doctor.lines(found)))
+    found = actions.act_doctor.check(ctx)
+    ctx.emit([dataclasses.asdict(f) for f in found], "\n".join(actions.act_doctor.lines(found)))
     return EXIT_FAILED if any(f.status == "problem" for f in found) else None
 
 
 def config_trust(ctx, args):
-    data, already = actions.config.trust(ctx, args.yes)
-    ctx.emit(data, actions.config.trust_text(data, already))
+    data, already = actions.act_config.trust(ctx, args.yes)
+    ctx.emit(data, actions.act_config.trust_text(data, already))
 
 
 def project_command(ctx, args):
     if args.notes:
         if args.device is not None:
             raise UsageError("give a DEVICE, or --notes")
-        data = actions.project.notes(ctx)
-        ctx.emit(data, "\n".join(actions.project.text_lines(data)))
+        data = actions.act_project.notes(ctx)
+        ctx.emit(data, "\n".join(actions.act_project.text_lines(data)))
     elif args.device is not None:
-        data = actions.project.device(ctx, args.device)
-        ctx.emit(data, "\n".join(actions.project.device_lines(data)))
+        data = actions.act_project.device(ctx, args.device)
+        ctx.emit(data, "\n".join(actions.act_project.device_lines(data)))
     else:
-        data = actions.project.show(ctx)
-        ctx.emit(data, "\n".join(actions.project.lines(data)))
+        data = actions.act_project.show(ctx)
+        ctx.emit(data, "\n".join(actions.act_project.lines(data)))
 
 
 def library_command(ctx, args):
     if args.name is not None:
-        data = actions.library.details(ctx, args.name)
-        ctx.emit(data, "\n".join(actions.library.details_lines(data)))
+        data = actions.act_library.details(ctx, args.name)
+        ctx.emit(data, "\n".join(actions.act_library.details_lines(data)))
     else:
-        data = actions.library.show(ctx)
-        ctx.emit(data, "\n".join(actions.library.lines(data)))
+        data = actions.act_library.show(ctx)
+        ctx.emit(data, "\n".join(actions.act_library.lines(data)))
 
 
 _EXIT_CODES = {"failed": EXIT_FAILED, "disconnected": EXIT_FAILED, "stopped": EXIT_STOPPED,
@@ -128,8 +128,8 @@ def _columns(rows, *parts, strip=True):
 
 def _list(ctx, name, built_only=False):
     if name is None:
-        rows = actions.run.commands(ctx)
-        groups = actions.run.grouped(rows)
+        rows = actions.act_run.commands(ctx)
+        groups = actions.act_run.grouped(rows)
         if not groups or groups[0][0] is None:
             ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False) or "no commands")
             return
@@ -140,11 +140,11 @@ def _list(ctx, name, built_only=False):
             lines.extend(f"  {r['name']:<{width}}  {r['help']}".rstrip() for r in entries)
         ctx.emit(rows, "\n".join(lines))
         return
-    command, kind, rows = actions.run.variants(ctx, name, built_only)
+    command, kind, rows = actions.act_run.variants(ctx, name, built_only)
     if kind == "none":
         ctx.emit(rows, f"command '{name}' takes no variant")
     elif kind == "built":
-        states = {r["name"]: f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-"
+        states = {r["name"]: f"built {r['built']}  {actions.act_output.mib(r['size'])}" if r["built"] else "-"
                   for r in rows}
         state_width = max((len(s) for s in states.values()), default=0)
         text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", lambda r: r["help"])
@@ -157,38 +157,39 @@ def _list(ctx, name, built_only=False):
 
 
 def run(ctx, args):
-    actions.config.need_project(ctx)
+    actions.act_config.need_project(ctx)
     if args.built and args.name is None:
         raise UsageError("--built needs a command: familiar run COMMAND --built")
     if args.list or args.built or args.name is None:
         _list(ctx, args.name, args.built)
         return
-    planned = actions.run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.rest, args.extra)
+    planned = actions.act_run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.rest,
+                                   args.extra)
     if args.dry_run:
-        data = actions.run.dry_run(ctx, planned)
+        data = actions.act_run.dry_run(ctx, planned)
         board = f" (board: {data['board']})" if data["board"] else ""
         ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {fill.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
+    return _exit_code(actions.act_run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
 
 
 def command_create(ctx, args):
-    data = actions.command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    data = actions.act_command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
     for warning in data["warnings"]:
         ctx.ui.notice(f"warning: {warning}")
-    ctx.emit(data, "\n".join(actions.command.create_lines(data)))
+    ctx.emit(data, "\n".join(actions.act_command.create_lines(data)))
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
 
 def script_list(ctx, args):
-    rows, where = actions.script.list_all(ctx)
-    every = actions.script.folders(ctx)
+    rows, where = actions.act_script.list_all(ctx)
+    every = actions.act_script.folders(ctx)
     for folder in every:
         if not folder.where.is_dir():
             ctx.ui.notice(f"warning: the scripts folder {folder.where} ({folder.path_name}) is not a folder")
-    lines = actions.script.lines(rows)
+    lines = actions.act_script.lines(rows)
     if len(every) > 1:  # under the name of each folder, as the commands under their groups
         shown = []
         for row, line in zip(rows, lines):
@@ -200,50 +201,50 @@ def script_list(ctx, args):
 
 
 def script_run(ctx, args):
-    planned = actions.script.plan(ctx, args.name, args.rest)
+    planned = actions.act_script.plan(ctx, args.name, args.rest)
     if args.dry_run:
         ctx.emit({"script": planned.path.name, "workdir": str(planned.cwd), "steps": [planned.step]},
                  f"in {planned.cwd}:\n  {fill.show(planned.step)}")
         return None
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration).status)
+    return _exit_code(actions.act_script.run(ctx, planned, args.save, duration, args.duration).status)
 
 
 # --- pipelines --------------------------------------------------------------------------------------------------
 
 def pipeline_list(ctx, args):
-    rows = actions.pipeline.listing.list_all(ctx)
+    rows = actions.act_pipeline.listing.list_all(ctx)
 
     def steps(row):
         last = row["last_run"]
         return f"({', '.join(row['steps'])})" + (
-            f"; last run: {last['result']}, {actions.history.time_text(last['time'])}" if last else "")
+            f"; last run: {last['result']}, {actions.act_history.time_text(last['time'])}" if last else "")
 
     ctx.emit(rows, _columns(rows, lambda r: r["help"], steps) or "no pipelines")
 
 
 def pipeline_create(ctx, args):
     steps = [pipeline.read_step(text) for text in args.step]
-    data = actions.pipeline.listing.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
-    ctx.emit(data, "\n".join(actions.pipeline.listing.create_lines(data)))
+    data = actions.act_pipeline.listing.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
+    ctx.emit(data, "\n".join(actions.act_pipeline.listing.create_lines(data)))
 
 
 def pipeline_history(ctx, args):
-    runs = actions.pipeline_history.show(ctx, args.name, args.last, args.all)
+    runs = actions.act_pipeline_history.show(ctx, args.name, args.last, args.all)
     nothing = f"no history of pipeline '{args.name}' yet" if args.name else "no history yet"
-    ctx.emit(runs, "\n".join(actions.pipeline_history.lines(runs, with_project=args.all)) or nothing)
+    ctx.emit(runs, "\n".join(actions.act_pipeline_history.lines(runs, with_project=args.all)) or nothing)
 
 
 def pipeline_run(ctx, args):
-    planned = actions.pipeline.planning.plan(ctx, args.name)
+    planned = actions.act_pipeline.planning.plan(ctx, args.name)
     if not args.dry_run:
         if ctx.json:
             ctx.ui.keep_stdout()
-        result = actions.pipeline.execution.run(ctx, planned, args.yes)
-        ctx.emit(result, "\n".join(actions.pipeline.execution.summary(result)))
+        result = actions.act_pipeline.execution.run(ctx, planned, args.yes)
+        ctx.emit(result, "\n".join(actions.act_pipeline.execution.summary(result)))
         return _exit_code(result["status"])
-    data = actions.pipeline.planning.dry_run(ctx, planned)
-    ctx.emit(data, "\n".join(actions.pipeline.planning.lines(data)))
+    data = actions.act_pipeline.planning.dry_run(ctx, planned)
+    ctx.emit(data, "\n".join(actions.act_pipeline.planning.lines(data)))
     if data["problems"]:
         ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
         return EXIT_FAILED
@@ -257,28 +258,28 @@ def _json_rows(rows):
 
 
 def output_list(ctx, args):
-    proj = actions.config.need_project(ctx)
-    rows = actions.output.list_all(ctx, args.command)
-    ctx.emit(_json_rows(rows), "\n".join(actions.output.line(proj, r) for r in rows) or "no outputs")
+    proj = actions.act_config.need_project(ctx)
+    rows = actions.act_output.list_all(ctx, args.command)
+    ctx.emit(_json_rows(rows), "\n".join(actions.act_output.line(proj, r) for r in rows) or "no outputs")
 
 
 def archive_info(ctx, args):
-    data = actions.archive.info(ctx)
-    ctx.emit(data, "\n".join(actions.archive.info_lines(data)))
+    data = actions.act_archive.info(ctx)
+    ctx.emit(data, "\n".join(actions.act_archive.info_lines(data)))
 
 
 def output_remove(ctx, args):
-    proj = actions.config.need_project(ctx)
-    rows = actions.output.plan_remove(ctx, args.command, args.variants, args.all)
+    proj = actions.act_config.need_project(ctx)
+    rows = actions.act_output.plan_remove(ctx, args.command, args.variants, args.all)
     if not rows:
         ctx.emit([], "nothing to remove")
         return
-    total = actions.output.mib(sum(r["size"] for r in rows))
+    total = actions.act_output.mib(sum(r["size"] for r in rows))
     if args.dry_run:
-        listing = "\n".join(actions.output.line(proj, r) for r in rows)
+        listing = "\n".join(actions.act_output.line(proj, r) for r in rows)
         ctx.emit(_json_rows(rows), f"{listing}\nwould remove {len(rows)} folder(s), {total}")
         return
-    actions.output.remove(ctx, rows, args.yes)
+    actions.act_output.remove(ctx, rows, args.yes)
     ctx.emit(_json_rows(rows), f"removed {len(rows)} folder(s), {total}")
 
 
@@ -298,7 +299,9 @@ def _role(row):
 def _last_run(row):
     """"; last run: flash blinky, 2026-12-11 14:02", with the result when it was not ok."""
     run = row["last_run"]
-    return f"; last run: {actions.history.run_text(run)}, {actions.history.time_text(run['time'])}" if run else ""
+    if not run:
+        return ""
+    return f"; last run: {actions.act_history.run_text(run)}, {actions.act_history.time_text(run['time'])}"
 
 
 def _used(row):
@@ -337,7 +340,7 @@ def _port_text(row):
 
 
 def board_list(ctx, args):
-    rows = actions.board.list_all(ctx, args.all)
+    rows = actions.act_board.list_all(ctx, args.all)
     lines = [line for r in rows if r["port"] for line in _board_lines(r)] or ["no USB serial port connected"]
     for row in rows:
         if row["port"] is None:
@@ -346,7 +349,7 @@ def board_list(ctx, args):
 
 
 def board_types(ctx, args):
-    rows = actions.board.type_rows(ctx)
+    rows = actions.act_board.type_rows(ctx)
     lines = []
     for r in rows:
         lines.append(f"{r['name']}  {r['vid']}:{r['pid']}  id: {r['id']}  ({r['source']})  {r['help']}".rstrip())
@@ -360,18 +363,18 @@ def board_types(ctx, args):
 
 
 def board_add(ctx, args):
-    data = actions.board.add(ctx, args.name, args.port, args.type, args.id)
+    data = actions.act_board.add(ctx, args.name, args.port, args.type, args.id)
     ctx.emit(data, f"board '{data['name']}' added ({data['type']}); its role in this project: familiar board role "
                    f"{data['name']} ROLE")
 
 
 def board_rename(ctx, args):
-    data = actions.board.rename(ctx, args.old, args.new)
+    data = actions.act_board.rename(ctx, args.old, args.new)
     ctx.emit(data, f"board '{data['old']}' is now '{data['new']}' (its roles in every profile too)")
 
 
 def board_remove(ctx, args):
-    data = actions.board.remove(ctx, args.name, args.yes)
+    data = actions.act_board.remove(ctx, args.name, args.yes)
     ctx.emit(data, f"board '{data['name']}' removed")
 
 
@@ -380,11 +383,11 @@ def board_role(ctx, args):
     if given.count(True) != 1:
         raise UsageError("give one of: ROLE, --clear, --add-extra ROLE, --remove-extra ROLE")
     if args.add_extra is not None:
-        data = actions.board.add_extra(ctx, args.name, args.add_extra)
+        data = actions.act_board.add_extra(ctx, args.name, args.add_extra)
     elif args.remove_extra is not None:
-        data = actions.board.remove_extra(ctx, args.name, args.remove_extra)
+        data = actions.act_board.remove_extra(ctx, args.name, args.remove_extra)
     else:
-        data = actions.board.set_role(ctx, args.name, args.role, args.clear)
+        data = actions.act_board.set_role(ctx, args.name, args.role, args.clear)
     if data["role"] is None:
         ctx.emit(data, f"board '{data['name']}' has no role in profile {ctx.profile}")
     else:
@@ -393,41 +396,41 @@ def board_role(ctx, args):
 
 
 def role_list(ctx, args):
-    rows = actions.role.roles(ctx)
+    rows = actions.act_role.roles(ctx)
     file = ctx.project.path.name if ctx.project else None
-    ctx.emit(rows, "\n".join(actions.role.roles_lines(rows, file, ctx.profile)))
+    ctx.emit(rows, "\n".join(actions.act_role.roles_lines(rows, file, ctx.profile)))
 
 
 def role_add(ctx, args):
-    data = actions.role.add_role(ctx, args.name, args.meaning)
+    data = actions.act_role.add_role(ctx, args.name, args.meaning)
     ctx.emit(data, f"role '{data['name']}' added in profile {ctx.profile}; give it to a board: familiar board role "
                    f"BOARD {data['name']}")
 
 
 def role_help(ctx, args):
-    data = actions.role.set_role_help(ctx, args.name, args.meaning)
+    data = actions.act_role.set_role_help(ctx, args.name, args.meaning)
     ctx.emit(data, f"role '{data['name']}': " + (data["help"] or "(what it means is not said)"))
 
 
 def role_remove(ctx, args):
-    data = actions.role.remove_role(ctx, args.name)
+    data = actions.act_role.remove_role(ctx, args.name)
     ctx.emit(data, f"role '{data['name']}' removed from profile {ctx.profile}")
 
 
 def board_note(ctx, args):
-    data = actions.board.set_note(ctx, args.name, args.note, args.clear)
+    data = actions.act_board.set_note(ctx, args.name, args.note, args.clear)
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
 
 
 def board_port(ctx, args):
-    data = actions.board.set_port(ctx, args.board, args.number, args.monitor, args.name, args.clear)
+    data = actions.act_board.set_port(ctx, args.board, args.number, args.monitor, args.name, args.clear)
     about = [f"called {data['port_name']}" if data["port_name"] else "without a name",
              "the monitor opens it" if data["monitor"] else "not the one of the monitor"]
     ctx.emit(data, f"port {data['port']} of board '{data['name']}': {', '.join(about)}")
 
 
 def board_link(ctx, args):
-    data = actions.board.link(ctx, args.board, args.port, args.name)
+    data = actions.act_board.link(ctx, args.board, args.port, args.name)
     monitor = (f"the monitor opens port {data['monitor']}" if data["monitor"] else
                f"the port for the monitor: familiar board port {data['name']} PORT --monitor")
     ctx.emit(data, f"'{data['link']}' is linked with board '{data['name']}' (port {', '.join(data['ports'])}); "
@@ -435,19 +438,19 @@ def board_link(ctx, args):
 
 
 def board_unlink(ctx, args):
-    data = actions.board.unlink(ctx, args.board, args.name)
+    data = actions.act_board.unlink(ctx, args.board, args.name)
     ctx.emit(data, f"'{data['link']}' is no longer linked with board '{data['name']}'")
 
 
 def board_history(ctx, args):
-    events = actions.history.show(ctx, args.name, args.last, args.this_project)
-    ctx.emit(events, "\n".join(actions.history.lines(events, with_board=args.name is None))
+    events = actions.act_history.show(ctx, args.name, args.last, args.this_project)
+    ctx.emit(events, "\n".join(actions.act_history.lines(events, with_board=args.name is None))
              or ((f"no history of board '{args.name}'" if args.name else "no history")
                  + (" in this project yet" if args.this_project else " yet")))
 
 
 def board_identify(ctx, args):
-    result, port, board_type = actions.board.identify(ctx, args.port, args.type, args.yes)
+    result, port, board_type = actions.act_board.identify(ctx, args.port, args.type, args.yes)
     if result.status != "ok":
         return _exit_code(result.status) or EXIT_FAILED
     ctx.ui.notice(f"add it: familiar board add NAME --port {port.device} --type {board_type.name} --id ID")
@@ -455,8 +458,8 @@ def board_identify(ctx, args):
 
 def board_monitor(ctx, args):
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
-    status = actions.monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save, duration,
-                                   args.duration, args.yes, args.extra, reconnect=args.reconnect)
+    status = actions.act_monitor.watch(ctx, args.board, args.role, args.port, args.baud, args.reset, args.save,
+                                       duration, args.duration, args.yes, args.extra, reconnect=args.reconnect)
     return _exit_code(status)
 
 
@@ -586,8 +589,8 @@ COMMANDS = (
     Command("pipeline history", "when the pipelines of this project ran and how they ended; the newest first",
             pipeline_history, (
                 Param("name", "the pipeline (default: every one)", optional=True, metavar="NAME"),
-                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
-                      default=actions.history.LAST, metavar="N"),
+                Param("--last", f"how many (default: {actions.act_history.LAST})", type=int,
+                      default=actions.act_history.LAST, metavar="N"),
                 Param("--all", "of every project, not only of this one", type=bool),
             )),
     Command("output list", "the outputs of the project's commands that exist: folder, size, time", output_list, (
@@ -668,8 +671,8 @@ COMMANDS = (
     Command("board history", "what was done with a board, or with all of them, in every profile; the newest first",
             board_history, (
                 Param("name", "the board (default: every board)", optional=True, metavar="NAME"),
-                Param("--last", f"how many (default: {actions.history.LAST})", type=int,
-                      default=actions.history.LAST, metavar="N"),
+                Param("--last", f"how many (default: {actions.act_history.LAST})", type=int,
+                      default=actions.act_history.LAST, metavar="N"),
                 Param("--this-project", "only what was done in the project of this run", type=bool),
             )),
     Command("board monitor", "show what a board writes to its serial port (read only)", board_monitor, (

@@ -98,9 +98,10 @@ def test_a_port_written_in_the_command_is_a_warning_only(capfd, lab):
 
 def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):
     ctx = open_ctx()
-    warnings = actions.command.create(ctx, "quiet", ["flash", "{port}"])["warnings"]
+    warnings = actions.act_command.create(ctx, "quiet", ["flash", "{port}"])["warnings"]
     assert len(warnings) == 1 and "no question before" in warnings[0]
-    assert actions.command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")["warnings"] == []
+    created = actions.act_command.create(ctx, "asks", ["flash", "{port}"], interrupts="The board restarts.")
+    assert created["warnings"] == []
 
 
 @pytest.mark.parametrize("arguments, told", [
@@ -108,8 +109,8 @@ def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):
     (["--esp-device", "{port}"], False),
 ])
 def test_the_port_in_place_of_the_programmer_is_a_warning(open_ctx, lab, arguments, told):
-    warnings = actions.command.create(open_ctx(), "put", ["west", "flash", *arguments], interrupts="It restarts.",
-                                      dry_run=True)["warnings"]
+    warnings = actions.act_command.create(open_ctx(), "put", ["west", "flash", *arguments], interrupts="It restarts.",
+                                          dry_run=True)["warnings"]
     assert [w.startswith("--dev-id takes") for w in warnings] == [True] * told
 
 
@@ -119,12 +120,12 @@ def test_the_port_in_place_of_the_programmer_is_a_warning(open_ctx, lab, argumen
     ("grep 'a|b $HOME' \"it's & <that>\" \\$5", ["grep", "a|b $HOME", "it's & <that>", "$5"]),
 ])
 def test_a_command_is_read_as_the_terminal_does(text, run):
-    assert actions.command.read(text) == run
+    assert actions.act_command.read(text) == run
 
 
 def test_the_home_folder_is_put_in_as_the_shell_does(monkeypatch):
     monkeypatch.setenv("HOME", "/home/me")
-    assert actions.command.read("ls ~/src '--at=~/src'") == ["ls", "/home/me/src", "--at=~/src"]
+    assert actions.act_command.read("ls ~/src '--at=~/src'") == ["ls", "/home/me/src", "--at=~/src"]
 
 
 @pytest.mark.parametrize("text, message", [
@@ -139,20 +140,20 @@ def test_the_home_folder_is_put_in_as_the_shell_does(monkeypatch):
 ])
 def test_what_only_a_shell_does_is_refused(text, message):
     with pytest.raises(UsageError) as e:
-        actions.command.read(text)
+        actions.act_command.read(text)
     assert message in str(e.value)
 
 
 def test_familiar_asks_about_the_file_changed_by_a_new_command(open_ctx, lab):
     ctx = open_ctx(True)
-    actions.config.trust(ctx)
+    actions.act_config.trust(ctx)
     assert trust.is_trusted(ctx.profile, lab)
-    actions.command.create(ctx, "new", ["echo"])
+    actions.act_command.create(ctx, "new", ["echo"])
     assert not trust.is_trusted(ctx.profile, lab)
 
 
 def test_the_log_has_the_name_and_not_the_command(open_ctx, lab, home):
     ctx = open_ctx()
-    actions.command.create(ctx, "new", ["echo", "SECRET"], about="PRIVATE")
+    actions.act_command.create(ctx, "new", ["echo", "SECRET"], about="PRIVATE")
     text = "".join(f.read_text() for f in (home / "state").rglob("*.log"))
     assert "command created: new" in text and "SECRET" not in text and "PRIVATE" not in text
