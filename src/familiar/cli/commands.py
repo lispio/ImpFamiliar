@@ -268,6 +268,11 @@ def archive_info(ctx, args):
     ctx.emit(data, "\n".join(actions.act_archive.info_lines(data)))
 
 
+def archive_list(ctx, args):
+    rows = actions.act_archive.list_all(ctx)
+    ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows)))
+
+
 def output_remove(ctx, args):
     proj = actions.act_config.need_project(ctx)
     rows = actions.act_output.plan_remove(ctx, args.command, args.variants, args.all)
@@ -603,8 +608,10 @@ COMMANDS = (
         Param("--dry-run", "show what would be removed, remove nothing", type=bool),
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
-    Command("archive info", "what is kept in the archive and where: the folder, the commands and their files, "
-            "the builds kept", archive_info),
+    Command("archive info", "what is kept in the archive and where: the folders and their size, the commands and "
+            "their files, the builds in current", archive_info),
+    Command("archive list", "the builds in current: by role and variant, the newest first; time, command, result, "
+            "size", archive_list),
     Command("board list", "the connected boards: their names, roles and types", board_list, (
         Param("--all", "also the boards of the collection that are not connected", type=bool),
     )),

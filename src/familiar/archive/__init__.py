@@ -9,10 +9,11 @@
 
 <project>: the name on the card of the project, else the name of its folder; <role>: the role of the variant
 (no-role without one); <variant>: no-variant for a command without one. A build is written in a folder whose name
-starts with a dot and gets its own name only when it is whole. Of one role and variant LIMIT builds are kept: the
-oldest go. Every folder and file is readable only by its owner: a .config may hold the name and the password of a
-network. What is in the files never goes to the log.
+starts with a dot and gets its own name only when it is whole. Of one role and variant, current keeps the last LIMIT
+builds: the oldest go. The archive itself has no limit. Every folder and file is readable only by its owner: a
+.config may hold the name and the password of a network. What is in the files never goes to the log.
 
-The modules: store (the folders, the limit, how many builds there are) and snapshot (one build: its copies and
-build.json). The package knows folders and files, not the project: familiar.actions.act_archive gives it the paths.
+The modules: store (the folders, the limit of current, how many builds there are and their size, what build.json
+says) and snapshot (one build: its copies and build.json). The package knows folders and files, not the project:
+familiar.actions.act_archive gives it the paths.
 """

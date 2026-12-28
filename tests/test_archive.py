@@ -133,7 +133,7 @@ def test_of_one_role_and_variant_only_the_newest_are_kept(capfd, lab, monkeypatc
     for _ in range(3):
         code, out, err = cli(capfd, "run", "build", "big")
         assert code == EXIT_OK
-    first_gone = "the oldest builds of no-role/big taken away (more than 2): "
+    first_gone = "the oldest builds of no-role/big taken away from current (more than 2): "
     assert first_gone in err
     builds = kept(None, "big")
     assert len(builds) == 2 and err.split(first_gone)[1].split()[0] not in [b.name for b in builds]
@@ -172,17 +172,48 @@ def test_config_path_archive_sets_the_folder_and_clear_gives_the_default_again(c
     assert out.strip() == f"archive folder: {paths.data_dir() / 'archive'} (from default), for every profile"
 
 
-def test_archive_info_says_what_is_kept_and_where(capfd, lab):
+def test_archive_info_says_what_is_kept_where_and_how_much_space_it_takes(capfd, lab):
     code, out, err = cli(capfd, "archive", "info")
     assert code == EXIT_OK
-    assert f"archive folder: {store.default_folder()} (from default)" in out  # not made yet: that is no problem
+    top = store.default_folder()
+    assert f"archive folder: {top} (from default), 0.0 MiB" in out  # not made yet: that is no problem
+    assert f"current:        {top / 'Imp-Lab' / 'current'}, 0.0 MiB" in out
+    assert "  the last 25 builds of each role and variant; the oldest go" in out
     assert "  files/  {builds}/{app.name}/image.bin" in out and "  config/ {builds}/{app.name}/.config" in out
-    assert "command plain" not in out and "builds kept:    0" in out
+    assert "command plain" not in out and "builds in current: 0" in out
     cli(capfd, "run", "build", "small")
     data = json.loads(cli(capfd, "--json", "archive", "info")[1])
-    assert data["problem"] is None and data["limit"] == store.LIMIT and data["project"] == "Imp Lab"
+    [build] = kept("sensor", "small")
+    size = sum(p.stat().st_size for p in build.rglob("*") if p.is_file())
+    assert data["problem"] is None and data["project"] == "Imp Lab" and data["size"] == size
+    assert data["project_folder"] == str(top / "Imp-Lab") and data["project_size"] == size
+    assert data["current"] == {"folder": str(top / "Imp-Lab" / "current"), "limit": store.LIMIT, "size": size,
+                               "builds": [{"role": "sensor", "variant": "small", "builds": 1, "size": size}]}
     assert [c["name"] for c in data["commands"]] == ["build", "broken"]
-    assert data["builds"] == [{"role": "sensor", "variant": "small", "builds": 1}]
+
+
+def test_archive_list_shows_the_builds_newest_first_by_role_and_variant(capfd, lab):
+    assert cli(capfd, "archive", "list")[1].strip() == (
+        "no builds in current (a command keeps its build with archive_flash or archive_info)")
+    for argv in (("build", "small"), ("broken",), ("build", "small")):
+        cli(capfd, "run", *argv)
+    old, new = kept("sensor", "small")
+    (old / "build.json").write_text("{not json")
+    code, out, err = cli(capfd, "archive", "list")
+    lines = out.splitlines()
+    assert code == EXIT_OK and len(lines) == 5
+    assert lines[0].startswith("no-role/no-variant (1, ") and lines[0].endswith(" MiB):")
+    assert lines[1].split()[2:4] == ["broken", "failed"]
+    assert lines[2].startswith("sensor/small (2, ") and lines[2].endswith(" MiB):")
+    assert lines[3].split()[2:4] == ["build", "ok"]  # the newest first
+    assert lines[4].startswith(f"  {old.name}  build.json unreadable  ")
+    rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    [broken] = kept(None, None)
+    assert [(r["role"], r["variant"], r["id"]) for r in rows] == [
+        ("no-role", "no-variant", broken.name), ("sensor", "small", new.name), ("sensor", "small", old.name)]
+    assert rows[1]["command"] == "build" and rows[1]["result"] == "ok" and rows[1]["path"] == str(new)
+    assert rows[1]["size"] == sum(p.stat().st_size for p in new.rglob("*") if p.is_file())
+    assert (rows[2]["time"], rows[2]["command"], rows[2]["result"]) == (None, None, None)
 
 
 @pytest.mark.parametrize("entry, message", [

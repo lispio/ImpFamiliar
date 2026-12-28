@@ -47,8 +47,8 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 - Przykład `examples/zephyr-samples`: karta projektu, notatki i pipeline.
 - **Archiwum buildów:** polecenie z `archive_flash` (pliki do wgrania) albo `archive_info` (pliki, które mówią, jak
   build powstał) zachowuje każdy build, bez względu na wynik: kopie, `build.log` i `build.json`, w
-  `~/.local/share/familiar/archive/`, po 25 z każdej roli i wariantu. `familiar archive info`;
-  `familiar config path archive KATALOG` / `--clear`.
+  `~/.local/share/familiar/archive/`; w `current` ostatnie 25 z każdej roli i wariantu. `familiar archive info`
+  (katalogi i ich rozmiar), `familiar archive list` (buildy); `familiar config path archive KATALOG` / `--clear`.
 
 W TUI:
 

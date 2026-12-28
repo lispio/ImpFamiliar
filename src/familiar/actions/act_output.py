@@ -7,26 +7,13 @@ import shutil
 from datetime import datetime
 
 from ..project import fill, loading
+from ..common import paths
 from ..common.errors import ConfigError, FamiliarError, UsageError
 from . import act_config
 
 
 def time_text(timestamp):
     return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M")
-
-
-def size(path):
-    """Bytes of a file or a folder; links are not followed."""
-    if path.is_symlink() or not path.is_dir():
-        return path.lstat().st_size
-    total = 0
-    for folder, _, files in os.walk(path):  # does not follow links
-        for name in files:
-            try:
-                total += os.lstat(os.path.join(folder, name)).st_size
-            except OSError:
-                pass
-    return total
 
 
 def mib(size_bytes):
@@ -63,7 +50,7 @@ def outputs(proj, command, variants=None):
         path = fill.output_path(proj, command, variant)
         if os.path.lexists(path):
             rows.append({"command": command.name, "variant": variant.name if variant else None, "path": path,
-                         "size": size(path), "modified": time_text(path.lstat().st_mtime)})
+                         "size": paths.size(path), "modified": time_text(path.lstat().st_mtime)})
     return rows
 
 

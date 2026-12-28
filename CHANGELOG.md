@@ -46,8 +46,9 @@ command line does. Described in [getting started](doc/getting-started.md).
 - The example `examples/zephyr-samples`: the card of the project, notes and a pipeline.
 - **The archive of the builds:** a command with `archive_flash` (the files to flash) or `archive_info` (the files that
   say how it was built) keeps every build, whatever its result: the copies, `build.log` and `build.json`, in
-  `~/.local/share/familiar/archive/`, 25 of each role and variant. `familiar archive info`;
-  `familiar config path archive FOLDER` / `--clear`.
+  `~/.local/share/familiar/archive/`; in `current`, the last 25 of each role and variant. `familiar archive info`
+  (the folders and their size), `familiar archive list` (the builds); `familiar config path archive FOLDER` /
+  `--clear`.
 
 In the TUI:
 

@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 
 from ..project import fill, model
-from ..common import runner
+from ..common import paths, runner
 from ..common.errors import ConfigError, UsageError
 from . import act_archive, act_board, act_config, act_history, act_output, act_running
 
@@ -57,7 +57,7 @@ def _built_rows(proj, command, built_only):
             continue
         rows.append({"name": variant.name, "help": variant.help,
                      "built": act_output.time_text(path.lstat().st_mtime) if built else None,
-                     "size": act_output.size(path) if built else None})
+                     "size": paths.size(path) if built else None})
     return rows
 
 
