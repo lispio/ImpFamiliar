@@ -215,10 +215,11 @@ configuration OK
 
 Exit code 0: all valid. In the TUI: Settings → Check the configuration.
 
-### `familiar config path save|history [FOLDER] [--clear]`
+### `familiar config path save|history|archive [FOLDER] [--clear]`
 
-Where the outputs saved without a file name go (`save`), or where the histories of the boards and of the pipelines are
-(`history`). It is for every profile, so it is kept in the user configuration
+Where the outputs saved without a file name go (`save`), where the histories of the boards and of the pipelines are
+(`history`), or where the builds are kept (`archive`, [the archive](#keeping-the-builds-the-archive)). It is for every
+profile, so it is kept in the user configuration
 ([config.toml](#the-user-configuration-configfamiliarconfigtoml)):
 
 ```sh
@@ -369,6 +370,15 @@ The folders the commands of the project make, e.g. builds ([builds](#builds-and-
 | `output remove --all` | The outputs of every command. |
 
 `output remove` shows what goes and asks first; `--yes` for scripts, `--dry-run` shows and removes nothing.
+
+### `familiar archive info`, `familiar archive list`
+
+The builds kept by the commands with `archive_flash` or `archive_info` ([the archive](#keeping-the-builds-the-archive)).
+
+| Command | What it does |
+|---|---|
+| `archive info` | The folder of the archive and where it comes from, the folders of the project and of current with their size, the limit of current, the commands that keep their builds with their files, the builds in current by role and variant. |
+| `archive list` | The builds in current, by role and variant, the newest first: time, command, result, size. |
 
 ### `familiar board ...`
 
@@ -608,7 +618,7 @@ What comes of it:
 | What | Where | How |
 |---|---|---|
 | The TUI opened by a bare `familiar` | `config.toml`, `[familiar] mode` | by hand |
-| The folder of the saved outputs, or of the histories | `config.toml`, `[save] folder`, `[history] folder` | `familiar config path save FOLDER`, `config path history FOLDER`; in the TUI Settings, Paths |
+| The folder of the saved outputs, of the histories, or of the archive | `config.toml`, `[save] folder`, `[history] folder`, `[archive] folder` | `familiar config path save FOLDER`, `config path history FOLDER`, `config path archive FOLDER`; in the TUI Settings, Paths |
 | The role of a board | the profile, `[roles]` | `familiar board role NAME ROLE`; in the TUI Set role |
 | My own folder for the builds, the scripts, … | the profile, `[paths]` | `familiar profile path builds FOLDER`; in the TUI Settings, Paths |
 | A folder for this run only | nothing is written | `familiar --path builds=FOLDER run ...` |
@@ -750,6 +760,7 @@ Optional; without it the defaults are used.
 | `[save] folder` | `~/.local/share/familiar` | Where the saved outputs go, in a folder for each profile ([saving](#saving-the-output)). A full path, or one that starts with `~`. |
 | `[save] warn_after` | `"24h"` | A save (`--save`) that may run longer gets a warning ([saving](#saving-the-output)). A time like `12h` or `2d`, or `"off"`. |
 | `[history] folder` | `~/.local/share/familiar` | Where the histories of the boards and of the pipelines are. A full path, or one that starts with `~`. |
+| `[archive] folder` | `~/.local/share/familiar/archive` | Where the builds are kept ([the archive](#keeping-the-builds-the-archive)). A full path, or one that starts with `~`; it must be there. |
 | `[monitor] reconnect` | no limit | How long a monitor waits for a board that went away: a time like `10s` or `5m`. In the TUI every monitor waits; in the command line only with `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
 
@@ -763,9 +774,10 @@ Optional; without it the defaults are used.
 | Logs, the list of the scripts used last | `$XDG_STATE_HOME/familiar/` (default `~/.local/state/familiar/`) |
 | Saved output | `<profile>/` in `[save] folder`, or in `$XDG_DATA_HOME/familiar/` (default `~/.local/share/familiar/`) |
 | Histories of the boards and of the pipelines | `board-history.jsonl`, `pipeline-history.jsonl` in `[history] folder`, or in `$XDG_DATA_HOME/familiar/` |
+| The archive of the builds | `[archive] folder`, or `$XDG_DATA_HOME/familiar/archive/` |
 
 Folders made by familiar are readable only by you (`700`); profile files, the collection of boards, trust files,
-logs, histories and saved output too (`600`).
+logs, histories, saved output and the archive too (`600`).
 
 ### Several people, another computer
 
@@ -859,6 +871,8 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `variant` | The set of variants the command needs; `familiar run COMMAND VARIANT`. |
 | `output` | The folder the command makes, e.g. `"{builds}/{app.name}"` ([builds](#builds-and-other-outputs)). |
 | `needs` | A file that must exist before the command runs, e.g. the image to flash. |
+| `archive_flash` | The files to flash, kept with every build ([the archive](#keeping-the-builds-the-archive)). |
+| `archive_info` | The files that say how a build was made, e.g. `.config`; kept with every build. |
 | `board` | `true`: the command works on a board ([commands on a board](#commands-on-a-board)). |
 | `interrupts` | With `board`: what happens to the board, e.g. `"The board restarts with the new firmware."`; shown and asked before the command runs. |
 | `low_priority` | `true`: run with the lowest CPU priority. |
@@ -1114,6 +1128,92 @@ run = ["west", "flash", "-d", "{builds}/{app.name}"]
   are ready. Without a terminal, give the variant.
 - A missing file stops the run before anything starts, with a hint: `build/small/zephyr/zephyr.bin does not exist;
   make it with: familiar run build small`.
+
+### Keeping the builds: the archive
+
+A command with `archive_flash` or `archive_info` keeps every build it makes, whatever its result: a copy of the files
+to flash, the files that say how it was built, its output and what it was made with. A build that worked yesterday
+is still there after a new one, even when the build folder was made again.
+
+```toml
+[[commands]]
+name = "build"
+variant = "board"
+output = "{builds}/{board.name}"
+run = ["west", "build", "-p", "auto", "-b", "{board.west_board}", "-d", "{builds}/{board.name}",
+       "{zephyr}/{board.path}"]
+archive_flash = ["{builds}/{board.name}/zephyr/zephyr.hex", "{builds}/{board.name}/zephyr/zephyr.bin"]
+archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/build_info.yml"]
+```
+
+```sh
+familiar run build nrf52840
+#  ...
+#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/2026-12-28T14-02-11
+```
+
+- `archive_flash`: the files to flash, copied to `files/`. `archive_info`: the files that say how the build was made
+  (`.config`, `build_info.yml`, …), copied to `config/`. Both are lists of files and take the same values as `run`.
+  A file that is not there is written down in `build.json` as missing; the build is kept all the same.
+- What one build holds:
+
+  | File | What is there |
+  |---|---|
+  | `build.json` | The command, the variant and its role, the result and the exit code, when it started and how long it took, the steps as they ran (with the arguments after `--`), the SHA-256 of the project configuration, and the name, size and SHA-256 of every file kept. |
+  | `build.log` | The output of the build, every line with its time, as with `--save`. |
+  | `files/` | The copies of `archive_flash`. |
+  | `config/` | The copies of `archive_info`. |
+
+- Where: `<archive>/<project>/current/builds/<role>/<variant>/<time>/`. `<project>` is the name on the
+  [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter, a digit,
+  `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
+  `no-variant/`.
+- **current** keeps the last 25 builds of each role and variant; when there is one more, the oldest goes, and familiar
+  says which. The archive itself has no limit.
+- A build is written in a hidden folder and gets its name only when it is whole: a build stopped half way never looks
+  like one that is done.
+- The archive is yours only: its folders are `700`, its files `600`. A `.config` may hold the name and the password of
+  a network: what is in the files never goes to the log.
+- The folder of the archive: `~/.local/share/familiar/archive/` (`$XDG_DATA_HOME/familiar/archive/`), made with the
+  first build. Your own: `familiar config path archive FOLDER`; that folder must be there.
+- When the folder cannot be used, familiar says why in one line and asks whether to build without keeping it:
+
+  ```
+  familiar: the archive folder /home/you/arch does not exist (set with familiar config path archive; --clear: the default)
+  Run build nrf52840 without keeping its build in the archive? [y/N]
+  ```
+
+  `--yes` says yes; without a terminal and without `--yes` nothing runs.
+
+What is kept, where, and how much space it takes:
+
+```sh
+familiar archive info
+#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
+#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
+#  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
+#    the last 25 builds of each role and variant; the oldest go
+#  command build:
+#    files/  {builds}/{board.name}/zephyr/zephyr.hex
+#    files/  {builds}/{board.name}/zephyr/zephyr.bin
+#    config/ {builds}/{board.name}/zephyr/.config
+#    config/ {builds}/{board.name}/build_info.yml
+#  builds in current: 3
+#    nrf52840/nrf52840  3  12.4 MiB
+```
+
+The builds, the newest first:
+
+```sh
+familiar archive list
+#  nrf52840/nrf52840 (3, 12.4 MiB):
+#    2026-12-28 14:02:11  build  ok      4.1 MiB
+#    2026-12-28 13:50:03  build  failed  4.0 MiB
+#    2026-12-28 13:12:40  build  ok      4.3 MiB
+```
+
+A build whose `build.json` cannot be read is listed by its folder name, with `build.json unreadable`. Sizes are those
+of the files, as in `familiar output list`.
 
 ### Trust
 
@@ -2130,6 +2230,8 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `unknown value {x}` | The command uses a value familiar does not know, or a key of another set ([values](#8-running-commands)). |
 | `step N: program not found: X` | The program is not installed, or not in `PATH` (e.g. the virtual environment is not active). |
 | `the file exists already` (`--save FILE`) | Give another name; familiar never overwrites a file. |
+| `the archive folder X does not exist (...)` | Make the folder, or give another: `familiar config path archive FOLDER`; `--clear`: the default. To build once without it, answer `y` ([the archive](#keeping-the-builds-the-archive)). |
+| `the archive folder X cannot be written: no access` | Check its rights (`ls -ld X`), or give another folder. |
 | `no board type for USB 303a:1001` | Write a type for these USB IDs in `~/.config/familiar/board-types.toml` ([board types](#board-types)). |
 | `lsusb` shows the board, `familiar board list` does not | A board without a serial port needs a type with `serial_port = false` ([board types](#board-types)). When `lsusb` does not show it either: a cable only for charging has no data lines. |
 | `... has several ports and none is set for the monitor` | `familiar board port NAME PORT --monitor`, or `--port` for one run ([several ports](#several-ports-two-cables-no-port)). |

@@ -48,7 +48,7 @@ command line does. Described in [getting started](doc/getting-started.md).
   say how it was built) keeps every build, whatever its result: the copies, `build.log` and `build.json`, in
   `~/.local/share/familiar/archive/`; in `current`, the last 25 of each role and variant. `familiar archive info`
   (the folders and their size), `familiar archive list` (the builds); `familiar config path archive FOLDER` /
-  `--clear`.
+  `--clear`. The command `build` of `examples/zephyr-boards` keeps its builds.
 
 In the TUI:
 

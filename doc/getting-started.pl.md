@@ -215,10 +215,11 @@ configuration OK
 
 Kod 0: wszystkie poprawne. W TUI: Settings → Check the configuration.
 
-### `familiar config path save|history [KATALOG] [--clear]`
+### `familiar config path save|history|archive [KATALOG] [--clear]`
 
-Gdzie trafiają wyjścia zapisane bez nazwy pliku (`save`) albo gdzie są historie płytek i pipeline'ów (`history`).
-Dotyczy każdego profilu, więc jest trzymane w konfiguracji użytkownika
+Gdzie trafiają wyjścia zapisane bez nazwy pliku (`save`), gdzie są historie płytek i pipeline'ów (`history`) albo
+gdzie są zachowane buildy (`archive`, [archiwum](#zachowane-buildy-archiwum)). Dotyczy każdego profilu, więc jest
+trzymane w konfiguracji użytkownika
 ([config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml)):
 
 ```sh
@@ -369,6 +370,15 @@ Katalogi tworzone przez polecenia projektu, np. buildy ([buildy](#buildy-i-inne-
 
 `output remove` pokazuje, co zostanie usunięte, i najpierw pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic
 nie usuwa.
+
+### `familiar archive info`, `familiar archive list`
+
+Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` ([archiwum](#zachowane-buildy-archiwum)).
+
+| Polecenie | Co robi |
+|---|---|
+| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu i current z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, buildy w current według roli i wariantu. |
+| `archive list` | Buildy w current według roli i wariantu, od najnowszego: czas, polecenie, wynik, rozmiar. |
 
 ### `familiar board ...`
 
@@ -607,7 +617,7 @@ Co z tego wynika:
 | Co | Gdzie | Jak |
 |---|---|---|
 | Samo `familiar` ma otwierać TUI | `config.toml`, `[familiar] mode` | ręcznie |
-| Katalog zapisanych wyjść albo historii | `config.toml`, `[save] folder`, `[history] folder` | `familiar config path save KATALOG`, `config path history KATALOG`; w TUI Settings, Paths |
+| Katalog zapisanych wyjść, historii albo archiwum | `config.toml`, `[save] folder`, `[history] folder`, `[archive] folder` | `familiar config path save KATALOG`, `config path history KATALOG`, `config path archive KATALOG`; w TUI Settings, Paths |
 | Rolę płytki | profil, `[roles]` | `familiar board role NAZWA ROLA`; w TUI Set role |
 | Mój własny katalog na buildy, skrypty, … | profil, `[paths]` | `familiar profile path builds KATALOG`; w TUI Settings, Paths |
 | Katalog tylko na to uruchomienie | nic nie jest zapisywane | `familiar --path builds=KATALOG run ...` |
@@ -749,6 +759,7 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | `[save] folder` | `~/.local/share/familiar` | Gdzie trafiają zapisane wyjścia, w katalogu dla każdego profilu ([zapisywanie](#zapisywanie-wyjścia)). Pełna ścieżka albo zaczynająca się od `~`. |
 | `[save] warn_after` | `"24h"` | Zapis (`--save`), który może trwać dłużej, dostaje ostrzeżenie ([zapisywanie](#zapisywanie-wyjścia)). Czas, np. `12h` albo `2d`, albo `"off"`. |
 | `[history] folder` | `~/.local/share/familiar` | Gdzie są historie płytek i pipeline'ów. Pełna ścieżka albo zaczynająca się od `~`. |
+| `[archive] folder` | `~/.local/share/familiar/archive` | Gdzie są zachowane buildy ([archiwum](#zachowane-buildy-archiwum)). Pełna ścieżka albo zaczynająca się od `~`; katalog musi istnieć. |
 | `[monitor] reconnect` | bez limitu | Jak długo monitor czeka na płytkę, która zniknęła: czas, np. `10s` albo `5m`. W TUI czeka każdy monitor; w wierszu poleceń tylko z `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
 
@@ -762,9 +773,10 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | Logi, lista ostatnio używanych skryptów | `$XDG_STATE_HOME/familiar/` (domyślnie `~/.local/state/familiar/`) |
 | Zapisane wyjście | `<profil>/` w `[save] folder` albo w `$XDG_DATA_HOME/familiar/` (domyślnie `~/.local/share/familiar/`) |
 | Historie płytek i pipeline'ów | `board-history.jsonl`, `pipeline-history.jsonl` w `[history] folder` albo w `$XDG_DATA_HOME/familiar/` |
+| Archiwum buildów | `[archive] folder` albo `$XDG_DATA_HOME/familiar/archive/` |
 
 Katalogi tworzone przez familiar są dostępne tylko dla właściciela (`700`); pliki profili, kolekcja płytek, pliki
-zaufania, logi, historie i zapisane wyjście także (`600`).
+zaufania, logi, historie, zapisane wyjście i archiwum także (`600`).
 
 ### Kilka osób, inny komputer
 
@@ -858,6 +870,8 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `variant` | Zestaw wariantów, którego wymaga polecenie; `familiar run POLECENIE WARIANT`. |
 | `output` | Katalog, który tworzy polecenie, np. `"{builds}/{app.name}"` ([buildy](#buildy-i-inne-wyniki)). |
 | `needs` | Plik, który musi istnieć, zanim polecenie ruszy, np. obraz do wgrania. |
+| `archive_flash` | Pliki do wgrania, zachowywane z każdym buildem ([archiwum](#zachowane-buildy-archiwum)). |
+| `archive_info` | Pliki, które mówią, jak build powstał, np. `.config`; zachowywane z każdym buildem. |
 | `board` | `true`: polecenie działa na płytce ([polecenia na płytce](#polecenia-na-płytce)). |
 | `interrupts` | Z `board`: co stanie się z płytką, np. `"The board restarts with the new firmware."`; pokazywane, z pytaniem, zanim polecenie ruszy. |
 | `low_priority` | `true`: uruchamia z najniższym priorytetem CPU. |
@@ -1119,6 +1133,91 @@ run = ["west", "flash", "-d", "{builds}/{app.name}"]
   Bez terminala podaj wariant.
 - Brak pliku zatrzymuje uruchomienie, zanim cokolwiek ruszy, z podpowiedzią: `build/small/zephyr/zephyr.bin does
   not exist; make it with: familiar run build small`.
+
+### Zachowane buildy: archiwum
+
+Polecenie z `archive_flash` albo `archive_info` zachowuje każdy build, który robi, bez względu na wynik: kopię plików
+do wgrania, pliki, które mówią, jak build powstał, jego wyjście i to, z czego powstał. Build, który działał wczoraj,
+jest nadal dostępny po nowym, nawet gdy katalog buildu powstał od nowa.
+
+```toml
+[[commands]]
+name = "build"
+variant = "board"
+output = "{builds}/{board.name}"
+run = ["west", "build", "-p", "auto", "-b", "{board.west_board}", "-d", "{builds}/{board.name}",
+       "{zephyr}/{board.path}"]
+archive_flash = ["{builds}/{board.name}/zephyr/zephyr.hex", "{builds}/{board.name}/zephyr/zephyr.bin"]
+archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/build_info.yml"]
+```
+
+```sh
+familiar run build nrf52840
+#  ...
+#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/2026-12-28T14-02-11
+```
+
+- `archive_flash`: pliki do wgrania, kopiowane do `files/`. `archive_info`: pliki, które mówią, jak build powstał
+  (`.config`, `build_info.yml`, …), kopiowane do `config/`. Oba są listami plików i przyjmują te same wartości co
+  `run`. Pliku, którego nie ma, `build.json` zapisuje jako brakujący; build i tak jest zachowany.
+- Co jest w jednym buildzie:
+
+  | Plik | Co zawiera |
+  |---|---|
+  | `build.json` | Polecenie, wariant i jego rolę, wynik i kod wyjścia, kiedy build się zaczął i ile trwał, kroki tak, jak się wykonały (z argumentami po `--`), SHA-256 konfiguracji projektu oraz nazwę, rozmiar i SHA-256 każdego zachowanego pliku. |
+  | `build.log` | Wyjście buildu, każda linia z czasem, jak przy `--save`. |
+  | `files/` | Kopie plików z `archive_flash`. |
+  | `config/` | Kopie plików z `archive_info`. |
+
+- Gdzie: `<archiwum>/<projekt>/current/builds/<rola>/<wariant>/<czas>/`. `<projekt>` to nazwa z
+  [karty](#karta-projektu), a bez niej nazwa katalogu projektu; znak, który nie jest literą, cyfrą, `.`, `-` ani `_`,
+  zamienia się w `-`. Wariant bez roli trafia do `no-role/`, polecenie bez wariantu do `no-variant/`.
+- **current** trzyma ostatnie 25 buildów każdej roli i wariantu; gdy dochodzi kolejny, najstarszy znika, a familiar
+  mówi który. Samo archiwum nie ma limitu.
+- Build zapisuje się w ukrytym katalogu i dostaje swoją nazwę dopiero, gdy jest cały: build przerwany w połowie nigdy
+  nie wygląda na skończony.
+- Archiwum jest dostępne tylko dla ciebie: katalogi `700`, pliki `600`. Plik `.config` może zawierać nazwę i hasło
+  sieci, dlatego treść plików nigdy nie trafia do logu.
+- Katalog archiwum: `~/.local/share/familiar/archive/` (`$XDG_DATA_HOME/familiar/archive/`), tworzony przy pierwszym
+  buildzie. Własny: `familiar config path archive KATALOG`; ten katalog musi istnieć.
+- Gdy katalogu nie da się użyć, familiar mówi dlaczego w jednej linii i pyta, czy zbudować bez zachowania buildu:
+
+  ```
+  familiar: the archive folder /home/you/arch does not exist (set with familiar config path archive; --clear: the default)
+  Run build nrf52840 without keeping its build in the archive? [y/N]
+  ```
+
+  `--yes` odpowiada „tak”; bez terminala i bez `--yes` nic się nie uruchamia.
+
+Co jest zachowywane, gdzie i ile zajmuje miejsca:
+
+```sh
+familiar archive info
+#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
+#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
+#  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
+#    the last 25 builds of each role and variant; the oldest go
+#  command build:
+#    files/  {builds}/{board.name}/zephyr/zephyr.hex
+#    files/  {builds}/{board.name}/zephyr/zephyr.bin
+#    config/ {builds}/{board.name}/zephyr/.config
+#    config/ {builds}/{board.name}/build_info.yml
+#  builds in current: 3
+#    nrf52840/nrf52840  3  12.4 MiB
+```
+
+Buildy, od najnowszego:
+
+```sh
+familiar archive list
+#  nrf52840/nrf52840 (3, 12.4 MiB):
+#    2026-12-28 14:02:11  build  ok      4.1 MiB
+#    2026-12-28 13:50:03  build  failed  4.0 MiB
+#    2026-12-28 13:12:40  build  ok      4.3 MiB
+```
+
+Build, którego `build.json` nie da się odczytać, jest na liście pod nazwą swojego katalogu, z dopiskiem
+`build.json unreadable`. Rozmiary to rozmiary plików, tak jak w `familiar output list`.
 
 ### Zaufanie
 
@@ -2134,6 +2233,8 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `unknown value {x}` | Polecenie używa wartości, której familiar nie zna, albo klucza innego zestawu ([wartości](#8-uruchamianie-poleceń)). |
 | `step N: program not found: X` | Program nie jest zainstalowany albo nie ma go w `PATH` (np. środowisko wirtualne nie jest aktywne). |
 | `the file exists already` (`--save PLIK`) | Podaj inną nazwę; familiar nigdy nie nadpisuje pliku. |
+| `the archive folder X does not exist (...)` | Utwórz katalog albo podaj inny: `familiar config path archive KATALOG`; `--clear`: domyślny. Żeby raz zbudować bez archiwum, odpowiedz `y` ([archiwum](#zachowane-buildy-archiwum)). |
+| `the archive folder X cannot be written: no access` | Sprawdź jego prawa (`ls -ld X`) albo podaj inny katalog. |
 | `no board type for USB 303a:1001` | Opisz typ dla tych identyfikatorów USB w `~/.config/familiar/board-types.toml` ([typy płytek](#typy-płytek)). |
 | `lsusb` pokazuje płytkę, a `familiar board list` nie | Płytka bez portu szeregowego wymaga typu z `serial_port = false` ([typy płytek](#typy-płytek)). Gdy nie widać jej też w `lsusb`: kabel tylko do ładowania nie ma linii danych. |
 | `... has several ports and none is set for the monitor` | `familiar board port NAZWA PORT --monitor` albo `--port` na jedno uruchomienie ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |

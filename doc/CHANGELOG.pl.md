@@ -49,6 +49,7 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   build powstał) zachowuje każdy build, bez względu na wynik: kopie, `build.log` i `build.json`, w
   `~/.local/share/familiar/archive/`; w `current` ostatnie 25 z każdej roli i wariantu. `familiar archive info`
   (katalogi i ich rozmiar), `familiar archive list` (buildy); `familiar config path archive KATALOG` / `--clear`.
+  Polecenie `build` w `examples/zephyr-boards` zachowuje swoje buildy.
 
 W TUI:
 

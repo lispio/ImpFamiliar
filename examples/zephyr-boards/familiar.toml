@@ -82,6 +82,11 @@ variant = "board"
 output = "{builds}/{board.name}"
 run = ["west", "build", "-p", "auto", "-b", "{board.west_board}", "-d", "{builds}/{board.name}",
        "{zephyr}/{board.path}"]
+# Every build is kept in the archive: familiar archive list. A file a board does not make (not every board makes
+# both images) is written down in build.json as missing.
+archive_flash = ["{builds}/{board.name}/zephyr/zephyr.hex", "{builds}/{board.name}/zephyr/zephyr.bin"]
+archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/zephyr/zephyr.dts",
+                "{builds}/{board.name}/build_info.yml", "{builds}/{board.name}/zephyr/runners.yaml"]
 
 # {port}: the serial port of the board; esptool flashes through it.
 [[commands]]
