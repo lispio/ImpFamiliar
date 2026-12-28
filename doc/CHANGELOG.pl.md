@@ -45,6 +45,10 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   `familiar config path save|history KATALOG` / `--clear`.
 - Dokumentacja jako strona, z opisem kodu (dodatek `[docs]`), po angielsku.
 - Przykład `examples/zephyr-samples`: karta projektu, notatki i pipeline.
+- **Archiwum buildów:** polecenie z `archive_flash` (pliki do wgrania) albo `archive_info` (pliki, które mówią, jak
+  build powstał) zachowuje każdy build, bez względu na wynik: kopie, `build.log` i `build.json`, w
+  `~/.local/share/familiar/archive/`, po 25 z każdej roli i wariantu. `familiar archive info`;
+  `familiar config path archive KATALOG` / `--clear`.
 
 W TUI:
 
@@ -97,7 +101,8 @@ W TUI:
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
   0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe`.
-- familiar 0.0.3 odrzuca też polecenie z `{probe}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
+- familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`,
+  polecenie z `{probe}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
   którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia

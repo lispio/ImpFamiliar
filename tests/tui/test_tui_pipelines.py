@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 
 from textual.widgets import DataTable, Input, Static  # noqa: E402
 
-from familiar import boards  # noqa: E402
+from familiar.boards import inventory, usb  # noqa: E402
 from familiar.config import profiles, trust  # noqa: E402
 from familiar.tui.dialogs.common import OptionsScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, tilde  # noqa: E402
@@ -93,7 +93,7 @@ def test_r_and_big_r_run_the_highlighted_script_and_d_shows_what_would_run(open_
 
 
 def test_square_brackets_are_shown_as_they_are_in_the_panels_and_the_titles(open_ctx, scripts):
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
 
     async def scenario(app, pilot):
         assert panel(app, "boards").rows()[0][4] == "[old] [/] cable"
@@ -321,8 +321,8 @@ def two_boards(pipelines, lab):
     """desk and shelf connected, both with the role nexus, and pipelines that work on them at once: "both" (a command,
     then another one), "lanes" (two other pipelines side by side) and "wait" (it lasts)."""
     lab.append(ESP2)
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
-                 "shelf": boards.Board("shelf", "esp32c6-usb", ESP2.serial)})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID),
+                    "shelf": inventory.Board("shelf", "esp32c6-usb", ESP2.serial)})
     profiles.set_role("default", "shelf", "nexus")
     path = pipelines / "familiar.toml"
     path.write_text(path.read_text() + """
@@ -423,7 +423,7 @@ def test_d_shows_what_a_pipeline_would_run_and_its_problems(open_ctx, pipelines,
         tab = await ended(pilot, app)
         assert tab.title_text == "dry run: pipeline watch" and tab.state == "ok"
         assert any("desk  /dev/ttyACM0" in line for line in tab.lines())
-        monkeypatch.setattr(boards, "scan", lambda: [])
+        monkeypatch.setattr(usb, "scan", lambda: [])
         await pilot.press("d")
         await until(pilot, lambda: shown_tab(app) is not tab)
         tab = await ended(pilot, app)

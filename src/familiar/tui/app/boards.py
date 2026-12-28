@@ -2,7 +2,8 @@
 """The boards, for FamiliarApp: add, remove, rename, their roles, their linked devices and their ports, their note;
 the roles of the profile."""
 
-from ... import actions, boards
+from ... import actions
+from ...boards import catalog, inventory
 from ...config import profiles
 from ...common.errors import FamiliarError
 from ..dialogs.board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options
@@ -35,7 +36,7 @@ class Boards:
             self._tell("board details", e)
             return
         if not types:
-            self.notify(f"no board type for USB {data['usb']} ({port}): write one in {tilde(boards.types_path())}, or "
+            self.notify(f"no board type for USB {data['usb']} ({port}): write one in {tilde(catalog.types_path())}, or "
                         "in [[types]] of the project", severity="warning", timeout=10)
             return
 
@@ -53,7 +54,7 @@ class Boards:
         def add(fields, role, meaning=None):
             def action(ctx):
                 if role:
-                    boards.check_name(role, "role")  # before it is added: a wrong role adds nothing
+                    inventory.check_name(role, "role")  # before it is added: a wrong role adds nothing
                 if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
                     actions.role.add_role(ctx, role, meaning)
                 data = actions.board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
@@ -91,7 +92,7 @@ class Boards:
     # --- the boards: their linked devices and their ports -------------------------------------------------------------
 
     def _link_device(self, port):
-        names = list(boards.load())
+        names = list(inventory.load())
         if not names:
             self.notify("no board in your collection to link it with: add one first (a)", severity="warning")
             return

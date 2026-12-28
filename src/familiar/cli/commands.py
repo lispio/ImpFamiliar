@@ -7,10 +7,11 @@ person, or JSON with --json; and it chooses the exit code. Everything else is in
 
 import dataclasses
 
-from .. import actions, boards, project
+from .. import actions
+from ..boards import catalog
 from ..common import runner
 from ..common.errors import EXIT_FAILED, EXIT_INTERRUPTED, EXIT_STOPPED, UsageError
-from ..project import pipeline
+from ..project import fill, pipeline
 from .spec import Command, Param
 
 GROUPS = {
@@ -19,6 +20,7 @@ GROUPS = {
     "board": "the boards: connected ports, your collection, their types and roles",
     "role": "the roles a board may have: list them, add your own with what they mean",
     "output": "the folders the project's commands make (builds): list and remove them",
+    "archive": "the builds kept after every run of a command with archive_flash or archive_info",
     "script": "the scripts of the project: list them, run one",
     "command": "the commands of the project: add one (familiar run lists and runs them)",
     "pipeline": "the pipelines of the project: commands, scripts and the monitor, one after another",
@@ -165,7 +167,7 @@ def run(ctx, args):
     if args.dry_run:
         data = actions.run.dry_run(ctx, planned)
         board = f" (board: {data['board']})" if data["board"] else ""
-        ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {project.show(s)}" for s in data["steps"]]))
+        ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {fill.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     return _exit_code(actions.run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
@@ -201,7 +203,7 @@ def script_run(ctx, args):
     planned = actions.script.plan(ctx, args.name, args.rest)
     if args.dry_run:
         ctx.emit({"script": planned.path.name, "workdir": str(planned.cwd), "steps": [planned.step]},
-                 f"in {planned.cwd}:\n  {project.show(planned.step)}")
+                 f"in {planned.cwd}:\n  {fill.show(planned.step)}")
         return None
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
     return _exit_code(actions.script.run(ctx, planned, args.save, duration, args.duration).status)
@@ -210,7 +212,7 @@ def script_run(ctx, args):
 # --- pipelines --------------------------------------------------------------------------------------------------
 
 def pipeline_list(ctx, args):
-    rows = actions.pipeline.list_all(ctx)
+    rows = actions.pipeline.listing.list_all(ctx)
 
     def steps(row):
         last = row["last_run"]
@@ -222,8 +224,8 @@ def pipeline_list(ctx, args):
 
 def pipeline_create(ctx, args):
     steps = [pipeline.read_step(text) for text in args.step]
-    data = actions.pipeline.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
-    ctx.emit(data, "\n".join(actions.pipeline.create_lines(data)))
+    data = actions.pipeline.listing.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
+    ctx.emit(data, "\n".join(actions.pipeline.listing.create_lines(data)))
 
 
 def pipeline_history(ctx, args):
@@ -233,15 +235,15 @@ def pipeline_history(ctx, args):
 
 
 def pipeline_run(ctx, args):
-    planned = actions.pipeline.plan(ctx, args.name)
+    planned = actions.pipeline.planning.plan(ctx, args.name)
     if not args.dry_run:
         if ctx.json:
             ctx.ui.keep_stdout()
-        result = actions.pipeline.run(ctx, planned, args.yes)
-        ctx.emit(result, "\n".join(actions.pipeline.summary(result)))
+        result = actions.pipeline.execution.run(ctx, planned, args.yes)
+        ctx.emit(result, "\n".join(actions.pipeline.execution.summary(result)))
         return _exit_code(result["status"])
-    data = actions.pipeline.dry_run(ctx, planned)
-    ctx.emit(data, "\n".join(actions.pipeline.lines(data)))
+    data = actions.pipeline.planning.dry_run(ctx, planned)
+    ctx.emit(data, "\n".join(actions.pipeline.planning.lines(data)))
     if data["problems"]:
         ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
         return EXIT_FAILED
@@ -258,6 +260,11 @@ def output_list(ctx, args):
     proj = actions.config.need_project(ctx)
     rows = actions.output.list_all(ctx, args.command)
     ctx.emit(_json_rows(rows), "\n".join(actions.output.line(proj, r) for r in rows) or "no outputs")
+
+
+def archive_info(ctx, args):
+    data = actions.archive.info(ctx)
+    ctx.emit(data, "\n".join(actions.archive.info_lines(data)))
 
 
 def output_remove(ctx, args):
@@ -348,7 +355,7 @@ def board_types(ctx, args):
         if r["monitor_port"]:
             lines.append(f"    the monitor opens port {r['monitor_port']}")
     if not rows:
-        lines.append(f"no board types: write them in {boards.types_path()} (or [[types]] in the project)")
+        lines.append(f"no board types: write them in {catalog.types_path()} (or [[types]] in the project)")
     ctx.emit(rows, "\n".join(lines))
 
 
@@ -460,8 +467,8 @@ def tui_command(ctx, args):
         hint = f', or set mode = "cli" in {ctx.user_path}' if getattr(args, "from_mode", False) else ""
         raise UsageError(f'the TUI needs Textual, which is not installed: pip install "imp-familiar[tui]"{hint}'
                          ) from None
-    from .. import tui
-    return tui.main(ctx)
+    from ..tui import start
+    return start.main(ctx)
 
 
 TUI = Command("tui", "open the TUI (also: a bare familiar with mode = \"tui\" in the user configuration)",
@@ -505,10 +512,10 @@ COMMANDS = (
             )),
     Command("config check", "check every configuration file this run uses and show which ones they are",
             config_check),
-    Command("config path", "set or clear the folder of the saved outputs or of the histories (for every profile)",
-            config_path, (
-                Param("name", "save: the outputs of --save without FILE; history: of the boards and the pipelines",
-                      choices=("save", "history")),
+    Command("config path", "set or clear the folder of the saved outputs, of the histories or of the archive (for "
+            "every profile)", config_path, (
+                Param("name", "save: the outputs of --save without FILE; history: of the boards and the pipelines; "
+                      "archive: the builds kept", choices=("save", "history", "archive")),
                 Param("folder", "the folder; it must be there", optional=True, metavar="FOLDER"),
                 Param("--clear", "the default folder again", type=bool),
             )),
@@ -593,6 +600,8 @@ COMMANDS = (
         Param("--dry-run", "show what would be removed, remove nothing", type=bool),
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
+    Command("archive info", "what is kept in the archive and where: the folder, the commands and their files, "
+            "the builds kept", archive_info),
     Command("board list", "the connected boards: their names, roles and types", board_list, (
         Param("--all", "also the boards of the collection that are not connected", type=bool),
     )),

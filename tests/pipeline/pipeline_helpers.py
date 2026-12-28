@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """What the pipeline tests share: the boards, the project and its pipelines, and what the tests do again and again."""
 
-from familiar import actions, boards
-from familiar.cli import main
+from familiar import actions
+from familiar.boards import usb
+from familiar.cli.main import main
 
 ESP = {"vid": "303a", "pid": "1001", "manufacturer": "Espressif"}
-DESK = boards.Port("/dev/ttyACM0", serial="AA:00:00:00:00:01", **ESP)
-SHELF = boards.Port("/dev/ttyACM1", serial="AA:00:00:00:00:02", **ESP)
-UART = boards.Port("/dev/ttyUSB0", "10c4", "ea60", None, "Silicon Labs")
+DESK = usb.Port("/dev/ttyACM0", serial="AA:00:00:00:00:01", **ESP)
+SHELF = usb.Port("/dev/ttyACM1", serial="AA:00:00:00:00:02", **ESP)
+UART = usb.Port("/dev/ttyUSB0", "10c4", "ea60", None, "Silicon Labs")
 
 LAB = """\
 [familiar]
@@ -105,11 +106,11 @@ def cli(capfd, *argv):
 
 
 def plan(ctx):
-    return actions.pipeline.dry_run(ctx, actions.pipeline.plan(ctx, "check"))
+    return actions.pipeline.planning.dry_run(ctx, actions.pipeline.planning.plan(ctx, "check"))
 
 
 def run_it(ctx):
-    return actions.pipeline.run(ctx, actions.pipeline.plan(ctx, "check"))
+    return actions.pipeline.execution.run(ctx, actions.pipeline.planning.plan(ctx, "check"))
 
 
 def trusted(open_ctx, *answers):

@@ -16,17 +16,18 @@ A view uses the actions, an action uses the core; never the other way round.
 
 ## Where the code goes
 
-The core is split by topic. Each topic is a package: its main module is the package's `__init__.py`, the modules
-that belong to it are inside.
+The core is split by topic. Each topic is a package. Its `__init__.py` only says what the package is and which
+modules it has (a docstring, no code); the code is in the modules inside.
 
-| Package | What is there |
-|---|---|
-| `common` | What the rest shares and what belongs to no topic: errors and exit codes, where familiar keeps its files, the log, templates, running programs, questions, the Ui. |
-| `config` | The configuration files: reading and checking them, the profiles, the trust, a new project configuration. |
-| `history` | The histories of the boards and of the pipelines, and the file format both use. |
-| `boards` | The board types, the collection, the ports, choosing a board, the monitor. |
-| `project` | The project configuration: variants, commands, board types and roles; its card and its pipelines. The file of the pipelines belongs to the project: the project configuration names it, and it is read together with it. |
-| `context`, `doctor` | One module each: the run (profile, files, log, output) and the check of the environment. Each uses several packages, so it belongs to none of them. |
+| Package | What is there | Modules |
+|---|---|---|
+| `common` | What the rest shares and what belongs to no topic: errors and exit codes, where familiar keeps its files, the log, templates, running programs, questions, the Ui. | `ask`, `errors`, `log`, `paths`, `runner`, `template`, `ui` |
+| `config` | The configuration files: reading and checking them, the profiles, the trust, a new project configuration. | `schema`, `reading`, `writing`, `validate`, `profiles`, `starter`, `trust` |
+| `history` | The histories of the boards and of the pipelines, and the file format both use. | `board_history`, `pipelines`, `journal` |
+| `archive` | The builds kept after every run of a command with `archive_flash` or `archive_info`: their folders, `build.json`, the copies of the files, the limit. It knows folders and files, not the project: the action gives it the paths. | `store`, `snapshot` |
+| `boards` | The board types, the collection, the ports, choosing a board, the monitor. | `catalog`, `inventory`, `usb`, `pick`, `ports`, `monitor` |
+| `project` | The project configuration: variants, commands, board types and roles; its card and its pipelines. The file of the pipelines belongs to the project: the project configuration names it, and it is read together with it. | `model`, `loading`, `fill`, `adding`, `card`, `pipeline` |
+| `utils` | The run (profile, files, log, output) and the check of the environment. Unlike `common`, it uses several packages, so it belongs to none of them. | `context`, `doctor` |
 
 A module imports from its own package and from the levels below its own, never from above:
 
@@ -34,10 +35,10 @@ A module imports from its own package and from the levels below its own, never f
 |---|---|
 | 7 | `cli`, `tui` (the command line also starts the TUI: `familiar tui`) |
 | 6 | `actions` |
-| 5 | `context`, `doctor` |
+| 5 | `utils` |
 | 4 | `project` |
 | 3 | `boards` |
-| 2 | `config`, `history` |
+| 2 | `config`, `history`, `archive` |
 | 1 | `common`: it imports nothing outside itself |
 
 When something new is added:
@@ -45,12 +46,16 @@ When something new is added:
 - Code of one topic goes into the package of that topic.
 - A new topic gets a package of its own, made the same way. Its action goes to `actions/`, its command to
   `cli/commands.py`, its dialogs to `tui/dialogs/`.
-- A module that grows too long becomes a package of the same name; `from familiar import name` stays as it is.
+- A module that grows too long becomes a package of the same name: its code goes to modules inside, and the code
+  that uses it imports those (`from familiar.project import loading`, then `loading.load(...)`).
+- A module is named for what it holds, with a name that is not a variable of the code that uses it:
+  `boards.inventory`, not `boards.collection` (`collection = inventory.load()`).
 - Code that several packages need and that belongs to none of them goes to `common`, but only if it imports nothing
   outside `common`. Otherwise it belongs to a level above.
-- The `__init__.py` of a core package does not import the names of its modules again for others. Import the module
-  where it is (`from familiar.boards import ports`), so that a test that replaces a function replaces the one that is
-  used.
+- The `__init__.py` of a package does not import the names of its modules again for others. Import the module
+  where it is (`from familiar.boards import usb`), so that a test that replaces a function
+  (`monkeypatch.setattr(usb, "scan", ...)`) replaces the one that is used. Only `familiar.actions` imports its
+  modules, so that a view reaches each one as `actions.NAME`.
 
 ### The same name in several places
 
@@ -62,7 +67,7 @@ The pipelines are in six places; the action is a package of three modules:
 | Module | Layer | What is there | Open it when |
 |---|---|---|---|
 | `familiar.project.pipeline` | core | The file of the pipelines (`pipelines.toml`): reading and checking it, a pipeline and its steps (`Pipelines`, `Pipeline`, `Step`), a step given as text (`read_step`), the text of a new entry. No board, no program, no question. | what may be written in the file, or what a step means |
-| `familiar.actions.pipeline` | action | `familiar pipeline list / create / run`: the list, the details of one (for the TUI), a new pipeline written at the end of the file (a new file only after a question); `run` goes through the two modules below. | what a command does with the pipelines |
+| `familiar.actions.pipeline.listing` | action | `familiar pipeline list / create`: the list, the details of one (for the TUI), what the steps of a new one may be made of, a new pipeline written at the end of the file (a new file only after a question). `familiar pipeline run` is the two modules below. | what a command does with the pipelines |
 | `familiar.actions.pipeline.planning` | action | What a pipeline would run on which boards (`plan`), the dry run. Reads the boards that are connected, runs nothing. | which board a step goes to, why a board is missing |
 | `familiar.actions.pipeline.execution` | action | Running a plan: the question before the first step, the steps one after another, what works at once, how it ended. | what happens while a pipeline runs |
 | `familiar.history.pipelines` | core | The file of the history of the pipelines (`pipeline-history.jsonl`): a line for each run and step, reading them back. | what is written down after a run |
@@ -77,12 +82,13 @@ Other names that come back in several layers:
 
 | Name | Core | Action | View |
 |---|---|---|---|
-| boards | `boards`: types, collection, ports | `actions.board`: `familiar board ...` | `tui.dialogs.board`: the windows of a board |
+| boards | `boards.catalog`, `boards.inventory`, `boards.usb`: types, collection, connected ports | `actions.board`: `familiar board ...` | `tui.dialogs.board`: the windows of a board |
 | monitor | `boards.monitor`: reading a serial port | `actions.monitor`: `familiar board monitor`, the restart, the reconnect | the tiles of `tui.output` |
 | config | `config`: reading and checking the files | `actions.config`: `familiar config ...` | |
 | history | `history`: the files of the histories | `actions.history`: `familiar board history` | |
+| archive | `archive`: the folders and files of the kept builds | `actions.archive`: what a run keeps, `familiar archive info` | the folder in `tui.dialogs.paths` |
 | project | `project`: the project configuration | `actions.project`: `familiar project`, the card | `tui.dialogs.project`, `tui.app.project` |
-| doctor | `doctor`: the checks | `actions.doctor`: `familiar doctor` and its lines | |
+| doctor | `utils.doctor`: the checks | `actions.doctor`: `familiar doctor` and its lines | |
 | ui | `common.ui`: what a Ui is, the one of the terminal | | `tui.ui`: the Ui of the TUI, its dialogs |
 | paths | `common.paths`: where familiar keeps its files | | `tui.dialogs.paths`: the paths of a profile |
 

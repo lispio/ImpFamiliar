@@ -5,8 +5,9 @@ import json
 
 import pytest
 
-from familiar import actions, project
-from familiar.cli import main
+from familiar import actions
+from familiar.project import loading
+from familiar.cli.main import main
 from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
 from familiar.config import trust
 
@@ -40,7 +41,7 @@ def test_a_new_command_is_added_and_runs(capfd, lab):
                          "--", "echo", "a b", "ż\\", "--", "-x")
     assert code == EXIT_OK and "command 'say' added" in out and err == ""
     assert lab.read_text().startswith(LAB + "\n")
-    found = project.load(lab).commands
+    found = loading.load(lab).commands
     assert list(found) == ["hello", "say"]
     assert found["say"].group == "try" and found["say"].help == 'a "quoted" [help]' and not found["say"].board
     assert found["say"].steps == (("echo", "a b", "ż\\", "--", "-x"),)
@@ -56,7 +57,7 @@ def test_a_new_command_is_added_and_runs(capfd, lab):
 ])
 def test_a_command_works_on_a_board_when_it_uses_one(capfd, lab, options, run, board):
     assert cli(capfd, "command", "create", "new", *options, "--", *run)[0] == EXIT_OK
-    command = project.load(lab).commands["new"]
+    command = loading.load(lab).commands["new"]
     assert command.board is board and command.interrupts == (options[1] if options else None)
 
 
@@ -92,7 +93,7 @@ def test_commands_written_in_another_way_are_left_alone(capfd, lab):
 def test_a_port_written_in_the_command_is_a_warning_only(capfd, lab):
     code, out, err = cli(capfd, "command", "create", "new", "--", "flash", "--port=/dev/ttyACM3")
     assert code == EXIT_OK and "warning: /dev/ttyACM3 may be another board" in err
-    assert "new" in project.load(lab).commands
+    assert "new" in loading.load(lab).commands
 
 
 def test_a_command_on_a_board_that_will_not_ask_is_told(open_ctx, lab):

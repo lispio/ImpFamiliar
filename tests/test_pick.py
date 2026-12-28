@@ -10,9 +10,9 @@ import time
 import pytest
 import serial
 
-from familiar import boards, project
-from familiar.boards import monitor, pick, ports
-from familiar.cli import main
+from familiar.project import fill
+from familiar.boards import inventory, monitor, pick, ports, usb
+from familiar.cli.main import main
 from familiar.common import ask, log, paths
 from familiar.common.errors import (EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, ConfigError, FamiliarError,
                                     UsageError)
@@ -70,21 +70,21 @@ def lab(home, monkeypatch):
     list is what is connected, nothing at first: a test adds to it."""
     (home / "work" / "familiar.toml").write_text(LAB)
     profiles.ensure_default()
-    boards.save({"desk": boards.Board("desk", "esp", ESP_ID),
-                 "shelf": boards.Board("shelf", "esp", "AA:BB:CC:00:00:02"),
-                 "old": boards.Board("old", "ch340", "11:22:33:44:55:66")})
+    inventory.save({"desk": inventory.Board("desk", "esp", ESP_ID),
+                    "shelf": inventory.Board("shelf", "esp", "AA:BB:CC:00:00:02"),
+                    "old": inventory.Board("old", "ch340", "11:22:33:44:55:66")})
     profiles.set_role("default", "desk", "nexus")
     profiles.set_role("default", "shelf", "il-th1")
     profiles.set_role("default", "old", "nexus")
     connected = []
-    monkeypatch.setattr(boards, "scan", lambda: list(connected))
+    monkeypatch.setattr(usb, "scan", lambda: list(connected))
     monkeypatch.setattr(ports, "holders", lambda device: [])
     return connected
 
 
 def project_of(home):
-    from familiar import project
-    return project.load(home / "work" / "familiar.toml")
+    from familiar.project import loading
+    return loading.load(home / "work" / "familiar.toml")
 
 
 def cli(capfd, *argv):
@@ -114,7 +114,7 @@ def test_several_boards_need_a_choice(lab, home):
 
 
 def test_a_board_with_several_ports_is_one_choice_and_its_port_is_asked_only_when_it_matters(lab, home):
-    boards.save(boards.load() | {"nordic": boards.Board("nordic", "nrf", JLINK[0].serial)})
+    inventory.save(inventory.load() | {"nordic": inventory.Board("nordic", "nrf", JLINK[0].serial)})
     lab += JLINK
     assert pick.pick("default", project_of(home)).board.name == "nordic"  # no question: one board
     with pytest.raises(UsageError, match="choose it with --port PORT"):
@@ -127,8 +127,8 @@ def test_a_board_with_several_ports_is_one_choice_and_its_port_is_asked_only_whe
 
 
 def test_the_port_set_for_the_monitor_is_taken_and_another_by_its_number_or_name(lab, home):
-    boards.save(boards.load() | {"nordic": boards.Board("nordic", "nrf", JLINK[0].serial, monitor_port="04",
-                                                        port_names={"02": "radio"})})
+    inventory.save(inventory.load() | {"nordic": inventory.Board("nordic", "nrf", JLINK[0].serial, monitor_port="04",
+                                                                 port_names={"02": "radio"})})
     lab += [ESP, *JLINK]
 
     def chosen(**options):
@@ -147,7 +147,7 @@ def test_the_port_set_for_the_monitor_is_taken_and_another_by_its_number_or_name
 
 def test_only_a_command_with_the_port_in_it_needs_one(lab, home):
     commands = project_of(home).commands
-    assert project.uses(commands["flash"], "port") and not project.uses(commands["plain"], "port")
+    assert fill.uses(commands["flash"], "port") and not fill.uses(commands["plain"], "port")
 
 
 PROBES = LAB + '''
@@ -174,8 +174,8 @@ run = ["echo", "flash the first one found"]
 def probes(lab, home, stlink):
     """Two boards without a serial port in the collection: disco, connected; nucleo: connect it with stlink."""
     (home / "work" / "familiar.toml").write_text(PROBES)
-    boards.save(boards.load() | {"disco": boards.Board("disco", "stm", "PROBE-1"),
-                                 "nucleo": boards.Board("nucleo", "stm", "PROBE-2")})
+    inventory.save(inventory.load() | {"disco": inventory.Board("disco", "stm", "PROBE-1"),
+                                       "nucleo": inventory.Board("nucleo", "stm", "PROBE-2")})
     stlink()
     return lab
 
@@ -209,7 +209,8 @@ def test_a_command_that_does_not_say_its_board_asks_when_another_probe_is_there(
 @pytest.fixture
 def uart(probes):
     """disco with an adapter linked with it: the only port it has."""
-    boards.save({"disco": boards.Board("disco", "stm", "PROBE-1", links=(boards.Link("uart", "1a86", "7523"),))})
+    inventory.save({"disco": inventory.Board("disco", "stm", "PROBE-1",
+                                             links=(inventory.Link("uart", "1a86", "7523"),))})
     probes.append(CH)
     return probes
 
@@ -230,9 +231,9 @@ def test_without_the_main_device_there_is_no_probe(uart, home, capfd):
 
 
 def test_a_linked_device_is_not_another_board_of_the_same_maker(probes, capfd):
-    same_maker = boards.Port("/dev/ttyACM6", "0483", "374b", "VCP-1", "STMicroelectronics")
-    link = boards.Link("vcp", "0483", "374b", "VCP-1")
-    boards.save({"disco": boards.Board("disco", "stm", "PROBE-1", links=(link,))})
+    same_maker = usb.Port("/dev/ttyACM6", "0483", "374b", "VCP-1", "STMicroelectronics")
+    link = inventory.Link("vcp", "0483", "374b", "VCP-1")
+    inventory.save({"disco": inventory.Board("disco", "stm", "PROBE-1", links=(link,))})
     probes.append(same_maker)
     assert "same USB maker" not in cli(capfd, "run", "any", "--board", "disco", "--yes")[2]
 
@@ -279,7 +280,7 @@ def test_extra_goes_with_role_and_only_on_a_board(lab, capfd):
 
 
 def test_a_board_not_in_the_collection(lab, home):
-    unknown = boards.Port("/dev/ttyACM5", "303a", "1001", "AA:BB:CC:00:00:09", "Espressif")
+    unknown = usb.Port("/dev/ttyACM5", "303a", "1001", "AA:BB:CC:00:00:09", "Espressif")
     lab.append(unknown)
     target = pick.pick("default", project_of(home))
     assert target.board is None and target.describe() == "unknown board on /dev/ttyACM5 (Espressif)"
@@ -367,11 +368,11 @@ def test_a_familiar_monitor_on_the_port_is_stopped_after_a_yes(capfd, lab, monke
     ('[[roles]]\nname = "nexus"\n[[variants.app]]\nname = "a"\nrole = "nexsu"\n', "no role 'nexsu'"),
 ])
 def test_board_keys_are_checked(home, text, message):
-    from familiar import project
+    from familiar.project import loading
     path = home / "work" / "familiar.toml"
     path.write_text('[familiar]\nformat = "v1"\n' + text)
     with pytest.raises(ConfigError) as e:
-        project.load(path)
+        loading.load(path)
     assert message in str(e.value)
 
 

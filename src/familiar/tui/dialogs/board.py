@@ -8,8 +8,9 @@ from textual.content import Content  # a text as it is: it may hold [ ]
 from textual.widgets import Button, Input, OptionList, SelectionList, Static
 from textual.widgets.option_list import Option
 
-from ... import actions, boards
-from ...boards import NOTE_MAX
+from ... import actions
+from ...boards import catalog
+from ...boards.inventory import NOTE_MAX
 from ..info import InfoScreen, Row, Section, tilde
 from ..panels import board_state, has_parts, missing_parts
 from ..pipeline import RUNS_SHOWN, run_rows
@@ -61,7 +62,7 @@ def board_sections(data):
     if not data["board"]:
         how = ["Add board (a) puts it in your collection, with a role; then it can have a note."
                + ("" if data["has_id"] else " It does not present itself: you give its identifier.")
-               if data["types"] else f"No board type has its USB IDs: write one in {tilde(boards.types_path())}."]
+               if data["types"] else f"No board type has its USB IDs: write one in {tilde(catalog.types_path())}."]
         if data["ports"]:
             how.append("If it is the second cable of a board you have, or an adapter on its pins: Link with a board.")
         sections.append(Section("TO ADD IT", tuple(how)))

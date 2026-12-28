@@ -6,10 +6,12 @@ import dataclasses
 import re
 from pathlib import Path
 
-from ... import __version__, actions, config, context, project
+from ... import __version__, actions
+from ...project import loading
 from ...common import log
 from ...common.errors import FamiliarError
-from ...config import profiles
+from ...config import profiles, reading
+from ...utils import context
 from ..dialogs import library
 from ..dialogs.common import OutputsScreen, ProfileScreen
 from ..dialogs.new_command import CommandScreen
@@ -78,7 +80,7 @@ class Project:
                 return
             path = Path(data["file"])
             self.notify(f"created: {tilde(path)}")
-            if self.ctx.project is None and config.find_project_file(self.ctx.cwd) == path:
+            if self.ctx.project is None and reading.find_project_file(self.ctx.cwd) == path:
                 self._read_again("use the new configuration")
                 return
             using = f"works with {tilde(self.ctx.project_path)}" if self.ctx.project_path else "was started elsewhere"
@@ -132,7 +134,7 @@ class Project:
     def action_pipeline_create(self):
         """familiar pipeline create: the steps chosen in a window, then what would be written, then a yes."""
         try:
-            choices = actions.pipeline.choices(self.ctx)
+            choices = actions.pipeline.listing.choices(self.ctx)
         except FamiliarError as e:
             self._tell("pipeline create", e)
             return
@@ -142,7 +144,7 @@ class Project:
                 if not yes:
                     return
                 try:
-                    data = actions.pipeline.create(self.ctx, name, steps, about, yes=True)
+                    data = actions.pipeline.listing.create(self.ctx, name, steps, about, yes=True)
                 except FamiliarError as e:
                     self._failed("pipeline create", e)
                     screen.error(str(e))
@@ -154,14 +156,14 @@ class Project:
                 self.query_one("#pipelines", Panel).choose(name)
 
             try:
-                data = actions.pipeline.create(self.ctx, name, steps, about, dry_run=True)
+                data = actions.pipeline.listing.create(self.ctx, name, steps, about, dry_run=True)
             except FamiliarError as e:
                 screen.error(str(e))
                 return
             question = f"Write it to {Path(data['file']).name}?"
             if data["new_file"]:
                 question = f"Make {Path(data['file']).name} with it, and name the file in {self.ctx.project.path.name}?"
-            self.push_screen(ConfirmScreen(question, map(tilde, actions.pipeline.create_lines(data))), create)
+            self.push_screen(ConfirmScreen(question, map(tilde, actions.pipeline.listing.create_lines(data))), create)
 
         screen = PipelineScreen(choices, save)
         self.push_screen(screen)
@@ -240,7 +242,7 @@ class Project:
         ctx = self.ctx
         try:
             data = profiles.load(ctx.profile)
-            proj = (project.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
+            proj = (loading.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
                     else None)
         except FamiliarError as e:
             self._tell("project reload", e)

@@ -3,8 +3,7 @@
 
 import pytest
 
-from familiar import boards
-from familiar.boards import monitor as serial_monitor, ports
+from familiar.boards import inventory, monitor as serial_monitor, ports, usb
 from familiar.config import profiles
 
 from pipeline_helpers import DESK, FULL, LAB, SHELF
@@ -20,11 +19,11 @@ def lab(home, monkeypatch):
     (work / "scripts" / "report.py").write_text("# makes a report\nimport pathlib, sys\n"
                                                 "pathlib.Path('report.txt').write_text('\\n'.join(sys.argv[1:]))\n")
     connected = [DESK]
-    monkeypatch.setattr(boards, "scan", lambda: list(connected))
+    monkeypatch.setattr(usb, "scan", lambda: list(connected))
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp", DESK.serial, ""),
-                 "shelf": boards.Board("shelf", "esp", SHELF.serial, ""),
-                 "old": boards.Board("old", "uart", "AA:00:00:00:00:03", "")})
+    inventory.save({"desk": inventory.Board("desk", "esp", DESK.serial, ""),
+                    "shelf": inventory.Board("shelf", "esp", SHELF.serial, ""),
+                    "old": inventory.Board("old", "uart", "AA:00:00:00:00:03", "")})
     profiles.ensure_default()
     profiles.set_role("default", "desk", "node")
     profiles.set_role("default", "shelf", "node")

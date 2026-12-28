@@ -37,7 +37,8 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..config import NAME, entries, fail, known, named
+from ..config.schema import NAME
+from ..config.validate import entries, fail, known, named
 
 NOTES_LINES = 100  # notes are short: the rest belongs to the documentation
 WIRING_LINES = 200

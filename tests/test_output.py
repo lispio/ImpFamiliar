@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from familiar.cli import main
+from familiar.cli.main import main
 from familiar.common import log
 from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 

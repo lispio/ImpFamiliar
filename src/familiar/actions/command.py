@@ -6,7 +6,7 @@ import os
 import re
 import shlex
 
-from .. import project
+from ..project import adding, fill
 from ..common.errors import ConfigError, FamiliarError, UsageError
 from . import config
 
@@ -43,7 +43,7 @@ def _warnings(run, interrupts):
                      "choose")
     if re.search(r"--dev-id[ =]\{port\}", " ".join(run)):  # west flash: J-Link, ST-Link
         found.append("--dev-id takes the USB serial number of the programmer: {probe}, not {port}")
-    if project.needs_board(run) and not interrupts:
+    if fill.needs_board(run) and not interrupts:
         found.append("there will be no question before it runs on a board; if it stops what runs there (a flash), say "
                      "so: --interrupts TEXT, in the TUI: flash")
     return found
@@ -56,7 +56,7 @@ def create(ctx, name, run, about="", group=None, interrupts=None, dry_run=False)
     if not run:
         raise UsageError("give the command after --, e.g. familiar command create NAME -- west build -b BOARD APP")
     try:
-        text = project.added(proj, proj.path.read_bytes().decode(), name, list(run), about, group, interrupts)
+        text = adding.added(proj, proj.path.read_bytes().decode(), name, list(run), about, group, interrupts)
         data = {"name": name, "file": str(proj.path), "workdir": str(proj.workdir), "written": not dry_run,
                 "text": text, "warnings": _warnings(run, interrupts)}
         if dry_run:

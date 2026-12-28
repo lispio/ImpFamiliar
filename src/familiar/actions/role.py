@@ -5,7 +5,7 @@ each. The role of a board is set in familiar.actions.board.
 What a role means is the user's own text, as a note: it never goes to the log.
 """
 
-from .. import boards
+from ..boards import inventory
 from ..config import profiles
 from ..common.errors import UsageError
 
@@ -24,7 +24,7 @@ def allowed_roles(ctx):
     return found
 
 
-HELP_MAX = boards.NOTE_MAX
+HELP_MAX = inventory.NOTE_MAX
 
 
 def _check_help(meaning):
@@ -49,7 +49,7 @@ def _not_of_the_project(ctx, role, what):
 def add_role(ctx, role, meaning=""):
     """Define a role in the profile of this run, with what it means (may be empty). What it means is the user's own
     text, as a note: it never goes to the log, only that the role was added."""
-    boards.check_name(role, "role")
+    inventory.check_name(role, "role")
     meaning = (meaning or "").strip()
     _check_help(meaning)
     _not_of_the_project(ctx, role, "it is defined")

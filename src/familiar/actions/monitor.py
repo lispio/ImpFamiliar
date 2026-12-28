@@ -15,8 +15,8 @@ connects again, maybe on another port, while the action still works with it.
 import time
 from dataclasses import replace
 
-from .. import boards, project
-from ..boards import monitor as serial_monitor, ports
+from ..project import fill
+from ..boards import monitor as serial_monitor, ports, usb
 from ..common import runner
 from ..common.errors import FamiliarError, UsageError
 from . import board, history, running
@@ -31,7 +31,7 @@ def reset_warnings(how):
         return ["--reset: familiar restarts the board right after it opens the port: what runs on the board stops, "
                 "and the monitor shows its start from the first line."]
     if how is not None:
-        return [f"--reset: familiar restarts the board with {project.show(list(how))} before it opens the port: what "
+        return [f"--reset: familiar restarts the board with {fill.show(list(how))} before it opens the port: what "
                 "runs on the board stops (the first lines of its start may be missed)."]
     return []
 
@@ -57,7 +57,7 @@ def _wait_for(ctx, chosen, baud, limit, ends):
             continue
         if until is not None and now >= until:
             return "disconnected", why, None
-        port, was_there = boards.find_again(chosen.port, chosen.board), there
+        port, was_there = usb.find_again(chosen.port, chosen.board), there
         there, pause = port is not None, RECONNECT_POLL_S
         if port is None:
             why = ""

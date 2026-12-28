@@ -4,11 +4,13 @@
 import shlex
 from pathlib import Path
 
-from .. import config, context, history, project
+from ..archive import store
+from ..project import fill
 from ..common import paths
 from ..common.errors import ConfigError, FamiliarError, UsageError
-from ..config import profiles, starter, trust as trusted_files
-from ..history import pipelines as pipeline_history
+from ..config import profiles, reading, schema, starter, trust as trusted_files, writing
+from ..history import board_history, pipelines as pipeline_history
+from ..utils import context
 
 
 def check(ctx):
@@ -27,9 +29,16 @@ def check(ctx):
         if proj and proj.pipelines else None,
         "paths": {name: {"path": str(folder), "from": proj.paths_from[name]} for name, folder in proj.paths.items()}
         if proj else None,
-        "user_paths": {name: {"path": str(folder or paths.data_dir()), "from": "user config" if folder else "default"}
-                       for name, folder in (("save", ctx.save_folder), ("history", ctx.history_folder))},
+        "user_paths": {name: {"path": str(folder or default_folder(name)),
+                              "from": "user config" if folder else "default"}
+                       for name, folder in (("save", ctx.save_folder), ("history", ctx.history_folder),
+                                            ("archive", ctx.archive_folder))},
     }
+
+
+def default_folder(name):
+    """The folder of save, history or archive when the user configuration names none."""
+    return store.default_folder() if name == "archive" else paths.data_dir()
 
 
 def check_lines(data):
@@ -56,25 +65,25 @@ def check_lines(data):
 
 
 def set_path(ctx, name, folder=None, clear=False):
-    """The folder of the saved outputs (save) or of the histories (history) in the user configuration, so for every
-    profile, for the next run (folder None and clear: the default again). The folder must be there; it is stored
-    absolute. No file is moved: left is the histories that stay in the folder of before. The log names the folder
-    only with --debug."""
+    """The folder of the saved outputs (save), of the histories (history) or of the kept builds (archive) in the user
+    configuration, so for every profile, for the next run (folder None and clear: the default again). The folder
+    must be there; it is stored absolute. No file is moved: left is the histories that stay in the folder of
+    before (the builds of the archive stay too). The log names the folder only with --debug."""
     if clear == (folder is not None):
         raise UsageError("give a FOLDER, or --clear")
     if folder is not None:
         folder = Path(folder).expanduser().resolve()
         if not folder.is_dir():
             raise UsageError(f"{folder}: no such folder")
-    before = {"save": ctx.save_folder, "history": ctx.history_folder}[name]
-    config.set_value(context.user_file(), "user", name, "folder", str(folder) if folder else None)
+    before = {"save": ctx.save_folder, "history": ctx.history_folder, "archive": ctx.archive_folder}[name]
+    writing.set_value(context.user_file(), "user", name, "folder", str(folder) if folder else None)
     ctx.log.info("config path %s: %s", "set" if folder else "cleared", name)
     if folder:
         ctx.log.debug("config path %s = %s", name, folder)
     left = []
     if name == "history" and (folder or paths.data_dir()) != (before or paths.data_dir()):
-        left = [str(file) for file in (history.path(before), pipeline_history.path(before)) if file.is_file()]
-    return {"name": name, "path": str(folder or paths.data_dir()), "from": "user config" if folder else "default",
+        left = [str(file) for file in (board_history.path(before), pipeline_history.path(before)) if file.is_file()]
+    return {"name": name, "path": str(folder or default_folder(name)), "from": "user config" if folder else "default",
             "file": str(context.user_file()), "left": left}
 
 
@@ -100,9 +109,9 @@ def init(ctx, folder=None):
     folder = (ctx.cwd / Path(folder or ".").expanduser()).resolve()
     if not folder.is_dir():
         raise UsageError(f"{folder}: no such folder")
-    path = folder / config.PROJECT_FILE
+    path = folder / schema.PROJECT_FILE
     named = ctx.profile_data.get("profile", {}).get("config")
-    before = config.find_project_file(folder)
+    before = reading.find_project_file(folder)
     try:
         with path.open("x", encoding="utf-8") as f:  # x: only a new file, also not through a link
             f.write(starter.text(folder.name))
@@ -134,7 +143,7 @@ def command_lines(proj):
     for command in proj.commands.values():
         marks = [m for m, on in (("shell", command.shell), ("low priority", command.low_priority)) if on]
         lines.append(f"  {command.name}{' (' + ', '.join(marks) + ')' if marks else ''}:")
-        lines.extend(f"    {project.show(step)}" for step in command.steps)
+        lines.extend(f"    {fill.show(step)}" for step in command.steps)
     if not proj.commands:
         lines.append("  (none)")
     return lines

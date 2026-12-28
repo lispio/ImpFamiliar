@@ -10,7 +10,8 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 
-from familiar import actions, boards  # noqa: E402
+from familiar import actions  # noqa: E402
+from familiar.boards import inventory  # noqa: E402
 from familiar.common import log  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.common import OutputsScreen, ProfileScreen  # noqa: E402
@@ -603,7 +604,7 @@ def test_a_new_path_without_a_project_and_a_wrong_one_comes_back_as_typed(open_c
     async def scenario(app, pilot):
         await from_menu(app, pilot, "paths")
         await until(pilot, lambda: isinstance(app.screen, PathsScreen))
-        assert [f.name for f in app.screen.folders] == ["save", "history"]
+        assert [f.name for f in app.screen.folders] == ["save", "history", "archive"]
         await change_path(app, pilot, None, str(home / "nope"))
         await until(pilot, lambda: any("no such folder" in m for m in app.notified))
         await until(pilot, lambda: isinstance(app.screen, PathScreen))
@@ -668,7 +669,8 @@ wiring = "headless.txt"
 def library(home):
     """A project with one device and its modules, and three boards; only desk has a role."""
     (home / "work" / "familiar.toml").write_text(LIBRARY_PROJECT)
-    boards.save({name: boards.Board(name, "xiao-esp32c6", f"SECRET-{name}") for name in ("xiao-1", "xiao-2", "desk")})
+    inventory.save({name: inventory.Board(name, "xiao-esp32c6", f"SECRET-{name}")
+                    for name in ("xiao-1", "xiao-2", "desk")})
     profiles.ensure_default()
     profiles.set_role("default", "desk", "sample")
 

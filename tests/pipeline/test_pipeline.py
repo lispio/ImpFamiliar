@@ -6,7 +6,9 @@ from dataclasses import replace
 
 import pytest
 
-from familiar import actions, boards, project
+from familiar import actions
+from familiar.boards import inventory, usb
+from familiar.project import loading
 from familiar.common.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError, FamiliarError,
                                     UsageError)
 from familiar.config import profiles, trust
@@ -72,7 +74,7 @@ def test_a_dry_run_as_json(capfd, lab):
 
 def test_the_details_need_no_board(open_ctx, lab):
     lab.clear()
-    data = actions.pipeline.details(open_ctx(), "check")
+    data = actions.pipeline.listing.details(open_ctx(), "check")
     assert data["steps"][2]["steps"] == [["echo", "flash", "small", "{port}"]] and data["steps"][2]["role"] == "node"
     assert data["help"] == "the whole check" and all(step["problem"] is None for step in data["steps"])
 
@@ -139,14 +141,14 @@ def test_a_last_monitor_without_an_end_is_for_one_board(open_ctx, lab, home):
 
 
 def test_a_board_with_several_ports_needs_one_set_for_the_monitor(open_ctx, lab, home):
-    lab[:] = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
+    lab[:] = [usb.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
               for n in range(3)]
-    nordic = boards.Board("nordic", "nrf", "000960000001")
-    boards.save({"nordic": nordic})
+    nordic = inventory.Board("nordic", "nrf", "000960000001")
+    inventory.save({"nordic": nordic})
     profiles.set_role("default", "nordic", "hub")
     write(home, 'monitor = true, role = "hub"')
     assert "nordic has several ports and none is set for the monitor" in plan(open_ctx())["problems"][0]
-    boards.save({"nordic": replace(nordic, monitor_port="04")})
+    inventory.save({"nordic": replace(nordic, monitor_port="04")})
     data = plan(open_ctx())
     assert data["problems"] == [] and data["steps"][0]["boards"][0]["port"] == "/dev/ttyACM2"
 
@@ -163,8 +165,8 @@ def test_the_plan_shows_probe_and_not_the_identifier(open_ctx, lab, home):
 
 
 def test_a_step_with_probe_needs_the_main_device_of_a_board_with_a_linked_one(open_ctx, lab, home):
-    boards.save({"desk": boards.Board("desk", "esp", DESK.serial, monitor_port="uart/00",
-                                      links=(boards.Link("uart", UART.vid, UART.pid),))})
+    inventory.save({"desk": inventory.Board("desk", "esp", DESK.serial, monitor_port="uart/00",
+                                            links=(inventory.Link("uart", UART.vid, UART.pid),))})
     write(home, 'run = "swd", role = "node"')
     (home / "work" / "familiar.toml").write_text(
         LAB + '\n[[commands]]\nname = "swd"\nboard = true\nrun = ["echo", "{probe}", "{port}"]\n')
@@ -226,17 +228,17 @@ def test_the_configuration_check_and_the_doctor_tell_about_the_file(capfd, lab, 
 def test_a_wrong_step_is_an_error_when_the_file_is_read(home, step, message):
     write(home, step)
     with pytest.raises(ConfigError) as e:
-        project.load(home / "work" / "familiar.toml")
+        loading.load(home / "work" / "familiar.toml")
     assert "pipeline 'check' step 1: " in str(e.value) and message in str(e.value)
 
 
 @pytest.mark.parametrize("step", ['monitor = true, role = "node"', 'run = "follow"'])
 def test_what_never_ends_needs_a_duration_unless_it_is_the_last_step(home, step):
     write(home, 'run = "test"', step)
-    project.load(home / "work" / "familiar.toml")
+    loading.load(home / "work" / "familiar.toml")
     write(home, step, 'run = "test"')
     with pytest.raises(ConfigError, match="step 1: duration is required"):
-        project.load(home / "work" / "familiar.toml")
+        loading.load(home / "work" / "familiar.toml")
 
 
 @pytest.mark.parametrize("text, message", [
@@ -301,23 +303,23 @@ def test_pipelines_in_the_project_configuration_say_where_they_belong(capfd, hom
 def test_a_wrong_group_is_an_error_when_the_file_is_read(home, step, message):
     write(home, step)
     with pytest.raises(ConfigError) as e:
-        project.load(home / "work" / "familiar.toml")
+        loading.load(home / "work" / "familiar.toml")
     assert "pipeline 'check' step 1" in str(e.value) and message in str(e.value)
 
 
 def test_a_monitor_in_a_group_needs_a_duration_unless_the_group_is_the_last_step(home):
     group = 'parallel = [{ run = "test" }, { monitor = true, role = "node" }]'
     write(home, 'run = "test"', group)
-    project.load(home / "work" / "familiar.toml")
+    loading.load(home / "work" / "familiar.toml")
     write(home, group, 'run = "test"')
     with pytest.raises(ConfigError, match="step 1, parallel 2: duration is required"):
-        project.load(home / "work" / "familiar.toml")
+        loading.load(home / "work" / "familiar.toml")
 
 
 def test_a_delay_of_a_group_comes_before_those_of_its_steps(home):
     write(home, 'run = "test", delay = "2m"',
           'delay = "5s", parallel = [{ run = "test" }, { run = "test", delay = "1m" }]')
-    steps = project.load(home / "work" / "familiar.toml").pipelines.by_name["check"].steps
+    steps = loading.load(home / "work" / "familiar.toml").pipelines.by_name["check"].steps
     assert [(step.number, step.delay) for step in steps] == [(1, "2m"), (2, "5s"), (2, "65s")]
 
 
@@ -340,7 +342,7 @@ def test_a_board_is_in_one_step_of_a_group_only(open_ctx, two, home):
 def test_saved_is_an_argument_of_its_own(home):
     write(home, 'run = "test", save = true', 'script = "report", args = ["--log={saved}"]')
     with pytest.raises(ConfigError, match="step 2: args: {saved} must be an argument of its own"):
-        project.load(home / "work" / "familiar.toml")
+        loading.load(home / "work" / "familiar.toml")
 
 
 # --- a new pipeline ---------------------------------------------------------------------------------------------------
@@ -358,7 +360,7 @@ def test_a_new_pipeline_is_added_and_the_rest_of_the_file_stays(capfd, lab, home
                          "--step", NEW_GROUP, "--step", '{ run = "test", args = ["{builds}/a b", "ż\\\\"] }')
     assert code == EXIT_OK and "pipeline 'both' added" in out
     assert path.read_text().startswith(before + "\n")
-    found = project.load(home / "work" / "familiar.toml").pipelines.by_name
+    found = loading.load(home / "work" / "familiar.toml").pipelines.by_name
     assert list(found) == ["check", "both"] and found["both"].help == 'a "quoted" [help]'
     steps = found["both"].steps
     assert [(s.label(), s.number, s.parallel, s.delay) for s in steps] == [
@@ -405,14 +407,14 @@ def test_the_first_pipeline_makes_the_file_after_a_yes(open_ctx, lab, home):
     own.write_text(without)
     steps = [{"run": "build", "variant": "small"}]
     with pytest.raises(UsageError, match="does not name it"):  # it is there: whose it is, familiar does not know
-        actions.pipeline.create(open_ctx(), "new", steps)
+        actions.pipeline.listing.create(open_ctx(), "new", steps)
     path.unlink()
     with pytest.raises(FamiliarError, match="nothing was written"):
-        actions.pipeline.create(open_ctx(False), "new", steps)
+        actions.pipeline.listing.create(open_ctx(False), "new", steps)
     assert not path.exists() and own.read_text() == without
     ctx = open_ctx(True)
-    assert actions.pipeline.create(ctx, "new", steps)["new_file"]
-    proj = project.load(own)
+    assert actions.pipeline.listing.create(ctx, "new", steps)["new_file"]
+    proj = loading.load(own)
     assert list(proj.pipelines.by_name) == ["new"] and proj.pipelines.project == "Lab"
     assert "# a comment" in own.read_text()
 
@@ -420,13 +422,13 @@ def test_the_first_pipeline_makes_the_file_after_a_yes(open_ctx, lab, home):
 def test_familiar_asks_about_the_file_changed_by_a_new_pipeline(open_ctx, lab):
     ctx = trusted(open_ctx)
     assert trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
-    actions.pipeline.create(ctx, "new", [{"run": "test"}])
+    actions.pipeline.listing.create(ctx, "new", [{"run": "test"}])
     assert not trust.is_trusted(ctx.profile, ctx.project.pipelines.path)
 
 
 def test_the_choices_for_a_step(open_ctx, lab):
     profiles.set_extra_roles("default", "desk", ["hub"])
-    found = actions.pipeline.choices(open_ctx())
+    found = actions.pipeline.listing.choices(open_ctx())
     commands = {c["name"]: c for c in found["commands"]}
     assert commands["flash"]["board"] and not commands["build"]["board"] and commands["test"]["args"]
     assert commands["flash"]["variants"] == [{"name": "small", "role": "node"}, {"name": "plain", "role": None}]

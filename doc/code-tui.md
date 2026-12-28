@@ -6,10 +6,22 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui
 ```
 
+## tui.start
+
+```{eval-rst}
+.. automodule:: familiar.tui.start
+```
+
 ## tui.app
 
 ```{eval-rst}
 .. automodule:: familiar.tui.app
+```
+
+### tui.app.application
+
+```{eval-rst}
+.. automodule:: familiar.tui.app.application
 ```
 
 ### tui.app.details

@@ -8,7 +8,10 @@ functions next to it (lines, summary, ...), for the command line and partly for 
 
 Safety lives here, so no view can skip it: trust in the project configuration, the warning and the yes before an
 action that interrupts a board, the "user action" lines in the log, no secrets in the log.
+
+Every module of the actions is imported here, so a view reaches each one as familiar.actions.NAME.
 """
 
-from . import board, command, config, doctor, history, library, monitor, output, pipeline  # noqa: F401
+from . import archive, board, command, config, doctor, history, library, monitor, output  # noqa: F401
 from . import pipeline_history, profile, project, role, run, running, script  # noqa: F401
+from .pipeline import execution, listing, planning  # noqa: F401

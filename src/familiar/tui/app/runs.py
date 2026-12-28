@@ -5,7 +5,8 @@ quit."""
 import shlex
 from pathlib import Path
 
-from ... import actions, project
+from ... import actions
+from ...project import fill
 from ...common import runner
 from ...common.errors import FamiliarError
 from ..dialogs.common import OptionsScreen
@@ -66,17 +67,17 @@ class Runs:
         title = f"pipeline {name}"
 
         def action(ctx):
-            planned = actions.pipeline.plan(ctx, name)
+            planned = actions.pipeline.planning.plan(ctx, name)
             if dry:
-                data = actions.pipeline.dry_run(ctx, planned)
+                data = actions.pipeline.planning.dry_run(ctx, planned)
                 out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
-                for line in actions.pipeline.lines(data):
+                for line in actions.pipeline.planning.lines(data):
                     out.line(line)
                 return out, "error" if data["problems"] else "ok"
 
             def run():
-                result = actions.pipeline.run(ctx, planned)
-                for line in actions.pipeline.summary(result):
+                result = actions.pipeline.execution.run(ctx, planned)
+                for line in actions.pipeline.execution.summary(result):
                     ctx.ui.output.line(line)
                 return runner.Result(result["status"])
 
@@ -126,7 +127,7 @@ class Runs:
     def _dry_output(self, ctx, title, where, steps):
         """What would run, in a new tile; (its TabOutput, state). From the worker of the action."""
         out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
-        for line in [f"in {where}:"] + [f"  {project.show(step)}" for step in steps]:
+        for line in [f"in {where}:"] + [f"  {fill.show(step)}" for step in steps]:
             out.line(line)
         return out, "ok"
 

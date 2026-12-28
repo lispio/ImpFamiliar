@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from familiar import boards
-from familiar.cli import main
+from familiar.boards import inventory
+from familiar.cli.main import main
 from familiar.common.errors import EXIT_OK, EXIT_USAGE
 from familiar.config import profiles
 
@@ -41,8 +41,8 @@ def library(home):
     (garden / "familiar.toml").write_text(GARDEN)
     profiles.ensure_default()
     profiles.create("garden", garden)
-    boards.save({"xiao-1": boards.Board("xiao-1", "xiao-esp32c6", "SECRET-ID-1", "the one with the red wire"),
-                 "spare": boards.Board("spare", "xiao-esp32c6", "SECRET-ID-2")})
+    inventory.save({"xiao-1": inventory.Board("xiao-1", "xiao-esp32c6", "SECRET-ID-1", "the one with the red wire"),
+                    "spare": inventory.Board("spare", "xiao-esp32c6", "SECRET-ID-2")})
     with profiles.path_of("garden").open("a") as f:
         f.write('\n[roles]\nxiao-1 = "node"\n\n[extra_roles]\nxiao-1 = ["hub"]\n')
     return home

@@ -11,8 +11,8 @@ from .history import LAST, project_name, time_text
 
 
 def add(ctx, result, began, run_id, parent=None):
-    """Write the result of a pipeline down (actions.pipeline.run); parent: the id of the run it was a step of. As the
-    history of the boards, it never stops the work: when it cannot be written, a warning."""
+    """Write the result of a pipeline down (actions.pipeline.execution.run); parent: the id of the run it was a step of.
+    As the history of the boards, it never stops the work: when it cannot be written, a warning."""
     steps = [dict(row, result=row["status"], saved=Path(row["saved"]).name if row["saved"] else None)
              for row in result["steps"]]
     run = {"run": run_id, "parent": parent, "time": began, "profile": ctx.profile, "project": project_name(ctx),

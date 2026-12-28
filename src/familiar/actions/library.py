@@ -8,10 +8,10 @@ file of a project or of a profile that cannot be read is a problem to show; the 
 
 from pathlib import Path
 
-from .. import boards, config, project
+from ..boards import inventory
 from ..common.errors import ConfigError, UsageError
-from ..config import profiles
-from ..project import card as cards
+from ..config import profiles, reading
+from ..project import card as cards, loading
 from . import history
 from .project import _columns, _row
 
@@ -29,7 +29,7 @@ def _project_file(settings):
     folder = Path(settings["project"])
     if not folder.is_dir():
         raise ConfigError(f"{folder}: no such folder")
-    return config.find_project_file(folder)
+    return reading.find_project_file(folder)
 
 
 def _read(ctx):
@@ -47,7 +47,7 @@ def _read(ctx):
             if path:
                 key = path.resolve()
                 if key not in projects:
-                    projects[key] = project.load(path, data.get("paths"))
+                    projects[key] = loading.load(path, data.get("paths"))
                 proj = proj or projects[key]
         except ConfigError as e:
             problems.append(f"profile {name}: {e}")
@@ -56,7 +56,7 @@ def _read(ctx):
 
 
 def _boards(ctx, found):
-    collection = boards.load()
+    collection = inventory.load()
     latest = history.latest(ctx, list(collection))
     rows = []
     for board in sorted(collection.values(), key=lambda b: b.name.casefold()):

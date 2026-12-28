@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ... import boards
+from ...boards import usb
 from ...common import runner
 from ...common.errors import ConfigError, FamiliarError
 from ...history.journal import now
@@ -45,7 +45,7 @@ def _port_now(ctx, target):
     itself: the same port. None when it does not come back in time, or the user stops the pipeline."""
     deadline = time.monotonic() + PORT_WAIT_S
     while not ctx.ui.stop.is_set():
-        port = boards.find_again(target.port, target.board)
+        port = usb.find_again(target.port, target.board)
         if port is not None:
             return port
         if time.monotonic() >= deadline:

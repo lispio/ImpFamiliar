@@ -3,12 +3,11 @@
 
 from dataclasses import dataclass, replace
 
-from ... import boards, project
-from ...boards import pick
+from ...boards import inventory, pick, usb
 from ...common.errors import FamiliarError, UsageError
 from ...common.template import expand
 from ...config import profiles
-from ...project import pipeline
+from ...project import fill, pipeline
 from .. import board, config, script
 
 
@@ -75,15 +74,15 @@ def _connected(ctx, collection, wanted):
     """{name of a board: its ports}. wanted: the names the pipeline may use. A board
     that does not present itself is asked about once, not at every step; only when it may be one of those."""
     known_types, found, unsure = board.types(ctx), {}, []
-    for ports in boards.connected(known_types, collection):
-        known = boards.board_of(ports[0], collection)
+    for ports in usb.connected(known_types, collection):
+        known = usb.board_of(ports[0], collection)
         if known is not None:
             found[known.name] = ports
         else:
             unsure.append(ports)
     for ports in unsure:
         port = ports[0]
-        names = [b.name for b in boards.candidates(port, collection, known_types)
+        names = [b.name for b in usb.candidates(port, collection, known_types)
                  if b.name in wanted and b.name not in found]
         if not names:
             continue
@@ -97,7 +96,7 @@ def _connected(ctx, collection, wanted):
 def _command(proj, step):
     """(the command of a step with run, its variant or None); (None, None) for the other steps."""
     command = proj.commands[step.name] if step.kind == "run" else None
-    return command, project.choose_variant(proj, command, step.variant) if command else None
+    return command, fill.choose_variant(proj, command, step.variant) if command else None
 
 
 def _arguments(proj, step, saved=None):
@@ -105,7 +104,7 @@ def _arguments(proj, step, saved=None):
     not known yet, so it stays as it is."""
     if step.args is None:
         return None
-    values, found = project.values_for(proj, *_command(proj, step)), []
+    values, found = fill.values_for(proj, *_command(proj, step)), []
     for argument in step.args:
         if argument == pipeline.SAVED:
             found += [argument] if saved is None else saved
@@ -126,7 +125,7 @@ def _commands(ctx, proj, step, target=None, saved=None, shown=False):
     values = target.values(shown) if target else None
     if target is None and step.role:  # not known which board: its values stay as they are written
         values = {"port": "{port}", "board": "{board}", "role": step.role, "probe": "{probe}"}
-    return project.resolve(proj, command, variant, values, args)
+    return fill.resolve(proj, command, variant, values, args)
 
 
 def _endless(proj, step):
@@ -138,12 +137,12 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
     """The PlannedStep of a step on a board: the boards that fit it, or why it cannot run."""
     fitting = [b for b in collection.values() if _fits(b.name, step, roles, extra)]
     known_types, command = board.types(ctx), proj.commands[step.name] if step.kind == "run" else None
-    on_port = command is None or project.uses(command, "port")  # None: the monitor
-    ports = {b.name: boards.monitor_port(connected[b.name], b, known_types) for b in fitting if b.name in connected}
-    no_port = [boards.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
+    on_port = command is None or fill.uses(command, "port")  # None: the monitor
+    ports = {b.name: usb.monitor_port(connected[b.name], b, known_types) for b in fitting if b.name in connected}
+    no_port = [usb.why_no_port(connected[b.name], b, known_types)[0] for b in fitting
                if on_port and b.name in ports and ports[b.name] is None]
     targets = tuple(pick.Target(ports[b.name] or connected[b.name][0], b, step.role, roles.get(b.name),
-                                tuple(extra.get(b.name, [])), boards.main_device(connected[b.name]))
+                                tuple(extra.get(b.name, [])), usb.main_device(connected[b.name]))
                     for b in fitting if b.name in connected)
     missing = tuple(b.name for b in fitting if b.name not in connected)
     no_probe = [why for why in (board.no_probe(command, t) for t in targets) if why] if command else []
@@ -203,7 +202,7 @@ def plan(ctx, name):
     problems, so the whole list can be shown all the same."""
     proj = config.need_project(ctx)
     found = _find(ctx, proj, name)
-    collection, roles, extra = boards.load(), profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
+    collection, roles, extra = inventory.load(), profiles.roles(ctx.profile), profiles.extra_roles(ctx.profile)
     on_board = [s for s in pipeline.leaves(found.steps) if s.role]
     wanted = {b for b in collection if any(_fits(b, s, roles, extra) for s in on_board)}
     connected = _connected(ctx, collection, wanted) if on_board else {}
@@ -258,10 +257,10 @@ def lines(data):
     for place, step in numbered(data["steps"]):
         indent = "   " * place.count(".")
         found.append(f"{indent}{place}. {heading(step)}")
-        found += [f"{indent}     {project.show(command)}" for command in step["steps"]]
+        found += [f"{indent}     {fill.show(command)}" for command in step["steps"]]
         for row in step["boards"]:
             found.append(f"{indent}     {row['board']}  {row['port']}")
-            found += [f"{indent}       {project.show(command)}" for command in row["steps"]]
+            found += [f"{indent}       {fill.show(command)}" for command in row["steps"]]
         found += [f"{indent}     {name}  not connected: skipped" for name in step["not_connected"]]
         if step["problem"] and not any(row["problem"] for row in step["inner"] or []):  # else it is under that one
             found.append(f"{indent}     problem: {step['problem']}")

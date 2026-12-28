@@ -77,7 +77,7 @@ def lines_of(items):
 class WhatScreen(Dialog):
     """What a step does, a tab for each kind: a command, the monitor, a script or another pipeline. Left and Right
     change the tab, Up and Down the row; dismissed with (kind, name) (Enter, a click), or None (Esc). choices: from
-    actions.pipeline.choices."""
+    actions.pipeline.listing.choices."""
 
     BINDINGS = [Binding("left", "tab(-1)", "Tab before", show=False),
                 Binding("right", "tab(1)", "Next tab", show=False)]

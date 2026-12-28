@@ -28,7 +28,7 @@ class Details:
     def show_pipeline(self, name):
         """What the steps of the pipeline run, and its history in this project."""
         try:
-            data = actions.pipeline.details(self.ctx, name)
+            data = actions.pipeline.listing.details(self.ctx, name)
             runs = actions.pipeline_history.show(self.ctx, name, last=None)
         except FamiliarError as e:
             self._tell("pipeline details", e)

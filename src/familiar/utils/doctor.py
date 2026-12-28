@@ -15,11 +15,11 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import boards, project
-from .common.errors import ConfigError
-from .common.template import expand
-from .config import profiles, trust
-from .project import card, pipeline
+from ..boards import catalog, inventory, usb
+from ..common.errors import ConfigError
+from ..common.template import expand
+from ..config import profiles, trust
+from ..project import card, fill, pipeline
 
 STATUSES = ("ok", "info", "warning", "problem")
 # A program is checked, not run: board values stand in for the ones a board would give.
@@ -88,8 +88,8 @@ def _programs(proj):
         if command.shell:
             shell.append(command.name)
             continue
-        for variant in project.variants_of(proj, command):
-            values = project.values_for(proj, command, variant, _BOARD_STAND_INS if command.board else None)
+        for variant in fill.variants_of(proj, command):
+            values = fill.values_for(proj, command, variant, _BOARD_STAND_INS if command.board else None)
             for step in command.steps:
                 who = used.setdefault(expand(step[0], values), [])
                 if f"command '{command.name}'" not in who:
@@ -182,14 +182,14 @@ def check_boards(ctx, found_ports, types, collection):
     for board in collection.values():
         if board.type not in types:
             found.append(Finding("boards", "warning", f"board {board.name}: its type '{board.type}' is not defined",
-                                 f"write the type in {boards.types_path()}, or familiar board remove {board.name}"))
+                                 f"write the type in {catalog.types_path()}, or familiar board remove {board.name}"))
     roles = profiles.roles(ctx.profile)
     allowed = set(ctx.project.roles if ctx.project is not None else {}) | set(profiles.defined_roles(ctx.profile))
-    for port, *_ in boards.connected(types, collection):
-        board = boards.board_of(port, collection)
-        if board is None and not boards.types_of(port, types):
+    for port, *_ in usb.connected(types, collection):
+        board = usb.board_of(port, collection)
+        if board is None and not usb.types_of(port, types):
             found.append(Finding("boards", "warning", f"{port.device}: no board type for USB {port.vid}:{port.pid}",
-                                 f"write a type for it in {boards.types_path()}"))
+                                 f"write a type for it in {catalog.types_path()}"))
         elif board is not None and allowed and board.name not in roles:
             found.append(Finding("boards", "info", f"board {board.name} has no role in profile {ctx.profile}",
                                  f"familiar board role {board.name} ROLE"))
@@ -227,8 +227,8 @@ def run(ctx):
     found += check_configuration(ctx)
     found += check_trust(ctx)
     try:
-        types = boards.all_types(ctx.project)
-        collection = boards.load()
+        types = catalog.all_types(ctx.project)
+        collection = inventory.load()
     except ConfigError as e:
         found.append(Finding("boards", "problem", str(e), "fix the file at the line it names"))
         types, collection = {}, {}
@@ -238,7 +238,7 @@ def run(ctx):
     if any(f.status == "problem" for f in found if f.check == "python"):
         found.append(Finding("ports", "info", "serial ports and boards not checked: pyserial is missing"))
         return found
-    found_ports = boards.scan()
+    found_ports = usb.scan()
     found += check_ports(found_ports)
     found += check_boards(ctx, found_ports, types, collection)
     return found

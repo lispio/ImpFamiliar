@@ -6,9 +6,10 @@ import stat
 
 import pytest
 
-from familiar import actions, boards, history
-from familiar.boards import monitor as serial_monitor, ports
-from familiar.cli import main
+from familiar import actions
+from familiar.history import board_history
+from familiar.boards import inventory, monitor as serial_monitor, ports, usb
+from familiar.cli.main import main
 from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 from familiar.config import profiles
 
@@ -58,9 +59,9 @@ run = ["true"]
 def lab(home, monkeypatch):
     """The project, desk connected and in the collection; nothing in the history yet."""
     (home / "work" / "familiar.toml").write_text(LAB)
-    monkeypatch.setattr(boards, "scan", lambda: [ESP])
+    monkeypatch.setattr(usb, "scan", lambda: [ESP])
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp", ESP_ID, "a secret note")})
+    inventory.save({"desk": inventory.Board("desk", "esp", ESP_ID, "a secret note")})
     return home
 
 
@@ -71,7 +72,7 @@ def cli(capfd, *argv):
 
 
 def events():
-    found, wrong = history.read()
+    found, wrong = board_history.read()
     assert wrong == 0
     return found
 
@@ -81,7 +82,7 @@ def test_a_run_on_a_board_is_written_down_with_its_result(capfd, lab):
     assert cli(capfd, "run", "bad", "--yes", "--", "my argument")[0] == EXIT_FAILED
     cli(capfd, "run", "build", "--yes")  # not on a board: not here
     flash, bad = events()
-    assert tuple(flash) == history.FIELDS  # every field, always
+    assert tuple(flash) == board_history.FIELDS  # every field, always
     assert (flash["event"], flash["board"], flash["command"], flash["variant"]) == ("run", "desk", "flash", "small")
     assert (flash["result"], flash["exit_code"], flash["project"], flash["profile"]) == ("ok", 0, "Lab", "default")
     assert (bad["result"], bad["exit_code"], bad["variant"], bad["pipeline"]) == ("failed", 7, None, None)
@@ -96,9 +97,9 @@ def test_a_program_that_is_not_there_is_a_failed_run(capfd, lab):
 def test_nothing_private_is_in_the_file_and_only_the_user_reads_it(capfd, lab, home):
     cli(capfd, "run", "bad", "--yes", "--", "my argument")
     cli(capfd, "board", "note", "desk", "another note")
-    text = history.path().read_text()
+    text = board_history.path().read_text()
     assert not any(part in text for part in (ESP_ID, "note", "my argument", str(home), "/dev/"))
-    assert stat.S_IMODE(history.path().stat().st_mode) == 0o600
+    assert stat.S_IMODE(board_history.path().stat().st_mode) == 0o600
 
 
 def test_the_monitor_and_identify_are_written_down(open_ctx, lab, monkeypatch):
@@ -169,7 +170,7 @@ def test_the_folder_of_the_history_is_in_the_user_configuration(capfd, lab, home
     user = home / "config" / "familiar" / "config.toml"
     user.write_text(f'[familiar]\nformat = "v1"\n\n[history]\nfolder = "{home / "mine"}"\n')
     cli(capfd, "run", "flash", "small", "--yes")
-    assert (home / "mine" / history.FILE).is_file() and not history.path().exists()
+    assert (home / "mine" / board_history.FILE).is_file() and not board_history.path().exists()
     assert "flash small" in cli(capfd, "board", "history", "desk")[1]
     assert "last run: flash small" in cli(capfd, "board", "list")[1]
     user.write_text('[familiar]\nformat = "v1"\n\n[history]\nfolder = "mine"\n')
@@ -184,7 +185,7 @@ def test_a_board_without_a_history(capfd, lab):
 
 def test_lines_that_are_not_events_are_skipped_and_told_about(capfd, lab):
     cli(capfd, "run", "flash", "small", "--yes")
-    with history.path().open("a") as f:
+    with board_history.path().open("a") as f:
         f.write('half a li\n{"schema": 2, "event": "run", "board": "desk", "time": "2030-01-01T00:00:00+00:00"}\n[]\n')
     code, out, err = cli(capfd, "board", "history", "desk")
     assert code == EXIT_OK and out.count("\n") == 1 and "warning: 3 line(s) of" in err
@@ -194,6 +195,6 @@ def test_a_history_that_cannot_be_written_does_not_stop_the_work(capfd, lab, mon
     def full(event, board, **values):
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(history, "add", full)
+    monkeypatch.setattr(board_history, "add", full)
     code, out, err = cli(capfd, "run", "flash", "small", "--yes")
     assert code == EXIT_OK and "warning: the history of the boards cannot be written" in err

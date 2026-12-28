@@ -7,7 +7,7 @@ import asyncio
 from textual.widgets import Button, DataTable
 
 from familiar.common.errors import UsageError
-from familiar.tui.app import FamiliarApp
+from familiar.tui.app.application import FamiliarApp
 from familiar.tui.dialogs.board import BoardScreen
 from familiar.tui.dialogs.common import OptionsScreen
 from familiar.tui.menu import MENUS, MenuScreen

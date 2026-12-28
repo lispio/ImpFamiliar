@@ -6,7 +6,7 @@ import os
 import shutil
 from datetime import datetime
 
-from .. import project
+from ..project import fill, loading
 from ..common.errors import ConfigError, FamiliarError, UsageError
 from . import config
 
@@ -60,7 +60,7 @@ def outputs(proj, command, variants=None):
         variants = [None]
     rows = []
     for variant in variants:
-        path = project.output_path(proj, command, variant)
+        path = fill.output_path(proj, command, variant)
         if os.path.lexists(path):
             rows.append({"command": command.name, "variant": variant.name if variant else None, "path": path,
                          "size": size(path), "modified": time_text(path.lstat().st_mtime)})
@@ -95,7 +95,7 @@ def plan_remove(ctx, command=None, variants=(), all_=False):
         if chosen.variant is None:
             raise UsageError(f"command '{chosen.name}' takes no variant")
         for name in variants:
-            project.choose_variant(proj, chosen, name)  # an unknown name is an error
+            fill.choose_variant(proj, chosen, name)  # an unknown name is an error
         rows = outputs(proj, chosen, variants)
         missing = set(variants) - {r["variant"] for r in rows}
         for name in sorted(missing):
@@ -115,7 +115,7 @@ def remove(ctx, rows, yes=False):
     real = dataclasses.replace(proj, builds=proj.builds.resolve())  # links in the way are followed for the check
     for row in rows:
         path = row["path"]
-        problem = project.output_problem(real, path.parent.resolve() / path.name)
+        problem = loading.output_problem(real, path.parent.resolve() / path.name)
         if problem:
             raise ConfigError(f"{shown(proj, path)}: an output {problem}: nothing was removed")
     total = sum(r["size"] for r in rows)

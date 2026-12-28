@@ -6,6 +6,12 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions
 ```
 
+## actions.archive
+
+```{eval-rst}
+.. automodule:: familiar.actions.archive
+```
+
 ## actions.board
 
 ```{eval-rst}
@@ -58,6 +64,12 @@ The package `familiar.actions`.
 
 ```{eval-rst}
 .. automodule:: familiar.actions.pipeline
+```
+
+### actions.pipeline.listing
+
+```{eval-rst}
+.. automodule:: familiar.actions.pipeline.listing
 ```
 
 ### actions.pipeline.planning

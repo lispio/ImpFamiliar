@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The pipelines in the TUI: the rows of their panel and of their steps, the details and the history as Sections."""
 
-from .. import actions, project
+from .. import actions
+from ..project import fill
 from .info import Row, Section
 
 RUNS_SHOWN = 100  # runs in a tab of a history; the command line shows as many as it is asked for
@@ -9,7 +10,7 @@ _COLOURS = {"ok": "ok", "failed": "problem"}
 
 
 def pipeline_rows(rows):
-    """The rows of the panel Pipelines (actions.pipeline.list_all): (name, last run, help), a key for each."""
+    """The rows of the panel Pipelines (actions.pipeline.listing.list_all): (name, last run, help), a key for each."""
     found = []
     for row in rows:
         last = row["last_run"]
@@ -34,11 +35,11 @@ def run_rows(runs, with_name):
 
 
 def pipeline_sections(data, runs):
-    """The details of a pipeline (actions.pipeline.details): its steps with what each runs, and its history."""
+    """The details of a pipeline (actions.pipeline.listing.details): its steps with what each runs, and its history."""
     steps = [Row("help", data["help"] or None), Row("file", data["file"])]
-    for place, step in actions.pipeline.numbered(data["steps"]):
-        what = actions.pipeline.heading(step)
-        under = [project.show(command) for command in step["steps"]] + (
+    for place, step in actions.pipeline.planning.numbered(data["steps"]):
+        what = actions.pipeline.planning.heading(step)
+        under = [fill.show(command) for command in step["steps"]] + (
             [f"problem: {step['problem']}"] if step["problem"] else [])
         steps.append(Row(f"{place}.", what, "\n".join(under) or None, "problem" if step["problem"] else None))
     return [Section("Steps", tuple(steps)), Section("History", run_rows(runs, with_name=False))]

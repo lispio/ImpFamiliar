@@ -3,7 +3,7 @@
 
 from pathlib import Path
 
-from .. import project
+from ..project import loading, model
 from ..config import profiles
 from ..common.errors import UsageError
 
@@ -46,16 +46,16 @@ def set_path(ctx, name, folder=None, clear=False):
     """A folder of [paths] in the profile of this run, e.g. scripts = ~/dev/scripts: over the one of the project
     configuration ({scripts} in its commands), for the next run (folder None and clear: taken away). The folder must
     be there; it is stored absolute. The log names the path, the folder only with --debug."""
-    if not project.KEY.fullmatch(name) or name in project.BUILTINS + project.BOARD_VALUES:
+    if not model.KEY.fullmatch(name) or name in model.BUILTINS + model.BOARD_VALUES:
         raise UsageError(f"invalid path name '{name}': lowercase letters, digits and _, not one of "
-                         f"{', '.join(project.BUILTINS + project.BOARD_VALUES)}")
+                         f"{', '.join(model.BUILTINS + model.BOARD_VALUES)}")
     if clear == (folder is not None):
         raise UsageError("give a FOLDER, or --clear")
     if folder is not None:
         folder = Path(folder).expanduser().resolve()
         if not folder.is_dir():
             raise UsageError(f"{folder}: no such folder")
-        if name == "builds" and project.holds_home(folder):
+        if name == "builds" and loading.holds_home(folder):
             raise UsageError(f"{folder} is / or holds your home folder: give a folder for the builds only")
         folder = str(folder)
     profiles.set_path(ctx.profile, name, folder)

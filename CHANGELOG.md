@@ -44,6 +44,10 @@ command line does. Described in [getting started](doc/getting-started.md).
   configuration; `familiar config path save|history FOLDER` / `--clear`.
 - The documentation as a site, with a description of the code (the extra `[docs]`).
 - The example `examples/zephyr-samples`: the card of the project, notes and a pipeline.
+- **The archive of the builds:** a command with `archive_flash` (the files to flash) or `archive_info` (the files that
+  say how it was built) keeps every build, whatever its result: the copies, `build.log` and `build.json`, in
+  `~/.local/share/familiar/archive/`, 25 of each role and variant. `familiar archive info`;
+  `familiar config path archive FOLDER` / `--clear`.
 
 In the TUI:
 
@@ -96,7 +100,8 @@ In the TUI:
 - familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
   of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe`.
-- familiar 0.0.3 also refuses a command with `{probe}`, a board type with `monitor_port` or `serial_port`, and a
+- familiar 0.0.3 also refuses a command with `archive_flash` or `archive_info`, a user configuration with
+  `[archive]`, a command with `{probe}`, a board type with `monitor_port` or `serial_port`, and a
   `boards.toml` in which a port was set or a device linked.
 
 ### Known limitations

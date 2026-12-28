@@ -6,11 +6,12 @@ import json
 
 import pytest
 
-from familiar import boards, doctor
-from familiar.cli import main
+from familiar.boards import catalog, inventory, usb
+from familiar.cli.main import main
 from familiar.common import log
 from familiar.common.errors import EXIT_FAILED, EXIT_OK
 from familiar.config import profiles
+from familiar.utils import doctor
 
 from data import CH, ESP
 
@@ -66,7 +67,7 @@ def lab(home, monkeypatch):
     """The project. The list is what is connected, nothing at first: a test adds to it."""
     (home / "work" / "familiar.toml").write_text(LAB)
     connected = []
-    monkeypatch.setattr(boards, "scan", lambda: list(connected))
+    monkeypatch.setattr(usb, "scan", lambda: list(connected))
     return connected
 
 
@@ -92,7 +93,7 @@ def tool(home, name, executable=True):
 
 
 def test_without_a_project_everything_is_fine(capfd, home, monkeypatch):
-    monkeypatch.setattr(boards, "scan", lambda: [])
+    monkeypatch.setattr(usb, "scan", lambda: [])
     code, out, err = cli(capfd, "doctor")
     assert code == EXIT_OK and out.splitlines()[-1] == "all OK"
     assert "info     no project configuration" in out and "info     no USB serial port connected" in out
@@ -153,7 +154,7 @@ def test_only_warnings_do_not_fail_the_run(capfd, lab, home):
 def test_ports_and_boards(capfd, lab, home, monkeypatch):
     lab += [ESP, CH]
     monkeypatch.setattr(doctor, "_accessible", lambda device: device != "/dev/ttyUSB0")
-    boards.save({"desk": boards.Board("desk", "esp", ESP.serial), "old": boards.Board("old", "gone", "x")})
+    inventory.save({"desk": inventory.Board("desk", "esp", ESP.serial), "old": inventory.Board("old", "gone", "x")})
     rows = findings(capfd)
     assert ("problem", "no access to /dev/ttyUSB0") in of(rows, "ports")
     hint = [r["hint"] for r in rows if r["message"] == "no access to /dev/ttyUSB0"][0]
@@ -168,12 +169,13 @@ def test_ports_and_boards(capfd, lab, home, monkeypatch):
 
 def test_a_linked_device_needs_no_type(capfd, lab, home):
     lab += [ESP, CH]
-    boards.save({"desk": boards.Board("desk", "esp", ESP.serial, links=(boards.Link("uart", CH.vid, CH.pid),))})
+    inventory.save({"desk": inventory.Board("desk", "esp", ESP.serial,
+                                            links=(inventory.Link("uart", CH.vid, CH.pid),))})
     assert not any("no board type" in message for _, message in of(findings(capfd), "boards"))
 
 
 def test_roles_the_project_does_not_have_are_warned_about(capfd, lab, home):
-    boards.save({"desk": boards.Board("desk", "esp", ESP.serial)})
+    inventory.save({"desk": inventory.Board("desk", "esp", ESP.serial)})
     profiles.ensure_default()
     profiles.set_role("default", "desk", "nexus")
     profiles.set_extra_roles("default", "desk", ["probe"])
@@ -185,7 +187,7 @@ def test_roles_the_project_does_not_have_are_warned_about(capfd, lab, home):
 
 
 def test_an_invalid_board_types_file_is_a_problem_not_a_stop(capfd, lab, home):
-    path = boards.types_path()
+    path = catalog.types_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('[familiar]\nformat = "v1"\n[[types]]\nname = "x"\n')
     code, out, err = cli(capfd, "doctor")

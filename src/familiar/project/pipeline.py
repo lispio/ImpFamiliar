@@ -73,11 +73,11 @@ from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 
-from .. import config
 from ..common import runner
 from ..common.errors import UsageError
 from ..common.template import placeholders
-from ..config import fail, known, named
+from ..config import reading, schema, writing
+from ..config.validate import fail, known, named
 from . import card
 
 SAVED = "{saved}"  # in args: the files saved by the last step before that saves
@@ -317,7 +317,7 @@ def load(project, name, values):
     if problem:
         fail(project.path, "[project]", f"pipelines: {problem}")
     path = (project.folder / name).resolve()
-    data = config.load(path, "pipelines")
+    data = reading.load(path, "pipelines")
     owner = data.get("project", {}).get("name", "")
     if not owner.strip() or not owner.isprintable():
         fail(path, "[project]", "name is required: the name of the project these pipelines are of, one line of text")
@@ -341,16 +341,16 @@ def read_step(text):
 
 def head_text(name):
     """The start of a new file of pipelines; name: of the project."""
-    return (f"[familiar]\nformat = {config.toml_string(config.FORMAT_TEXT)}\n\n"
-            f"[project]\nname = {config.toml_string(name)}\n")
+    return (f"[familiar]\nformat = {writing.toml_string(schema.FORMAT_TEXT)}\n\n"
+            f"[project]\nname = {writing.toml_string(name)}\n")
 
 
 def added(project, path, text, values, name, about, steps):
     """The text to put at the end of text, the file path of the pipelines of the project, for one more pipeline; steps:
     entries, as read_step gives them; values: as in load. All of it is checked first, as when the file is read."""
     entry = {"name": name} | ({"help": about} if about else {}) | {"steps": steps}
-    return config.new_entry(path, text, "pipelines", "pipelines", entry,
-                            lambda entries: _parse(path, entries, project, values))
+    return writing.new_entry(path, text, "pipelines", "pipelines", entry,
+                             lambda entries: _parse(path, entries, project, values))
 
 
 def name_problem(project):

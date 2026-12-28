@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """familiar doctor: is the environment ready? It changes nothing and runs no program."""
 
-from .. import doctor as checks
+from ..utils import doctor as checks
 
 
 def check(ctx):
-    """The findings (familiar.doctor.Finding), each ok, info, warning or problem; the counts go to the log."""
+    """The findings (familiar.utils.doctor.Finding), each ok, info, warning or problem; the counts go to the log."""
     found = checks.run(ctx)
     problems = sum(f.status == "problem" for f in found)
     warnings = sum(f.status == "warning" for f in found)

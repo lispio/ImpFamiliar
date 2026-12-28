@@ -14,8 +14,9 @@ from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
-from .. import actions, project
-from ..boards import NO_PORT
+from .. import actions
+from ..project import fill
+from ..boards.usb import NO_PORT
 from .info import Row, Section
 
 
@@ -400,7 +401,7 @@ def script_rows(folders, recent):
 
 def script_details(row, planned):
     """The details of a script: what it does, its file, what runs and where (actions.script.plan, no arguments)."""
-    return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", project.show(planned.step)),
+    return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", fill.show(planned.step)),
             Row("in", planned.cwd)]
 
 

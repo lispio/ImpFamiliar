@@ -8,8 +8,8 @@ from dataclasses import replace
 import pytest
 import serial
 
-from familiar import actions, boards
-from familiar.boards import monitor as serial_monitor, ports
+from familiar import actions
+from familiar.boards import inventory, monitor as serial_monitor, ports, usb
 from familiar.common import log
 from familiar.common.errors import ConfigError, FamiliarError, UsageError
 from familiar.config import profiles, trust
@@ -306,7 +306,7 @@ def connected(monkeypatch, home):
     """The ports familiar sees (put in place of the real ones), in a project with board types and roles."""
     (home / "work" / "familiar.toml").write_text(BOARD_PROJECT)
     ports = []
-    monkeypatch.setattr(boards, "scan", lambda: list(ports))
+    monkeypatch.setattr(usb, "scan", lambda: list(ports))
     return ports
 
 
@@ -332,9 +332,9 @@ def test_a_note_is_written_shown_kept_by_a_rename_and_never_logged(open_ctx, con
     assert actions.board.set_note(ctx, "desk", "  secret 1234 socket  ") == {"name": "desk", "note": "secret 1234 socket"}
     assert actions.board.list_all(ctx)[0]["note"] == "secret 1234 socket"
     actions.board.rename(ctx, "desk", "bench")
-    assert boards.load()["bench"].note == "secret 1234 socket"
+    assert inventory.load()["bench"].note == "secret 1234 socket"
     assert actions.board.set_note(ctx, "bench", clear=True) == {"name": "bench", "note": None}
-    assert boards.load()["bench"].note == ""
+    assert inventory.load()["bench"].note == ""
     assert "board note changed: desk" in _log(ctx) and "board note cleared: bench" in _log(ctx)
     assert "secret 1234" not in _log(ctx)
 
@@ -378,7 +378,7 @@ def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connect
     connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
     ctx = open_ctx()
     assert actions.board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb"}
-    assert boards.load()["desk"].id == ESP_ID
+    assert inventory.load()["desk"].id == ESP_ID
     assert "board added: desk (esp32c6-usb)" in _log(ctx) and ESP_ID not in _log(ctx)  # no identifier without --debug
 
 
@@ -395,7 +395,7 @@ def test_add_says_what_is_missing(open_ctx, connected, ports, kwargs, error):
     connected.extend(ports)
     with pytest.raises(UsageError, match=error):
         actions.board.add(open_ctx(), "desk", **kwargs)
-    assert boards.load() == {}
+    assert inventory.load() == {}
 
 
 def test_a_board_is_added_once_and_a_name_like_an_id_is_warned_about(open_ctx, connected):
@@ -497,8 +497,8 @@ def test_roles_are_added_in_the_profile_beside_those_of_the_project(open_ctx, co
 
 
 def test_without_a_project_a_role_defined_in_the_profile_limits_the_names(open_ctx, home, monkeypatch):
-    monkeypatch.setattr(boards, "scan", lambda: [ESP])
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    monkeypatch.setattr(usb, "scan", lambda: [ESP])
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID)})
     ctx = open_ctx()
     assert actions.board.set_role(ctx, "desk", "anything")["role"] == "anything"  # none defined: any name
     actions.role.add_role(ctx, "hub")
@@ -517,7 +517,7 @@ def test_remove_asks_and_a_no_keeps_the_board_and_its_role(open_ctx, connected):
     with pytest.raises(FamiliarError, match="board 'desk' was not removed"):
         actions.board.remove(ctx, "desk")
     assert ctx.ui.asked == [("Remove board 'desk' from the collection, with its roles in every profile?", [])]
-    assert "desk" in boards.load() and actions.board.role_of(ctx, "desk") == "nexus"
+    assert "desk" in inventory.load() and actions.board.role_of(ctx, "desk") == "nexus"
 
 
 def test_remove_after_a_yes_takes_the_roles_too(open_ctx, connected):
@@ -526,7 +526,7 @@ def test_remove_after_a_yes_takes_the_roles_too(open_ctx, connected):
     actions.board.add(ctx, "desk")
     actions.board.set_role(ctx, "desk", "nexus")
     assert actions.board.remove(ctx, "desk") == {"name": "desk"}
-    assert boards.load() == {} and actions.board.role_of(ctx, "desk") is None
+    assert inventory.load() == {} and actions.board.role_of(ctx, "desk") is None
 
 
 def test_a_damaged_profile_stops_a_rename_and_a_remove_before_anything_changes(open_ctx, connected):
@@ -540,7 +540,7 @@ def test_a_damaged_profile_stops_a_rename_and_a_remove_before_anything_changes(o
         actions.board.rename(ctx, "desk", "hub")
     with pytest.raises(ConfigError, match="invalid TOML"):
         actions.board.remove(ctx, "desk")
-    assert list(boards.load()) == ["desk"] and actions.board.role_of(ctx, "desk") == "nexus"
+    assert list(inventory.load()) == ["desk"] and actions.board.role_of(ctx, "desk") == "nexus"
 
 
 def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connected):
@@ -548,7 +548,7 @@ def test_the_board_type_is_the_one_that_fits_or_the_one_named(open_ctx, connecte
     assert actions.board.type_for(known, ESP, None).name == "esp32c6-usb"
     assert actions.board.type_for(known, ESP, "ch340").name == "ch340"
     with pytest.raises(UsageError, match="no board type for USB 0403:6001"):
-        actions.board.type_for(known, boards.Port("/dev/ttyUSB1", "0403", "6001", "X", None), None)
+        actions.board.type_for(known, usb.Port("/dev/ttyUSB1", "0403", "6001", "X", None), None)
     assert [r["name"] for r in actions.board.type_rows(open_ctx())] == ["esp32c6-usb", "ch340"]
 
 
@@ -559,9 +559,9 @@ def lab(monkeypatch, home):
     """The project RUN_PROJECT (data.py), with the board desk (role nexus) connected on a free port; nothing is built
     yet."""
     (home / "work" / "familiar.toml").write_text(RUN_PROJECT)
-    monkeypatch.setattr(boards, "scan", lambda: [ESP])
+    monkeypatch.setattr(usb, "scan", lambda: [ESP])
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID)})
     profiles.ensure_default()  # as the first run of familiar does: the role goes into this profile
     profiles.set_role("default", "desk", "nexus")
     return home / "work"
@@ -747,9 +747,9 @@ def bench(monkeypatch, home):
     """A board that does not present itself (CH, type ch340 with read_id and a reset command) and the board desk
     (ESP, reset "rts"), on free ports."""
     (home / "work" / "familiar.toml").write_text(READ_ID_PROJECT)
-    monkeypatch.setattr(boards, "scan", lambda: [ESP, CH])
+    monkeypatch.setattr(usb, "scan", lambda: [ESP, CH])
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID)})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID)})
     return home / "work"
 
 
@@ -882,7 +882,7 @@ def leaves(bench, monkeypatch, serial_port):
     next one of looks (the last one stays). When it is back, it writes "two" and goes away no more."""
     def make(*looks, port=ESP):
         looks = [[port], *looks]  # the first: the board is chosen
-        monkeypatch.setattr(boards, "scan", lambda: looks.pop(0) if len(looks) > 1 else looks[0])
+        monkeypatch.setattr(usb, "scan", lambda: looks.pop(0) if len(looks) > 1 else looks[0])
         back = _Leaving(serial_port, b"two\n")
         back.read = lambda size: back.pieces.pop(0) if back.pieces else b""
         opened = [_Leaving(serial_port, b"one\n"), back]

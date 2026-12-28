@@ -5,7 +5,8 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from .. import boards, history
+from ..boards import inventory
+from ..history import board_history, journal
 from ..common.errors import FamiliarError, UsageError
 from .config import need_project
 
@@ -20,7 +21,8 @@ def project_name(ctx):
 def add(ctx, event, board, **values):
     """Write an event down. The history never stops the work: when it cannot be written, a warning."""
     try:
-        history.add(event, board, folder=ctx.history_folder, profile=ctx.profile, project=project_name(ctx), **values)
+        board_history.add(event, board, folder=ctx.history_folder, profile=ctx.profile, project=project_name(ctx),
+                          **values)
     except OSError as e:
         ctx.ui.notice(f"warning: the history of the boards cannot be written ({e.strerror}): {event} of {board} is not "
                       "in it")
@@ -36,7 +38,7 @@ def use(ctx, event, target, **values):
     if target is None or target.board is None:
         yield outcome
         return
-    began, clock = history.now(), time.monotonic()
+    began, clock = journal.now(), time.monotonic()
     try:
         yield outcome
     finally:
@@ -46,10 +48,10 @@ def use(ctx, event, target, **values):
 
 def _read(ctx):
     try:
-        events, wrong = history.read(ctx.history_folder)
+        events, wrong = board_history.read(ctx.history_folder)
     except OSError as e:
         raise FamiliarError(f"the history of the boards cannot be read ({e.strerror}): "
-                            f"{history.path(ctx.history_folder)}") from None
+                            f"{board_history.path(ctx.history_folder)}") from None
     return events, wrong
 
 
@@ -62,10 +64,10 @@ def show(ctx, name=None, last=LAST, this_project=False):
         raise UsageError("--last must be a positive number, e.g. 50")
     events, wrong = _read(ctx)
     if wrong:
-        ctx.ui.notice(f"warning: {wrong} line(s) of {history.path(ctx.history_folder)} are not understood and not "
-                      "shown")
-    found = history.of_board(events, name) if name else events[::-1]
-    if name and not found and name not in boards.load():
+        ctx.ui.notice(f"warning: {wrong} line(s) of {board_history.path(ctx.history_folder)} are not understood and "
+                      "not shown")
+    found = board_history.of_board(events, name) if name else events[::-1]
+    if name and not found and name not in inventory.load():
         raise UsageError(f"no board '{name}' in the collection, nor in the history; see: familiar board list --all")
     if this_project:
         found = [event for event in found if event["project"] == project_name(ctx)]
@@ -76,13 +78,13 @@ def latest(ctx, names):
     """{board: (its last run, when it was used last)}: the event or None, the time or None. For the list of boards: a
     history that cannot be read is an empty one there."""
     try:
-        events, _ = history.read(ctx.history_folder)
+        events, _ = board_history.read(ctx.history_folder)
     except OSError:
         events = []
     found = {}
     for name in names:
-        own = history.of_board(events, name)
-        used = next((e for e in own if e["event"] in history.USES), None)
+        own = board_history.of_board(events, name)
+        used = next((e for e in own if e["event"] in board_history.USES), None)
         found[name] = (next((e for e in own if e["event"] == "run"), None), used and used["time"])
     return found
 

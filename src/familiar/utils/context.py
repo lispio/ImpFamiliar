@@ -6,10 +6,10 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import config, project
-from .common import log, paths, runner, ui
-from .common.errors import ConfigError, UsageError
-from .config import profiles
+from ..project import loading, model
+from ..common import log, paths, runner, ui
+from ..common.errors import ConfigError, UsageError
+from ..config import profiles, reading, schema
 
 USER_FILE = "config.toml"
 WARN_AFTER = "24h"
@@ -36,7 +36,7 @@ class Context:
     profile_data: dict
     user: dict
     user_path: Path | None  # None: no config.toml, the defaults are used
-    project: project.Project | None
+    project: model.Project | None
     project_path: Path | None  # None: no project configuration
     log: object
     json: bool  # the CLI's --json: results as JSON
@@ -50,6 +50,7 @@ class Context:
     mode: str = MODES[0]  # [familiar] mode of the user configuration
     reconnect: str = ""  # [monitor] reconnect: how long a monitor that connects again waits, e.g. "10s"; "": no limit
     boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
+    archive_folder: Path | None = None  # [archive] folder: where the builds are kept; None: the default one
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -63,8 +64,8 @@ def user_file():
 def _user_config():
     path = user_file()
     if not path.is_file():
-        return {"familiar": {"format": config.FORMAT_TEXT}}, None
-    return config.load(path, "user"), path
+        return {"familiar": {"format": schema.FORMAT_TEXT}}, None
+    return reading.load(path, "user"), path
 
 
 def _project_path(flag, profile_data, cwd):
@@ -80,7 +81,7 @@ def _project_path(flag, profile_data, cwd):
         if not path.is_file():
             raise ConfigError(f"{path}: no such file (config in the profile)")
         return path
-    return config.find_project_file(cwd)
+    return reading.find_project_file(cwd)
 
 
 def _mode(user, user_path):
@@ -116,7 +117,7 @@ def _warn_after(user, user_path):
 
 
 def _folder(user, user_path, table):
-    """folder of a table ([save], [history]) as a Path (~ expanded), or None when it is not set."""
+    """folder of a table ([save], [history], [archive]) as a Path (~ expanded), or None when it is not set."""
     text = user.get(table, {}).get("folder")
     if text is None:
         return None
@@ -173,7 +174,7 @@ def open_context(options, environ=None, cwd=None):
     profile_data = profiles.load(name)
     project_path = _project_path(options.config, profile_data, cwd)
     flag_paths = parse_path_flags(options.path_flags)
-    project_def = (project.load(project_path, profile_data.get("paths"), flag_paths, cwd) if project_path
+    project_def = (loading.load(project_path, profile_data.get("paths"), flag_paths, cwd) if project_path
                    else None)
     max_kib, backups = _log_settings(user, user_path)
     warn_after = _warn_after(user, user_path)
@@ -182,4 +183,5 @@ def open_context(options, environ=None, cwd=None):
     logger = log.open_log(name, max_kib, backups, options.debug)
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
                    options.debug, warn_after, save_folder, history_folder, flag_paths, cwd, mode=mode,
-                   reconnect=reconnect, boards_refresh=boards_refresh)
+                   reconnect=reconnect, boards_refresh=boards_refresh,
+                   archive_folder=_folder(user, user_path, "archive"))

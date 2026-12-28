@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from familiar.actions import running
-from familiar.cli import main
+from familiar.cli.main import main
 from familiar.common import log, paths, runner
 from familiar.common.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
                                     UsageError)
