@@ -242,10 +242,12 @@ def pipeline_run(ctx, args):
     if not args.dry_run:
         if ctx.json:
             ctx.ui.keep_stdout()
-        result = actions.act_pipeline.execution.run(ctx, planned, args.yes)
+        result = actions.act_pipeline.execution.run(ctx, planned, args.yes, args.tag)
         ctx.emit(result, "\n".join(actions.act_pipeline.execution.summary(result)))
         return _exit_code(result["status"])
-    data = actions.act_pipeline.planning.dry_run(ctx, planned)
+    for warning in actions.act_pipeline.execution.check_tag(args.tag):
+        ctx.ui.notice(warning)
+    data = dict(actions.act_pipeline.planning.dry_run(ctx, planned), tag=args.tag or None)
     ctx.emit(data, "\n".join(actions.act_pipeline.planning.lines(data)))
     if data["problems"]:
         ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
@@ -656,6 +658,8 @@ COMMANDS = (
     Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
         Param("name", "the pipeline", metavar="NAME"),
         Param("--dry-run", "show what would run and on which boards, run nothing", type=bool),
+        Param("--tag", "the tag of the run and of every build it keeps, e.g. v0.1.0; without it: none",
+              metavar="TAG"),
         Param("--yes", "answer yes: trust new or changed files, and what the steps do to the boards (for scripts)",
               type=bool),
     )),

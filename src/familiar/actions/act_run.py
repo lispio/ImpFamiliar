@@ -177,12 +177,15 @@ def warnings_of(ctx, command, variant, on_board):
     return warnings
 
 
-def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, pipeline=None):
+def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, pipeline=None, run_folder=None,
+        log=None, built=None):
     """Run a planned command: the file it needs must be there, the project trusted, and what it does to a board
     said and agreed to first; save: the file of --save ("" for a new one, None without); pipeline: the name of the
-    one it is a step of, which has asked about the trust and the board before its first step. A command with
-    archive_flash or archive_info keeps its build in the archive, whatever the result (actions.act_archive); one
-    that flashes a build of the archive (planned.build) keeps none, and its warnings are asked about first. The
+    one it is a step of, which has asked about the trust, the archive and the board before its first step. A command
+    with archive_flash or archive_info keeps its build in the archive, whatever the result (actions.act_archive);
+    in a pipeline in the folder of its run (run_folder; None: the run is not kept, nor the build). One that flashes
+    a build of the archive (planned.build) keeps none, and its warnings are asked about first. log: the log of the
+    step of a pipeline, open, which gets the output too; built: a list the ID of the build kept is added to. The
     runner.Result."""
     proj = act_config.need_project(ctx)
     command, variant, on_board, kept = planned.command, planned.variant, planned.target, planned.build
@@ -199,7 +202,8 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     for warning in planned.tag_warnings:  # a name only: said, not asked about
         ctx.ui.notice(warning)
         ctx.log.warning("archive: %s", warning)
-    keep = kept is None and act_archive.keeps(command) and act_archive.check(ctx, planned.label, yes)
+    keep = kept is None and act_archive.keeps(command) and (
+        act_archive.check(ctx, planned.label, yes) if pipeline is None else run_folder is not None)
     if on_board is None and from_archive:
         if not ctx.ui.confirm(f"Run {planned.label} all the same?", from_archive, yes):
             ctx.log.info("not done: %s (the user said no)", planned.label)
@@ -220,7 +224,9 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     steps = planned.steps  # never planned.shown
     build = result = None
     try:
-        build = act_archive.start(ctx, planned) if keep else None
+        build = act_archive.start(ctx, planned, run_folder if pipeline else None) if keep else None
+        if build is not None and built is not None:
+            built.append(build.name)
         ctx.log.info("run: %s (%d step%s)%s", planned.label, len(steps), "" if len(steps) == 1 else "s",
                      ", from the archive" if kept else "")
         if kept:
@@ -229,7 +235,7 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
                              variant=variant.name if variant else None, build=kept.id if kept else None,
                              pipeline=pipeline) as outcome:
             result = runner.run(steps, proj.workdir, command.shell, command.low_priority,
-                                act_archive.output(save_file, build), duration, ctx.ui.output, ctx.ui.stop,
+                                act_archive.output(save_file, build, log), duration, ctx.ui.output, ctx.ui.stop,
                                 ctx.ui.direct)
             outcome.update(result=result.status, exit_code=result.code)
     finally:

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Running a planned pipeline (familiar.actions.act_pipeline.planning): the question before its first step, its
-steps one after another, what is parallel at once, and how it ended (summary)."""
+steps one after another, what is parallel at once, and how it ended (summary). Every run is kept in the archive
+(actions.act_pipeline_archive): the builds of its steps, the log of every other step, run.json."""
 
 import threading
 import time
@@ -9,12 +10,14 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from ...archive import tags
 from ...boards import usb
 from ...common import runner
 from ...common.errors import ConfigError, FamiliarError
 from ...history.journal import now
 from ...project import pipeline
-from .. import act_board, act_config, act_monitor, act_pipeline_history, act_running, act_script
+from .. import act_archive, act_board, act_config, act_monitor, act_pipeline_archive, act_pipeline_history
+from .. import act_running, act_script
 from .. import act_run as command_run
 from ..act_pipeline_history import seconds_text
 from .planning import PlannedStep, _arguments, _command, _commands, _data, _endless, lines, numbered
@@ -54,10 +57,11 @@ def _port_now(ctx, target):
     return None
 
 
-def _run_step(ctx, proj, name, step, target, saved, save, yes):
+def _run_step(ctx, proj, name, step, target, saved, save, yes, kept=None, place="", row=None, tag=None):
     """Run a step (on one board, when it has boards); how it ended: "ok", "failed", "stopped" (it took longer than its
     duration), "interrupted" or "disconnected". name: of the pipeline; saved: the files for {saved}; save: its own
-    file or None."""
+    file or None; kept: the run in the archive (KeptRun; None: not kept), place: of the step, e.g. "2.1"; row: of
+    its result, which gets the name of its log or the ID of its build; tag: of the builds it keeps."""
     if target is not None:
         port = _port_now(ctx, target)
         if port is None:
@@ -66,16 +70,30 @@ def _run_step(ctx, proj, name, step, target, saved, save, yes):
             raise FamiliarError(f"board {target.board.name} is not connected any more")
         target = replace(target, port=port)
     duration = runner.parse_duration(step.duration) if step.duration else None
-    if step.kind == "monitor":
-        status = act_monitor.watch(ctx, reset=step.reset, save=save, duration=duration, duration_text=step.duration,
-                                   yes=yes, chosen=target, pipeline=name)
-    elif step.kind == "script":
-        status = act_script.run(ctx, act_script.plan(ctx, step.name, _arguments(proj, step, saved)), save, duration,
-                                step.duration).status
-    else:
-        planned = command_run.Planned(*_command(proj, step), target, _commands(ctx, proj, step, target, saved),
-                                      step.label())
-        status = command_run.run(ctx, planned, save, duration, step.duration, yes, pipeline=name).status
+    command = _command(proj, step)
+    log, built = None, []
+    if kept is not None and not (command[0] and act_archive.keeps(command[0])):  # a build has its build.log
+        log, name_of_log = act_pipeline_archive.open_log(kept, place, step.label(),
+                                                         target.board.name if target else None)
+        if row is not None:
+            row["log"] = name_of_log
+    try:
+        if step.kind == "monitor":
+            status = act_monitor.watch(ctx, reset=step.reset, save=save, duration=duration,
+                                       duration_text=step.duration, yes=yes, chosen=target, pipeline=name, log=log)
+        elif step.kind == "script":
+            status = act_script.run(ctx, act_script.plan(ctx, step.name, _arguments(proj, step, saved)), save,
+                                    duration, step.duration, log).status
+        else:
+            planned = command_run.Planned(*command, target, _commands(ctx, proj, step, target, saved), step.label(),
+                                          tag=tag)
+            status = command_run.run(ctx, planned, save, duration, step.duration, yes, pipeline=name,
+                                     run_folder=kept.temp if kept else None, log=log, built=built).status
+    finally:
+        if log is not None:
+            log.close()
+        if built and row is not None:
+            row["build"] = built[0]
     if _endless(proj, step) and status == ("stopped" if step.duration else "interrupted"):
         return "ok"  # its only way to end: the time, or the user at the last step
     return status
@@ -95,6 +113,8 @@ class _Run:
     proj: object
     yes: bool  # --yes: every question is answered
     in_use: set  # the boards whose port is used now by something that will be stopped: the user has agreed
+    kept: object = None  # act_pipeline_archive.KeptRun: the run in the archive; None: it is not kept
+    tag: str | None = None  # of the run and of every build it keeps
     files: list = field(default_factory=list)  # given to a step already, maybe not there yet
     lock: object = field(default_factory=threading.Lock)
 
@@ -131,7 +151,7 @@ def _jobs(group, before):
         for n, target in enumerate(p.targets or (None,)):
             row = {"number": p.step.number, "kind": p.step.kind, "name": p.step.name, "variant": p.step.variant,
                    "board": target.board.name if target else None, "status": "not run", "seconds": None, "saved": None,
-                   "inner": None}
+                   "inner": None, "log": None, "build": None}
             jobs.append(_Job(p, target, row, f"{before}{p.step.number}", first=n == 0 or p.step.parallel))
     return jobs
 
@@ -161,7 +181,8 @@ def _do(ctx, run, name, run_id, total, job, saved, yes):
             result, job.saved = _run(ctx, run, job.p.inner, f"{job.place}.", run_id)
             ended, job.row["inner"] = result["status"], result["steps"]
         else:
-            ended = _run_step(ctx, run.proj, name, job.step, job.target, saved, job.save, yes)
+            ended = _run_step(ctx, run.proj, name, job.step, job.target, saved, job.save, yes, run.kept, job.place,
+                              job.row, run.tag)
     except KeyboardInterrupt:  # between the programs: they have their own
         ended = "interrupted"
     except FamiliarError as e:
@@ -242,16 +263,36 @@ def _run(ctx, run, planned, before="", parent=None):
         saved = [file for job in jobs for file in job.saved] or saved
     ctx.log.info("pipeline %s: %s", name, status)
     result = {"pipeline": name, "status": status, "seconds": round(time.monotonic() - began), "steps": rows}
-    act_pipeline_history.add(ctx, result, at, run_id, parent)
+    act_pipeline_history.add(ctx, result, at, run_id, parent,
+                             run.kept.name if run.kept is not None and parent is None else None)
     return result, saved or []
 
 
-def run(ctx, planned, yes=False):
-    """Run a planned pipeline, after the questions about trust and one about its boards (none without a board).
+def _kept_steps(result):
+    """The steps of a run as run.json has them: every one, those of the pipelines it ran too, with their place."""
+    return [{"place": place, "kind": row["kind"], "name": row["name"], "variant": row["variant"], "board": row["board"],
+             "result": row["status"], "seconds": row["seconds"], "log": row["log"], "build": row["build"]}
+            for place, row in numbered(result["steps"])]
+
+
+def check_tag(tag):
+    """The warnings of the tag of a run ("" and None: none): a name git would not take; a control character in it is
+    an error (familiar.archive.tags)."""
+    return tags.check(tag) if tag else []
+
+
+def run(ctx, planned, yes=False, tag=None):
+    """Run a planned pipeline, after the questions about trust and one about its boards (none without a board); a
+    folder of the archive that cannot be used is asked about once, before (actions.act_archive.check). tag: of the
+    run and of every build it keeps ("": none); its warnings are said, not asked about.
     {"pipeline", "status", "seconds", "steps"}; status: "ok", or how the step that ended it did ("failed", "stopped",
     "interrupted"); a step has a row for each of its boards, the ones after the end with the status "not run". The steps
     of a group have the same number; inner: the rows of the pipeline a step has run."""
     proj, name = act_config.need_project(ctx), planned.pipeline.name
+    tag = tag or None
+    for warning in check_tag(tag):
+        ctx.ui.notice(warning)
+        ctx.log.warning("archive: %s", warning)
     if planned.problems:
         raise FamiliarError(f"pipeline {name} did not start: {'; '.join(planned.problems)} "
                             f"(the whole list: familiar pipeline run {name} --dry-run)")
@@ -259,12 +300,20 @@ def run(ctx, planned, yes=False):
         raise ConfigError(f"{proj.path}: workdir {proj.workdir} is not a folder")
     act_config.ensure_trusted(ctx, proj, yes)
     act_config.ensure_pipelines_trusted(ctx, proj, yes)
+    keep = act_archive.check(ctx, f"pipeline {name}", yes, "it")
     warnings, in_use = _warnings(ctx, proj, planned)
     if any(p.targets for p in planned.leaves):
         if not ctx.ui.confirm(f"Run pipeline {name}?", lines(_data(ctx, planned)) + warnings, yes):
             ctx.log.info("not done: pipeline %s (the user said no)", name)
             raise FamiliarError("nothing was done")
-    return _run(ctx, _Run(proj, yes, in_use), planned)[0]
+    kept = act_pipeline_archive.start(ctx, name) if keep else None
+    result = None
+    try:
+        result = _run(ctx, _Run(proj, yes, in_use, kept, tag), planned)[0]
+    finally:
+        if kept is not None:  # also of a run that ended with an error of familiar: what it did is there
+            act_pipeline_archive.finish(ctx, name, kept, result, _kept_steps(result) if result else [], tag)
+    return result
 
 
 def summary(result):

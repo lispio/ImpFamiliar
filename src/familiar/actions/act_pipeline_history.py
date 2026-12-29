@@ -10,13 +10,14 @@ from .act_config import need_project
 from .act_history import LAST, project_name, time_text
 
 
-def add(ctx, result, began, run_id, parent=None):
+def add(ctx, result, began, run_id, parent=None, kept=None):
     """Write the result of a pipeline down (actions.act_pipeline.execution.run); parent: the id of the run it was a
-    step of. As the history of the boards, it never stops the work: when it cannot be written, a warning."""
+    step of; kept: the ID of the run in the archive. As the history of the boards, it never stops the work: when it
+    cannot be written, a warning."""
     steps = [dict(row, result=row["status"], saved=Path(row["saved"]).name if row["saved"] else None)
              for row in result["steps"]]
     run = {"run": run_id, "parent": parent, "time": began, "profile": ctx.profile, "project": project_name(ctx),
-           "pipeline": result["pipeline"], "result": result["status"], "seconds": result["seconds"]}
+           "pipeline": result["pipeline"], "result": result["status"], "seconds": result["seconds"], "kept": kept}
     try:
         pipeline_history.add(run, steps, ctx.history_folder)
     except OSError as e:
@@ -81,9 +82,11 @@ def ended_at(run):
 
 
 def lines(found, with_project):
-    """The result of show as lines to read; with_project: say which project and profile each was in."""
+    """The result of show as lines to read; with_project: say which project and profile each was in; the last
+    column: the ID of the run in the archive."""
     table = [(time_text(run["time"]), run["pipeline"], run["result"], seconds_text(run["seconds"]), ended_at(run),
-              f"{run['project']}, profile {run['profile']}" if with_project else "") for run in found]
-    widths = [max((len(row[column]) for row in table), default=0) for column in range(6)]
+              f"{run['project']}, profile {run['profile']}" if with_project else "", run["kept"] or "")
+             for run in found]
+    widths = [max((len(row[column]) for row in table), default=0) for column in range(7)]
     return ["  ".join(f"{cell:>{width}}" if column == 3 else f"{cell:<{width}}"
                       for column, (cell, width) in enumerate(zip(row, widths)) if width).rstrip() for row in table]

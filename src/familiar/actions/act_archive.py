@@ -48,15 +48,16 @@ def problem(ctx):
     return f"the archive folder {where} {found} ({_where_from(source)})" if found else None
 
 
-def check(ctx, label, yes=False):
-    """Before a command that keeps its build runs: the folder of the archive must be right; one that is not is said,
-    and the user is asked to build without the archive (a no: nothing is done). Whether the build is kept."""
+def check(ctx, label, yes=False, what="its build"):
+    """Before a command that keeps its build runs (or a pipeline: what = "it"): the folder of the archive must be
+    right; one that is not is said, and the user is asked to run without the archive (a no: nothing is done).
+    Whether it is kept."""
     found = problem(ctx)
     if found is None:
         return True
     ctx.log.warning("archive: the folder cannot be used")
     ctx.log.debug("archive: %s", found)
-    if not ctx.ui.confirm(f"Run {label} without keeping its build in the archive?", [f"familiar: {found}"], yes):
+    if not ctx.ui.confirm(f"Run {label} without keeping {what} in the archive?", [f"familiar: {found}"], yes):
         ctx.log.info("not done: %s (no archive, the user said no)", label)
         raise FamiliarError("nothing was done")
     ctx.log.info("archive: %s runs without the archive (the user said yes)", label)
@@ -73,6 +74,7 @@ class Build:
     started: datetime
     began: float  # time.monotonic() at the start
     log: object  # build.log, open
+    in_run: bool = False  # in the folder of a run of a pipeline: kept with it, not over the limit of current
 
 
 def prefix(proj, command, variant):
@@ -85,42 +87,28 @@ def prefix(proj, command, variant):
     return f"{command.variant}.{variant.name}" if sets > 1 else variant.name
 
 
-def start(ctx, planned):
-    """A new build in the archive for a planned run, with build.log open in it."""
+def start(ctx, planned, under=None):
+    """A new build in the archive for a planned run, with build.log open in it; under: the folder of the run of a
+    pipeline it is a step of (its builds are in it)."""
     proj = ctx.project
     variant = planned.variant
-    role = variant.values.get("role") if variant else None
+    role, variant_name = (variant.values.get("role"), variant.name) if variant else (None, None)
     top, _ = folder(ctx)
-    where = store.builds_dir(top, proj.card.name or proj.folder.name, role, variant.name if variant else None)
+    where = (store.run_builds_dir(under, role, variant_name) if under is not None
+             else store.builds_dir(top, proj.card.name or proj.folder.name, role, variant_name))
     try:
         temp, name = snapshot.start(top, where, prefix(proj, planned.command, variant))
     except OSError as e:
         raise FamiliarError(f"the archive folder {top}: the build cannot be written there ({e.strerror}); "
                             "nothing was done") from None
     log = runner.open_save_file(temp / "build.log")
-    return Build(where, temp, name, datetime.now().astimezone(), time.monotonic(), log)
+    return Build(where, temp, name, datetime.now().astimezone(), time.monotonic(), log, under is not None)
 
 
-class Both:
-    """The output of a run to the file of --save and to build.log (the runner only writes and flushes)."""
-
-    def __init__(self, *files):
-        self.files = files
-
-    def write(self, data):
-        for f in self.files:
-            f.write(data)
-
-    def flush(self):
-        for f in self.files:
-            f.flush()
-
-
-def output(save_file, build):
-    """Where the runner saves the output: the file of --save, build.log, both, or None."""
-    if build is None:
-        return save_file
-    return build.log if save_file is None else Both(save_file, build.log)
+def output(save_file, build, log=None):
+    """Where the runner saves the output: the file of --save, build.log, the log of a step of a pipeline, those
+    there are, or None."""
+    return runner.both(save_file, build.log if build else None, log)
 
 
 def _record(ctx, planned, build, result):
@@ -156,7 +144,8 @@ def _steps(planned):
 
 def finish(ctx, planned, build, result):
     """Make the build whole after its run (result: runner.Result, None: it could not be started), and take away the
-    oldest of its role and variant in current over the limit; the user is told where it is. A build that cannot be
+    oldest of its role and variant in current over the limit; the user is told where it is. A build of a run of a
+    pipeline stays with its run: no limit, and its folder is said at the end of the run. A build that cannot be
     written is said, not an error: the run itself has ended as it did."""
     build.log.close()
     flash, info = fill.archive_paths(ctx.project, planned.command, planned.variant)
@@ -168,6 +157,10 @@ def finish(ctx, planned, build, result):
         ctx.log.warning("archive: %s not kept (%s)", planned.label, e.strerror)
         return None
     tagged = f" (tag {planned.tag})" if planned.tag else ""
+    if build.in_run:  # its run is not whole yet: the folder is said at its end
+        ctx.ui.notice(f"{planned.label}: kept with the run of the pipeline{tagged}: build {build.name}")
+        ctx.log.info("archive: %s kept with the run, %s%s", planned.label, record["result"], tagged)
+        return final
     ctx.ui.notice(f"{planned.label}: kept in the archive{tagged}: {final}")
     ctx.log.info("archive: %s kept, %s%s", planned.label, record["result"], tagged)
     ctx.log.debug("archive: %s", final)

@@ -192,16 +192,17 @@ def plan(ctx, name, extra=None):
     return Planned(path, _command_for(path) + extra, cwd, len(extra))
 
 
-def run(ctx, planned, save=None, duration=None, duration_text=None):
-    """Run a planned script; save: the file of --save ("" for a new one, None without); the runner.Result."""
+def run(ctx, planned, save=None, duration=None, duration_text=None, log=None):
+    """Run a planned script; save: the file of --save ("" for a new one, None without); log: the log of the step of
+    a pipeline, open, which gets the output too. The runner.Result."""
     save_file = act_running.open_save(ctx, ("script", planned.path.stem), save, duration, False)
     ctx.log.info("script: %s (%d argument%s)", planned.path.name, planned.arguments,
                  "" if planned.arguments == 1 else "s")
     ctx.log.debug("script path: %s", planned.path)
     _remember(ctx, planned.path)
     try:
-        result = runner.run([planned.step], planned.cwd, save=save_file, duration=duration, out=ctx.ui.output,
-                            stop=ctx.ui.stop, direct=ctx.ui.direct)
+        result = runner.run([planned.step], planned.cwd, save=runner.both(save_file, log), duration=duration,
+                            out=ctx.ui.output, stop=ctx.ui.stop, direct=ctx.ui.direct)
     finally:
         if save_file is not None:
             save_file.close()

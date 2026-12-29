@@ -84,6 +84,12 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions.act_pipeline.execution
 ```
 
+## actions.act_pipeline_archive
+
+```{eval-rst}
+.. automodule:: familiar.actions.act_pipeline_archive
+```
+
 ## actions.act_pipeline_history
 
 ```{eval-rst}

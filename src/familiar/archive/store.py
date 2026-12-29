@@ -15,6 +15,8 @@ LIMIT = 25  # builds of one role and variant in current; the archive itself has 
 CURRENT = "current"  # the last builds, LIMIT of each role and variant
 ARCHIVE = "archive"  # the builds you keep: copies from current, no limit
 PARTS = (CURRENT, ARCHIVE)
+PIPELINES = "pipelines"  # next to builds in each part: the runs of the pipelines, with their own builds
+RUN_PREFIX = "run."  # of the ID of a run of a pipeline, run.NAME-TIME: never taken for the ID of a build
 NO_ROLE = "no-role"
 NO_VARIANT = "no-variant"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -72,6 +74,16 @@ def archive_dir(folder, project):
 def builds_dir(folder, project, role, variant, part=CURRENT):
     """The folder of the builds of one role and variant in a part (not made yet)."""
     return part_dir(folder, project, part) / "builds" / (role or NO_ROLE) / (variant or NO_VARIANT)
+
+
+def pipelines_dir(folder, project, pipeline, part=CURRENT):
+    """The folder of the runs of one pipeline in a part (not made yet)."""
+    return part_dir(folder, project, part) / PIPELINES / pipeline
+
+
+def run_builds_dir(run, role, variant):
+    """The folder of the builds of one role and variant that a run of a pipeline (its folder) made."""
+    return run / "builds" / (role or NO_ROLE) / (variant or NO_VARIANT)
 
 
 def private_dirs(top, folder):

@@ -100,14 +100,15 @@ def _mark_gap(save_file, text):
 
 def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, save=None, duration=None,
           duration_text=None, yes=False, also_extra=False, chosen=None, pipeline=None,
-          reconnect=None):
+          reconnect=None, log=None):
     """Show what the board writes, to ctx.ui.output, until the time is up ("stopped"), a stop ("interrupted") or
     the board goes away ("disconnected"). reset: restart it on purpose with the reset of its type, after a yes;
     save: the file of --save ("" for a new one, None without); also_extra: --extra. chosen: the board, when it is
     chosen already (pick.Target); pipeline: the name of the one this is a step of, which has asked before its first
     step; reconnect: when the board goes away, wait for it and go on: None: no, the monitor ends; a time ("10s"): at
     most that long each time; "": [monitor] reconnect of the user configuration, or no limit. Then it also gives the
-    port to another action of this view (ctx.ui.pause), and goes on after it."""
+    port to another action of this view (ctx.ui.pause), and goes on after it. log: the log of the step of a
+    pipeline, open, which gets what the board writes too."""
     if baud < 1:
         raise UsageError("--baud must be a positive number, e.g. 115200")
     limit_text = reconnect or ctx.reconnect
@@ -127,13 +128,14 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
     if how == "rts":
         serial_monitor.reset_rts(opened)
     save_file = act_running.open_save(ctx, ("monitor", name), save, duration, True)
+    saving = runner.both(save_file, log)
     ctx.ui.notice(f"monitor of {chosen.describe()} on {chosen.port.device}, {baud} baud; {ctx.ui.stop_key} ends it")
     ctx.log.info("monitor: %s", chosen.describe())
     ends, left, why = time.monotonic() + duration if duration else None, duration, ""
     try:
         with act_history.use(ctx, "monitor", chosen, pipeline=pipeline) as outcome:
             while True:
-                status = serial_monitor.run(opened, ctx.ui.output, save_file, left, ctx.ui.stop,
+                status = serial_monitor.run(opened, ctx.ui.output, saving, left, ctx.ui.stop,
                                             ctx.ui.pause if reconnect is not None else None)
                 if status not in ("disconnected", "paused") or reconnect is None:
                     break
@@ -141,7 +143,7 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
                 ctx.ui.release_port(chosen.port.device)
                 ctx.ui.pause.clear()  # after the release: nobody asks for the port any more
                 gone, other = time.monotonic(), ctx.ui.yielded_to()
-                _mark_gap(save_file, f"the port is given to {other}" if other else "the board went away")
+                _mark_gap(saving, f"the port is given to {other}" if other else "the board went away")
                 ctx.ui.waiting(True, _waiting_text(ctx, chosen, limit_text, other))
                 ctx.log.info("monitor: %s: %s", chosen.describe(),
                              f"waiting until {other} ends" if other else "disconnected, waiting for it")
@@ -150,7 +152,7 @@ def watch(ctx, board_name=None, role=None, port=None, baud=115200, reset=False, 
                     why = found
                     break
                 chosen, opened, away = found, again, time.monotonic() - gone
-                _mark_gap(save_file, f"connected again after {away:.1f} s")
+                _mark_gap(saving, f"connected again after {away:.1f} s")
                 ctx.ui.waiting(False, f"monitor: {chosen.describe()} is connected again on {chosen.port.device}, after "
                                       f"{away:.1f} s")
                 ctx.log.info("monitor: %s: connected again after %.1f s", chosen.describe(), away)

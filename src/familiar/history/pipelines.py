@@ -23,6 +23,8 @@ together when the run ends:
     variant      step: the variant of the command
     board        step: the board it was done on
     saved        step: the name of the file its output was saved to, without the folder
+    kept         pipeline: the ID of the run in the archive (run.NAME-TIME), null: not kept, or a run of a pipeline
+                 run by another one (it is in the run of that one)
 
 Never here: arguments, folders, identifiers, the output of the programs. A run that did not start is not here.
 """
@@ -30,8 +32,8 @@ Never here: arguments, folders, identifiers, the output of the programs. A run t
 from .journal import Journal, now  # noqa: F401  (now: for the time a run began)
 
 FIELDS = ("schema", "id", "run", "time", "event", "profile", "project", "pipeline", "result", "seconds", "number",
-          "kind", "name", "variant", "board", "saved", "parent")
-RUN_FIELDS = ("run", "parent", "time", "profile", "project", "pipeline", "result", "seconds")
+          "kind", "name", "variant", "board", "saved", "parent", "kept")
+RUN_FIELDS = ("run", "parent", "time", "profile", "project", "pipeline", "result", "seconds", "kept")
 STEP_FIELDS = ("number", "kind", "name", "variant", "board", "result", "seconds", "saved")
 _journal = Journal("pipeline-history.jsonl", 1, FIELDS, ("run", "time", "event", "pipeline", "result"))
 
@@ -41,7 +43,7 @@ path, read = _journal.path, _journal.read
 def add(run, steps, folder=None):
     """Add a run (RUN_FIELDS) and its steps (STEP_FIELDS); OSError when the file cannot be written."""
     common = {key: run[key] for key in ("run", "parent", "time", "profile", "project", "pipeline")}
-    _journal.add([dict(common, event="pipeline", result=run["result"], seconds=run["seconds"])]
+    _journal.add([dict(common, event="pipeline", result=run["result"], seconds=run["seconds"], kept=run.get("kept"))]
                  + [dict(common, event="step", **{key: step[key] for key in STEP_FIELDS}) for step in steps], folder)
 
 

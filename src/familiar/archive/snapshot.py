@@ -81,6 +81,16 @@ def _copies(files, folder):
     return rows
 
 
+def seal(temp, name, file, record):
+    """Make an entry whole that was written in temp: record with the size of it all goes to file (run.json), then it
+    gets its name. Its folder."""
+    record = dict(record, size=paths.size(temp))
+    paths.write_private(temp / file, json.dumps(record, indent=2) + "\n")
+    final = temp.parent / name
+    os.rename(temp, final)
+    return final
+
+
 def finish(temp, name, record, flash, info):
     """Make a build whole: copies of the files of flash (to files/) and info (to config/), their size and SHA-256 in
     record, the size of it all, build.json; then the build gets its name. Its folder."""
