@@ -39,6 +39,12 @@ run = ["echo", "tested"]
 [[commands]]
 name = "fail"
 run = ["sh", "-c", "echo broke; exit 3"]
+
+[[commands]]
+name = "install"
+variant = "app"
+needs = "out/image.bin"
+run = ["sh", "-c", "cat \\"$0\\" > installed.txt", "{file}"]
 """
 
 PIPELINES = """\
@@ -83,6 +89,18 @@ def runs(name):
 
 def record(run):
     return json.loads((run / "run.json").read_text())
+
+
+def build_of(run):
+    """The one build a run of check keeps."""
+    [build] = (run / "builds" / "sensor" / "small").iterdir()
+    return build
+
+
+def plain():
+    """The builds of current of Lab that are not of a run, the oldest first."""
+    where = store.builds_dir(store.default_folder(), "Lab", "sensor", "small")
+    return [where / found for found in store.builds(where)]
 
 
 def test_a_run_is_kept_with_the_builds_of_its_steps_and_the_logs_of_the_others(capfd, lab):
@@ -226,3 +244,139 @@ def test_a_run_over_the_limit_that_is_in_the_archive_is_said_to_be_there(capfd, 
     copy.mkdir(parents=True)  # as archive add will make it
     err = cli(capfd, "pipeline", "run", "check", "--yes")[2]
     assert f"{first.name} (it is in the archive)" in err and copy.is_dir() and not first.exists()
+
+
+def test_archive_list_shows_the_builds_of_runs_and_with_runs_the_runs(capfd, lab):
+    assert cli(capfd, "pipeline", "run", "check", "--yes", "--tag", "rc1")[0] == EXIT_OK
+    assert cli(capfd, "run", "build", "small", "--yes")[0] == EXIT_OK
+    [run], [own] = runs("check"), plain()
+    build = build_of(run)
+    rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    assert [(r["id"], r["run"]) for r in rows] == [(own.name, None), (build.name, run.name)]  # the newest first
+    out = cli(capfd, "archive", "list")[1]
+    assert re.search(rf"  {build.name} .* rc1 .* -  run {run.name}\n?$", out, re.M)
+    code, out, err = cli(capfd, "archive", "list", "--runs")
+    assert code == EXIT_OK and out.startswith("check (1, ")
+    assert re.search(rf"  {run.name}  ok  2 step\(s\)  1 build\(s\)  rc1  .*  -$", out, re.M)
+    [row] = json.loads(cli(capfd, "--json", "archive", "list", "--runs")[1])
+    assert (row["pipeline"], row["id"], row["steps"], row["builds"], row["removed"], row["tag"]) == (
+        "check", run.name, 2, 1, 0, "rc1")
+    assert (row["in_current"], row["in_archive"], row["path"]) == (True, False, str(run))
+    assert cli(capfd, "archive", "list", "--runs", "--tag", "other")[1] == "no runs tagged other in current\n"
+    assert cli(capfd, "archive", "list", "--runs", "--archived")[1] == (
+        "no runs in the archive (familiar archive add run.ID copies one of current there)\n")
+
+
+def test_a_run_goes_to_the_archive_whole_and_a_build_of_it_only_with_it(capfd, lab):
+    assert cli(capfd, "pipeline", "run", "check", "--yes")[0] == EXIT_OK
+    [run] = runs("check")
+    build = build_of(run)
+    code, out, err = cli(capfd, "archive", "add", build.name)
+    assert code != EXIT_OK and (f"{build.name} is a build of the run {run.name}: it goes to the archive with it: "
+                                f"familiar archive add {run.name}") in err
+    code, out, err = cli(capfd, "archive", "add", run.name, "--dry-run")
+    assert code == EXIT_OK and f"  {run.name}  pipeline check  ok  " in out
+    assert "would copy 1 run(s) to the archive" in out
+    code, out, err = cli(capfd, "archive", "add", run.name)
+    copy = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE) / run.name
+    assert code == EXIT_OK and "copied 1 run(s) to the archive" in out and run.is_dir()
+    assert record(copy) == record(run) and (copy / "logs" / "02-test.log").is_file()
+    assert (copy / "builds" / "sensor" / "small" / build.name / "files" / "image.bin").is_file()
+    assert f"{run.name}: in the archive already, nothing to copy" in cli(capfd, "archive", "add", run.name)[2]
+    assert json.loads(cli(capfd, "--json", "archive", "list", "--runs")[1])[0]["in_archive"] is True
+    [row] = json.loads(cli(capfd, "--json", "archive", "list", "--runs", "--archived")[1])
+    assert (row["id"], row["in_current"]) == (run.name, True)
+    code, out, err = cli(capfd, "archive", "add", "run.check-2000-01-01T00-00-00")
+    assert code != EXIT_OK and ("no run run.check-2000-01-01T00-00-00 in current; see: familiar archive list "
+                                "--runs") in err
+
+
+def test_archive_add_tag_copies_the_runs_and_the_builds_of_their_own_of_that_tag(capfd, lab):
+    assert cli(capfd, "pipeline", "run", "check", "--yes", "--tag", "rc1")[0] == EXIT_OK
+    assert cli(capfd, "run", "build", "small", "--yes", "--tag", "rc1")[0] == EXIT_OK
+    [run], [own] = runs("check"), plain()
+    assert own.name != build_of(run).name  # the same second: an ID of its own all the same
+    code, out, err = cli(capfd, "archive", "add", "--tag", "rc1", "--dry-run")
+    assert code == EXIT_OK and "would copy 1 build(s) and 1 run(s) to the archive" in out
+    rows = json.loads(cli(capfd, "--json", "archive", "add", "--tag", "rc1")[1])
+    assert [(r["id"], r["kind"]) for r in rows] == [(own.name, "build"), (run.name, "run")]  # not the build of run
+
+
+def test_a_run_is_removed_with_its_builds_and_a_build_of_it_alone_is_a_warning(capfd, lab):
+    assert cli(capfd, "pipeline", "run", "check", "--yes")[0] == EXIT_OK
+    [run] = runs("check")
+    build = build_of(run)
+    code, out, err = cli(capfd, "archive", "remove", build.name, "--dry-run")
+    assert code == EXIT_OK and (f"WARNING: {build.name} is a build of the run {run.name}: the run keeps its result "
+                                "and logs, the build is shown as removed") in err
+    assert f"keep it first with familiar archive add {run.name}" in err
+    assert f"run {run.name}" in out and "would remove 1 build(s) from current" in out
+    assert cli(capfd, "archive", "remove", build.name, "--yes")[0] == EXIT_OK
+    assert not build.exists() and run.is_dir()
+    [row] = json.loads(cli(capfd, "--json", "archive", "list", "--runs")[1])
+    assert (row["builds"], row["removed"]) == (0, 1)
+    assert "  0 build(s), 1 removed  " in cli(capfd, "archive", "list", "--runs")[1]
+    code, out, err = cli(capfd, "archive", "remove", run.name, "--yes")
+    assert code == EXIT_OK and "removed 1 run(s) from current" in out and not run.exists()
+    assert cli(capfd, "archive", "list", "--runs")[1] == (
+        "no runs in current (familiar pipeline run keeps every run)\n")
+    code, out, err = cli(capfd, "archive", "remove", run.name, "--yes")
+    assert code != EXIT_OK and f"no run {run.name} in current; see: familiar archive list --runs" in err
+
+
+def test_a_build_of_a_run_is_found_by_flash_and_tag_and_a_run_cannot_be_tagged(capfd, lab):
+    (lab / "work" / "familiar.toml").write_text(PROJECT + '\n[archive]\nkeep = ["v*"]\n')
+    assert cli(capfd, "pipeline", "run", "check", "--yes")[0] == EXIT_OK
+    [run] = runs("check")
+    build = build_of(run)
+    code, out, err = cli(capfd, "archive", "flash", "latest", "install", "--dry-run")
+    assert code == EXIT_OK and out.startswith(f"build {build.name}: {build / 'files' / 'image.bin'}\n")
+    assert cli(capfd, "archive", "tag", build.name, "v1")[0] == EXIT_OK
+    assert json.loads((build / "build.json").read_text())["tag"] == "v1"
+    assert not (store.default_folder() / "Lab" / "archive").exists()  # keep is not for the builds of a run
+    code, out, err = cli(capfd, "archive", "tag", run.name, "v1")
+    assert code != EXIT_OK and ("archive tag is for a build; a run gets its tag when it runs: familiar pipeline "
+                                "run NAME --tag TAG") in err
+    assert record(run)["tag"] is None
+
+
+def test_archive_info_says_the_runs_of_each_pipeline(capfd, lab):
+    assert cli(capfd, "pipeline", "run", "check", "--yes")[0] == EXIT_OK
+    data = json.loads(cli(capfd, "--json", "archive", "info")[1])
+    [row] = data["runs"]["current"]
+    assert data["runs"]["limit"] == store.RUN_LIMIT and data["runs"]["archive"] == []
+    assert (row["pipeline"], row["runs"]) == ("check", 1) and row["size"] > 0
+    assert data["current"]["builds"] == []  # a build of a run is not a build of its own
+    out = cli(capfd, "archive", "info")[1]
+    assert (f"runs of pipelines in current: 1 (the last {store.RUN_LIMIT} of each pipeline, with their builds; the "
+            "oldest go)\n  check  1  ") in out
+    assert "runs of pipelines in the archive: 0" in out
+
+
+def test_auto_archive_copies_the_run_to_the_archive_whatever_its_result(capfd, lab):
+    data = json.loads(cli(capfd, "--json", "pipeline", "run", "check", "--auto-archive", "--dry-run")[1])
+    assert data["auto_archive"] is True and runs("check") == []
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--yes", "--auto-archive", "--tag", "rc1")
+    [run] = runs("check")
+    copy = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE) / run.name
+    assert code == EXIT_OK and f"pipeline check: copied to the archive (--auto-archive): {copy}" in err
+    assert record(copy) == record(run) and record(copy)["tag"] == "rc1" and run.is_dir()  # current keeps its own
+    assert (copy / "builds" / "sensor" / "small" / build_of(run).name / "files" / "image.bin").is_file()
+    assert f"archive: {run.name} added (--auto-archive)" in log.path_of("default").read_text()
+    assert cli(capfd, "pipeline", "run", "bad", "--yes", "--auto-archive")[0] == EXIT_FAILED
+    [failed] = runs("bad")
+    kept_for_good = store.pipelines_dir(store.default_folder(), "Lab", "bad", store.ARCHIVE) / failed.name
+    assert record(kept_for_good)["result"] == "failed" and (kept_for_good / "logs" / "02-fail.log").is_file()
+    assert cli(capfd, "pipeline", "run", "check", "--yes")[0] == EXIT_OK  # without it: only in current
+    assert len(runs("check")) == 2 and len(list(copy.parent.iterdir())) == 1
+
+
+def test_a_run_auto_archive_cannot_copy_is_a_warning_and_the_pipeline_ends_as_it_did(capfd, lab):
+    blocked = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE)
+    blocked.parent.mkdir(parents=True)
+    blocked.write_text("not a folder\n")
+    code, out, err = cli(capfd, "pipeline", "run", "check", "--yes", "--auto-archive")
+    [run] = runs("check")
+    assert code == EXIT_OK and f"WARNING: pipeline check: {run.name} was not copied to the archive (" in err
+    assert f"it is in current: familiar archive add {run.name}" in err and record(run)["result"] == "ok"
+    assert f"archive: {run.name} not added (--auto-archive)" in log.path_of("default").read_text()

@@ -281,10 +281,11 @@ def check_tag(tag):
     return tags.check(tag) if tag else []
 
 
-def run(ctx, planned, yes=False, tag=None):
+def run(ctx, planned, yes=False, tag=None, auto_archive=False):
     """Run a planned pipeline, after the questions about trust and one about its boards (none without a board); a
     folder of the archive that cannot be used is asked about once, before (actions.act_archive.check). tag: of the
-    run and of every build it keeps ("": none); its warnings are said, not asked about.
+    run and of every build it keeps ("": none); its warnings are said, not asked about. auto_archive: the run is
+    copied to the archive at its end, whatever the result (actions.act_pipeline_archive).
     {"pipeline", "status", "seconds", "steps"}; status: "ok", or how the step that ended it did ("failed", "stopped",
     "interrupted"); a step has a row for each of its boards, the ones after the end with the status "not run". The steps
     of a group have the same number; inner: the rows of the pipeline a step has run."""
@@ -312,7 +313,8 @@ def run(ctx, planned, yes=False, tag=None):
         result = _run(ctx, _Run(proj, yes, in_use, kept, tag), planned)[0]
     finally:
         if kept is not None:  # also of a run that ended with an error of familiar: what it did is there
-            act_pipeline_archive.finish(ctx, name, kept, result, _kept_steps(result) if result else [], tag)
+            act_pipeline_archive.finish(ctx, name, kept, result, _kept_steps(result) if result else [], tag,
+                                        auto_archive)
     return result
 
 

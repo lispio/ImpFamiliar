@@ -232,6 +232,15 @@ def test_a_name_of_the_same_second_is_never_given_again_after_the_oldest_is_gone
     assert snapshot.start(tmp_path, where, "small")[1] == "small-2026-12-28T14-02-11-8"
 
 
+def test_a_name_of_the_same_second_in_another_folder_of_the_same_builds_is_not_given_again(tmp_path, monkeypatch):
+    monkeypatch.setattr(snapshot, "datetime", _Frozen)
+    where = tmp_path / "current" / "no-role" / "small"
+    run = tmp_path / "pipelines" / "check" / "run.check-2026-12-28T14-02-11" / "builds" / "no-role" / "small"
+    (run / "small-2026-12-28T14-02-11-3").mkdir(parents=True)  # a build of a run, of the same second
+    temp, name = snapshot.start(tmp_path, where, "small", [run, tmp_path / "not-there"])
+    assert name == "small-2026-12-28T14-02-11-4"
+
+
 def test_a_command_without_the_archive_keeps_nothing(capfd, lab):
     assert cli(capfd, "run", "plain")[0] == EXIT_OK
     assert not store.default_folder().exists()

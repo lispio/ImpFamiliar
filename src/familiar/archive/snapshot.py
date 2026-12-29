@@ -26,15 +26,16 @@ def _highest(where, stamp):
     return highest
 
 
-def start(folder, where, prefix):
+def start(folder, where, prefix, others=()):
     """A new entry in where (a build, from store.builds_dir, or a run of a pipeline; inside folder): (its folder, not
     whole yet; the name it gets, its ID). The name is PREFIX-TIME, with -2, -3, ... after the highest of the same
-    second there: a name is never given again, also when the oldest of that second is gone over the limit (the
-    newest never goes). Its folder is taken with mkdir, which only one can do: two at once never get the same
-    name."""
+    second there and in others (other folders of the same builds: the ID of a build is never the one of another
+    build of the project): a name is never given again, also when the oldest of that second is gone over the limit
+    (the newest never goes). Its folder is taken with mkdir, which only one can do: two at once never get the same
+    name in where."""
     private_dirs(folder, where)
     stamp = f"{prefix}-{datetime.now().strftime('%Y-%m-%dT%H-%M-%S')}"
-    number = _highest(where, stamp) + 1
+    number = max([_highest(where, stamp)] + [_highest(other, stamp) for other in others if other.is_dir()]) + 1
     while True:
         name = stamp if number == 1 else f"{stamp}-{number}"
         temp = where / f".{name}.partial"

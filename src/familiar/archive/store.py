@@ -130,13 +130,56 @@ def trim(where, limit):
     return gone
 
 
-def groups(folder, project, part=CURRENT):
-    """The folders of the roles and variants of a project in a part: [(role, variant, folder)], in their order."""
-    top = part_dir(folder, project, part) / "builds"
+def _role_groups(top):
     if not top.is_dir():
         return []
     return [(role.name, variant.name, variant) for role in sorted(p for p in top.iterdir() if p.is_dir())
             for variant in sorted(p for p in role.iterdir() if p.is_dir())]
+
+
+def groups(folder, project, part=CURRENT, runs=False):
+    """The folders of the roles and variants of a project in a part: [(role, variant, folder)], in their order;
+    runs: also those in the runs of its pipelines, after them (a role and variant may be there more than once)."""
+    found = _role_groups(part_dir(folder, project, part) / "builds")
+    if runs:
+        for _, where in run_groups(folder, project, part):
+            for run in builds(where):
+                found += _role_groups(where / run / "builds")
+    return found
+
+
+def run_groups(folder, project, part=CURRENT):
+    """The folders of the pipelines of a project in a part, with their runs: [(pipeline, folder)], in their order."""
+    top = part_dir(folder, project, part) / PIPELINES
+    if not top.is_dir():
+        return []
+    return [(p.name, p) for p in sorted(top.iterdir()) if p.is_dir() and not p.is_symlink()]
+
+
+def run_of(build):
+    """The folder of the run of a pipeline a build is in (<run>/builds/<role>/<variant>/<ID>), None: one of its
+    own."""
+    up = build.parents
+    return up[3] if len(up) > 5 and up[2].name == "builds" and up[5].name == PIPELINES else None
+
+
+def run_builds(run):
+    """The builds in a run of a pipeline: [their folders], by role and variant, the oldest first in each."""
+    return [where / build for _, _, where in _role_groups(run / "builds") for build in builds(where)]
+
+
+def find_run(folder, project, ident, part=CURRENT):
+    """The runs of the pipelines of a project in a part with this ID: [(pipeline, its folder)]."""
+    if not ident or ident.startswith(".") or "/" in ident:
+        return []
+    return [(pipeline, where / ident) for pipeline, where in run_groups(folder, project, part)
+            if (where / ident).is_dir() and not (where / ident).is_symlink()]
+
+
+def count_runs(folder, project, part=CURRENT):
+    """The runs of the pipelines of a project in a part: [{pipeline, runs, size}], size in bytes, their builds in."""
+    return [{"pipeline": pipeline, "runs": len(builds(where)), "size": paths.size(where)}
+            for pipeline, where in run_groups(folder, project, part)]
 
 
 def count(folder, project, part=CURRENT):
@@ -146,21 +189,27 @@ def count(folder, project, part=CURRENT):
 
 
 def find(folder, project, ident, part=CURRENT):
-    """The builds of a project in a part with this ID: [(role, variant, its folder)]; one, as an ID is never the
-    one of another build, unless a folder was copied by hand."""
+    """The builds of a project in a part with this ID, also those in the runs of its pipelines: [(role, variant, its
+    folder)]; one, as an ID is never the one of another build, unless a folder was copied by hand."""
     if not ident or ident.startswith(".") or "/" in ident:
         return []
-    return [(role, variant, where / ident) for role, variant, where in groups(folder, project, part)
+    return [(role, variant, where / ident) for role, variant, where in groups(folder, project, part, runs=True)
             if (where / ident).is_dir() and not (where / ident).is_symlink()]
 
 
-def record(build):
-    """What the build.json of a build says, as a dict; None: it is not there, cannot be read or is not an object."""
+def record(build, file="build.json"):
+    """What the build.json of a build (or the run.json of a run: file) says, as a dict; None: it is not there,
+    cannot be read or is not an object."""
     try:
-        data = json.loads((build / "build.json").read_text(encoding="utf-8"))
+        data = json.loads((build / file).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def run_record(run):
+    """What the run.json of a run of a pipeline says (as record)."""
+    return record(run, "run.json")
 
 
 def write_record(build, data):

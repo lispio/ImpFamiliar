@@ -94,10 +94,14 @@ def start(ctx, planned, under=None):
     variant = planned.variant
     role, variant_name = (variant.values.get("role"), variant.name) if variant else (None, None)
     top, _ = folder(ctx)
+    project = proj.card.name or proj.folder.name
     where = (store.run_builds_dir(under, role, variant_name) if under is not None
-             else store.builds_dir(top, proj.card.name or proj.folder.name, role, variant_name))
+             else store.builds_dir(top, project, role, variant_name))
+    group = (role or store.NO_ROLE, variant_name or store.NO_VARIANT)
+    others = [place for part in store.PARTS for found_role, found_variant, place in
+              store.groups(top, project, part, runs=True) if (found_role, found_variant) == group and place != where]
     try:
-        temp, name = snapshot.start(top, where, prefix(proj, planned.command, variant))
+        temp, name = snapshot.start(top, where, prefix(proj, planned.command, variant), others)
     except OSError as e:
         raise FamiliarError(f"the archive folder {top}: the build cannot be written there ({e.strerror}); "
                             "nothing was done") from None
@@ -245,7 +249,7 @@ def _latest(proj, command, where, name, variant, tag=None):
     Without tag only in current; with it, the builds of that tag in either part, a build in both once (current)."""
     by_group = {}
     for part in (store.PARTS if tag else (store.CURRENT,)):
-        for role, group, place in store.groups(where, name, part):
+        for role, group, place in store.groups(where, name, part, runs=True):
             if variant is None or group == variant:
                 for build in store.builds(place):
                     by_group.setdefault((role, group), {}).setdefault(build, place / build)
@@ -327,17 +331,64 @@ def choose(ctx, ident, command_name, variant=None, tag=None):
 
 
 def _row(role, variant, path):
-    """A build to copy or remove, as a row: id, role, variant, result (None: build.json cannot be read), size in
-    bytes, path."""
+    """A build to copy or remove, as a row: id, kind "build", role, variant, pipeline None, run (the ID of the run of
+    a pipeline it is in, or None), result (None: build.json cannot be read), size in bytes, path."""
     result = (store.record(path) or {}).get("result")
-    return {"id": path.name, "role": role, "variant": variant, "result": result if isinstance(result, str) else None,
+    run = store.run_of(path)
+    return {"id": path.name, "kind": "build", "role": role, "variant": variant, "pipeline": None,
+            "run": run.name if run else None, "result": result if isinstance(result, str) else None,
             "size": paths.size(path), "path": path}
 
 
+def _run_row(pipeline, path):
+    """A run of a pipeline to copy or remove, as a row of the same keys as _row: kind "run", pipeline; role, variant
+    and run None; result: of run.json."""
+    result = (store.run_record(path) or {}).get("result")
+    return {"id": path.name, "kind": "run", "role": None, "variant": None, "pipeline": pipeline, "run": None,
+            "result": result if isinstance(result, str) else None, "size": paths.size(path), "path": path}
+
+
+def _lookup(where, name, ident, part):
+    """What ident is in a part: [a row of _row or _run_row]; [] when it is not there. The same ID for a build and a
+    run (a set of variants called run) is an error that shows both."""
+    builds = [_row(role, variant, path) for role, variant, path in store.find(where, name, ident, part)]
+    runs = [_run_row(pipeline, path) for pipeline, path in store.find_run(where, name, ident, part)]
+    if builds and runs:
+        raise UsageError(f"{ident} is a build ({builds[0]['path']}) and a run of a pipeline ({runs[0]['path']}): "
+                         "rename the folder of one of them")
+    return builds or runs
+
+
+def _missing(ident, part):
+    """The error of an ID that is not in a part, with where to look."""
+    archived = part == store.ARCHIVE
+    if ident.startswith(store.RUN_PREFIX):
+        return UsageError(f"no run {ident} in {part_text(archived)}; see: familiar archive list --runs"
+                          f"{' --archived' if archived else ''}")
+    return UsageError(f"no build {ident} in {part_text(archived)}; see: familiar archive list"
+                      f"{' --archived' if archived else ''}")
+
+
+def _damaged(row):
+    """The copies in a build, or in the builds of a run (BUILD/NAME), that are not what build.json says."""
+    if row["kind"] == "build":
+        return transfer.damaged(row["path"])
+    return [f"{build.name}/{found}" for build in store.run_builds(row["path"]) for found in transfer.damaged(build)]
+
+
+def count_text(rows):
+    """How many builds and runs the rows are: "2 build(s)", "1 run(s)", "2 build(s) and 1 run(s)"."""
+    runs = sum(r["kind"] == "run" for r in rows)
+    builds = len(rows) - runs
+    parts = ([f"{builds} build(s)"] if builds or not runs else []) + ([f"{runs} run(s)"] if runs else [])
+    return " and ".join(parts)
+
+
 def plan_add(ctx, idents, tag=None):
-    """The builds of current to copy to the archive (rows of _row, with damaged: the names of their copies that are
-    not what build.json says): those of idents, or (tag) every one of that tag. One that is in the archive already
-    is said and left out; an ID that is not in current is an error, and then nothing is copied."""
+    """The builds and runs of pipelines of current to copy to the archive (rows of _row and _run_row, with damaged:
+    the names of their copies that are not what build.json says): those of idents, or (tag) every one of that tag.
+    One that is in the archive already is said and left out; an ID that is not in current, or a build of a run (it
+    goes with its run), is an error, and then nothing is copied."""
     proj = act_config.need_project(ctx)
     tag = _tag_filter(tag)
     if idents and tag:
@@ -347,19 +398,23 @@ def plan_add(ctx, idents, tag=None):
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
     if tag:
-        idents = [r["id"] for r in list_all(ctx, tag=tag)]
+        idents = ([r["id"] for r in list_all(ctx, tag=tag) if r["run"] is None]
+                  + [r["id"] for r in list_runs(ctx, tag=tag)])
         if not idents:
             raise UsageError(f"no build tagged {tag} in current; see: familiar archive list --tag {tag}")
     rows = []
     for ident in dict.fromkeys(idents):  # each once, in the order given
-        found = store.find(where, name, ident)
+        found = _lookup(where, name, ident, store.CURRENT)
         if not found:
-            raise UsageError(f"no build {ident} in current; see: familiar archive list")
-        if store.find(where, name, ident, store.ARCHIVE):
+            raise _missing(ident, store.CURRENT)
+        row = found[0]
+        if row["run"]:
+            raise UsageError(f"{ident} is a build of the run {row['run']}: it goes to the archive with it: "
+                             f"familiar archive add {row['run']}")
+        if _lookup(where, name, ident, store.ARCHIVE):
             ctx.ui.notice(f"{ident}: in the archive already, nothing to copy")
             continue
-        role, variant, path = found[0]
-        rows.append(dict(_row(role, variant, path), damaged=transfer.damaged(path)))
+        rows.append(dict(row, damaged=_damaged(row)))
     return rows
 
 
@@ -375,16 +430,23 @@ def add_warnings(rows):
 
 
 def build_lines(rows):
-    """The rows of plan_add or plan_remove as lines to read: ID, role/variant, result, size."""
+    """The rows of plan_add or plan_remove as lines to read: ID, role/variant (a run: pipeline NAME), result, size;
+    a build of a run: the run at the end."""
     width = max((len(r["id"]) for r in rows), default=0)
-    return [f"  {r['id']:<{width}}  {r['role']}/{r['variant']}  {r['result'] or 'build.json unreadable'}  "
-            f"{act_output.mib(r['size'])}" for r in rows]
+
+    def line(r):
+        where = f"pipeline {r['pipeline']}" if r["kind"] == "run" else f"{r['role']}/{r['variant']}"
+        unreadable = "run.json unreadable" if r["kind"] == "run" else "build.json unreadable"
+        run = f"  run {r['run']}" if r["run"] else ""
+        return f"  {r['id']:<{width}}  {where}  {r['result'] or unreadable}  {act_output.mib(r['size'])}{run}"
+
+    return [line(r) for r in rows]
 
 
 def add(ctx, rows, yes=False):
-    """Copy the builds of plan_add to the archive, each checked (familiar.archive.transfer); current keeps its own.
-    Copies that are not the files kept are a warning first, and the user decides. A build that cannot be copied is
-    said at the end, after the others are copied; then FamiliarError."""
+    """Copy the builds and runs of plan_add to the archive, each checked (familiar.archive.transfer), a run whole
+    with its builds; current keeps its own. Copies that are not the files kept are a warning first, and the user
+    decides. One that cannot be copied is said at the end, after the others are copied; then FamiliarError."""
     problem_now = problem(ctx)
     if problem_now:
         raise FamiliarError(f"{problem_now}; nothing was copied")
@@ -392,7 +454,7 @@ def add(ctx, rows, yes=False):
     for warning in warnings:
         ctx.log.warning("archive: %s", warning)
     total = act_output.mib(sum(r["size"] for r in rows))
-    if warnings and not ctx.ui.confirm(f"Copy {len(rows)} build(s) to the archive ({total}) all the same?",
+    if warnings and not ctx.ui.confirm(f"Copy {count_text(rows)} to the archive ({total}) all the same?",
                                        warnings, yes):
         ctx.log.info("not done: archive add (the user said no)")
         raise FamiliarError("nothing was done")
@@ -401,8 +463,9 @@ def add(ctx, rows, yes=False):
     failed = []
     for row in rows:
         try:
-            copy = transfer.copy(row["path"], store.builds_dir(top, name, row["role"], row["variant"], store.ARCHIVE),
-                                 top)
+            there = (store.pipelines_dir(top, name, row["pipeline"], store.ARCHIVE) if row["kind"] == "run"
+                     else store.builds_dir(top, name, row["role"], row["variant"], store.ARCHIVE))
+            copy = transfer.copy(row["path"], there, top)
         except store.ArchiveError as e:
             failed.append(f"{row['id']} ({e})")
             ctx.log.warning("archive: %s not added", row["id"])
@@ -421,32 +484,34 @@ def part_text(archived):
 
 
 def plan_remove(ctx, idents, archived=False):
-    """The builds to remove from current, or from the archive (archived): rows of _row, with last_copy: true when
-    the other part has no copy of it. An ID that is not there is an error, and then nothing is removed."""
+    """The builds and runs of pipelines to remove from current, or from the archive (archived): rows of _row and
+    _run_row, with last_copy: true when the other part has no copy of it. A run goes with its builds; a build of a
+    run may go alone (a warning). An ID that is not there is an error, and then nothing is removed."""
     proj = act_config.need_project(ctx)
     if not idents:
-        raise UsageError("give the ID of a build; see: familiar archive list")
+        raise UsageError("give the ID of a build or a run; see: familiar archive list (--runs)")
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
     part, other = (store.ARCHIVE, store.CURRENT) if archived else (store.CURRENT, store.ARCHIVE)
     rows = []
     for ident in dict.fromkeys(idents):  # each once, in the order given
-        found = store.find(where, name, ident, part)
+        found = _lookup(where, name, ident, part)
         if not found:
-            raise UsageError(f"no build {ident} in {part_text(archived)}; see: familiar archive list"
-                             f"{' --archived' if archived else ''}")
-        role, variant, path = found[0]
-        rows.append(dict(_row(role, variant, path), last_copy=not store.find(where, name, ident, other)))
+            raise _missing(ident, part)
+        rows.append(dict(found[0], last_copy=not _lookup(where, name, ident, other)))
     return rows
 
 
 def remove_warnings(rows, archived=False):
-    """What the user must know before the builds are removed: those that go for good."""
+    """What the user must know before the builds and runs are removed: those that go for good, and the builds of a
+    run that go without it."""
+    of_runs = [f"WARNING: {r['id']} is a build of the run {r['run']}: the run keeps its result and logs, the build "
+               "is shown as removed" for r in rows if r["run"]]
     if archived:
-        return [f"WARNING: {r['id']} is the last copy (it is not in current): it goes for good"
-                for r in rows if r["last_copy"]]
-    return [f"WARNING: {r['id']} is not in the archive: it goes for good; keep it first with familiar archive add "
-            f"{r['id']}" for r in rows if r["last_copy"]]
+        return of_runs + [f"WARNING: {r['id']} is the last copy (it is not in current): it goes for good"
+                          for r in rows if r["last_copy"]]
+    return of_runs + [f"WARNING: {r['id']} is not in the archive: it goes for good; keep it first with familiar "
+                      f"archive add {r['run'] or r['id']}" for r in rows if r["last_copy"]]
 
 
 def remove(ctx, rows, archived=False, yes=False):
@@ -456,7 +521,7 @@ def remove(ctx, rows, archived=False, yes=False):
     where = part_text(archived)
     total = act_output.mib(sum(r["size"] for r in rows))
     warnings = remove_warnings(rows, archived)
-    question = f"Remove these {len(rows)} build(s) from {where} ({total})? This cannot be undone."
+    question = f"Remove these {count_text(rows)} from {where} ({total})? This cannot be undone."
     if not ctx.ui.confirm(question, build_lines(rows) + warnings, yes):
         ctx.log.info("not done: archive remove (the user said no)")
         raise FamiliarError("nothing was removed")
@@ -485,6 +550,9 @@ def plan_tag(ctx, ident, tag):
     warnings = tags.check(tag) if tag else []
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
+    if any(store.find_run(where, name, ident, part) for part in store.PARTS):
+        raise UsageError(f"{ident} is a run of a pipeline: archive tag is for a build; a run gets its tag when it "
+                         "runs: familiar pipeline run NAME --tag TAG")
     rows = []
     for part in store.PARTS:
         for role, variant, path in store.find(where, name, ident, part):
@@ -524,6 +592,8 @@ def kept_by_rule(ctx, rows, tag):
         return None
     current = next((r for r in rows if r["part"] == store.CURRENT), None)
     if current is None or (store.record(current["path"]) or {}).get("result") != "ok":
+        return None
+    if store.run_of(current["path"]):  # a build of a run goes to the archive only with its run
         return None
     return pattern, current
 
@@ -594,6 +664,8 @@ def info(ctx):
                      for c in proj.commands.values() if keeps(c)],
         "flash_commands": [{"name": c.name, "needs": c.needs, "source": of(c)}
                            for c in proj.commands.values() if flashes(c)],
+        "runs": {"limit": store.RUN_LIMIT, "current": store.count_runs(where, name),
+                 "archive": store.count_runs(where, name, store.ARCHIVE)},
         "keep": {"patterns": list(proj.keep),
                  "source": _source(proj.path, reading.find_line(text, "archive", "keep")) if proj.keep else None},
     }
@@ -657,6 +729,12 @@ def info_lines(data):
     lines += [f"  {r['role']}/{r['variant']}  {r['builds']}  {mib(r['size'])}" for r in current["builds"]]
     lines.append(f"builds in the archive: {sum(r['builds'] for r in archived['builds'])}")
     lines += [f"  {r['role']}/{r['variant']}  {r['builds']}  {mib(r['size'])}" for r in archived["builds"]]
+    runs = data["runs"]
+    lines.append(f"runs of pipelines in current: {sum(r['runs'] for r in runs['current'])} (the last "
+                 f"{runs['limit']} of each pipeline, with their builds; the oldest go)")
+    lines += [f"  {r['pipeline']}  {r['runs']}  {mib(r['size'])}" for r in runs["current"]]
+    lines.append(f"runs of pipelines in the archive: {sum(r['runs'] for r in runs['archive'])}")
+    lines += [f"  {r['pipeline']}  {r['runs']}  {mib(r['size'])}" for r in runs["archive"]]
     return lines
 
 
@@ -677,34 +755,40 @@ def _build_row(role, variant, path):
 
 
 def _ids(where, name, part):
-    """The builds of a part: {(role, variant, ID)}."""
-    return {(role, variant, build) for role, variant, place in store.groups(where, name, part)
+    """The builds of a part, those of its runs too: {(role, variant, ID)}."""
+    return {(role, variant, build) for role, variant, place in store.groups(where, name, part, runs=True)
             for build in store.builds(place)}
 
 
 def list_all(ctx, archived=False, tag=None):
-    """The builds of the project in current, or in the archive (archived): a row for each (role, variant, id, time,
-    command, result, tag, size in bytes, path, in_current, in_archive: where a copy of it is), by role and variant
-    as their folders go, the newest first in each; tag: only the builds of that tag."""
+    """The builds of the project in current, or in the archive (archived), those of the runs of its pipelines too: a
+    row for each (role, variant, id, time, command, result, tag, size in bytes, path, run: the ID of its run or
+    None, in_current, in_archive: where a copy of it is), by role and variant, the newest first in each; tag: only
+    the builds of that tag."""
     tag = _tag_filter(tag)
     proj = act_config.need_project(ctx)
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
     part, other = (store.ARCHIVE, store.CURRENT) if archived else (store.CURRENT, store.ARCHIVE)
     elsewhere = _ids(where, name, other)
+    by_group = {}
+    for role, variant, place in store.groups(where, name, part, runs=True):
+        by_group.setdefault((role, variant), []).extend(place / build for build in store.builds(place))
     rows = []
-    for role, variant, place in store.groups(where, name, part):
-        for build in reversed(store.builds(place)):
-            there = (role, variant, build) in elsewhere
-            row = _build_row(role, variant, place / build)
+    for role, variant in sorted(by_group):
+        for path in sorted(by_group[role, variant], key=lambda p: store.order(p.name), reverse=True):
+            there = (role, variant, path.name) in elsewhere
+            row = _build_row(role, variant, path)
+            run = store.run_of(path)
             if tag is None or row["tag"] == tag:
-                rows.append(dict(row, in_current=not archived or there, in_archive=archived or there))
+                rows.append(dict(row, run=run.name if run else None, in_current=not archived or there,
+                                 in_archive=archived or there))
     return rows
 
 
 def list_lines(rows, archived=False, tag=None):
-    """The result of list_all as lines to read (the command line): a heading for each role and variant; the last
-    column says whether the other part has a copy too."""
+    """The result of list_all as lines to read (the command line): a heading for each role and variant; then whether
+    the other part has a copy too, and the run a build is of."""
     if not rows and tag:
         return [f"no builds tagged {tag} in {part_text(archived)}"]
     if not rows:
@@ -721,10 +805,85 @@ def list_lines(rows, archived=False, tag=None):
         for r in found:
             copy = ("in current" if r["in_current"] else "-") if archived else (
                 "archived" if r["in_archive"] else "-")
+            run = f"  run {r['run']}" if r["run"] else ""
             if r["time"] is None:
                 lines.append(f"  {r['id']:<{widths['id']}}  build.json unreadable  {act_output.mib(r['size'])}  "
-                             f"{copy}")
+                             f"{copy}{run}")
             else:
                 cells = [f"{r[key] or '-':<{widths[key]}}" for key in ("id", "command", "result", "tag")]
+                lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}  {copy}{run}")
+    return lines
+
+
+def _run_list_row(pipeline, path):
+    """One run of a pipeline as a row: pipeline, id, time, result, steps, builds (there now), removed (the builds of
+    its steps that are not there any more), tag, size, path; time, result, steps and tag None when its run.json
+    cannot be read."""
+    found = store.run_record(path) or {}
+    when, result, steps, tag = (found.get(key) for key in ("time", "result", "steps", "tag"))
+    try:
+        when = datetime.fromisoformat(when).strftime("%Y-%m-%d %H:%M:%S") if isinstance(when, str) else None
+    except ValueError:
+        when = None
+    there = {build.name for build in store.run_builds(path)}
+    if not (when and isinstance(result, str) and isinstance(steps, list)):
+        return {"pipeline": pipeline, "id": path.name, "time": None, "result": None, "steps": None,
+                "builds": len(there), "removed": 0, "tag": None, "size": paths.size(path), "path": path}
+    built = {s["build"] for s in steps if isinstance(s, dict) and isinstance(s.get("build"), str)}
+    return {"pipeline": pipeline, "id": path.name, "time": when, "result": result, "steps": len(steps),
+            "builds": len(there), "removed": len(built - there), "tag": tag if isinstance(tag, str) else None,
+            "size": paths.size(path), "path": path}
+
+
+def list_runs(ctx, archived=False, tag=None):
+    """The runs of the pipelines of the project in current, or in the archive (archived): a row for each
+    (_run_list_row, with in_current, in_archive), by pipeline, the newest first; tag: only the runs of that tag."""
+    tag = _tag_filter(tag)
+    proj = act_config.need_project(ctx)
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    part, other = (store.ARCHIVE, store.CURRENT) if archived else (store.CURRENT, store.ARCHIVE)
+    elsewhere = {(pipeline, run) for pipeline, place in store.run_groups(where, name, other)
+                 for run in store.builds(place)}
+    rows = []
+    for pipeline, place in store.run_groups(where, name, part):
+        for run in reversed(store.builds(place)):
+            there = (pipeline, run) in elsewhere
+            row = _run_list_row(pipeline, place / run)
+            if tag is None or row["tag"] == tag:
+                rows.append(dict(row, in_current=not archived or there, in_archive=archived or there))
+    return rows
+
+
+def list_runs_lines(rows, archived=False, tag=None):
+    """The result of list_runs as lines to read: a heading for each pipeline; then whether the other part has a
+    copy too."""
+    if not rows and tag:
+        return [f"no runs tagged {tag} in {part_text(archived)}"]
+    if not rows:
+        if archived:
+            return ["no runs in the archive (familiar archive add run.ID copies one of current there)"]
+        return ["no runs in current (familiar pipeline run keeps every run)"]
+    by_pipeline = {}
+    for row in rows:
+        by_pipeline.setdefault(row["pipeline"], []).append(row)
+
+    def what(r):
+        removed = f", {r['removed']} removed" if r["removed"] else ""
+        return f"{r['steps']} step(s)  {r['builds']} build(s){removed}"
+
+    widths = {key: max(len(r[key] or "") for r in rows) for key in ("id", "result", "tag")}
+    widths["what"] = max(len(what(r)) for r in rows if r["time"] is not None) if any(r["time"] for r in rows) else 0
+    lines = []
+    for pipeline, found in by_pipeline.items():
+        lines.append(f"{pipeline} ({len(found)}, {act_output.mib(sum(r['size'] for r in found))}):")
+        for r in found:
+            copy = ("in current" if r["in_current"] else "-") if archived else (
+                "archived" if r["in_archive"] else "-")
+            if r["time"] is None:
+                lines.append(f"  {r['id']:<{widths['id']}}  run.json unreadable  {act_output.mib(r['size'])}  {copy}")
+            else:
+                cells = [f"{r['id']:<{widths['id']}}", f"{r['result']:<{widths['result']}}",
+                         f"{what(r):<{widths['what']}}", f"{r['tag'] or '-':<{widths['tag']}}"]
                 lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}  {copy}")
     return lines

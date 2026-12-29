@@ -2,7 +2,8 @@
 """The runs of the pipelines kept in the archive (familiar.archive): the folder of a run, written while it runs,
 with the builds of its steps (actions.act_archive) and the log of each step that keeps no build; run.json at its
 end, whatever the result. In current/pipelines/<pipeline>/<run ID>/; the ID: run.NAME-TIME. Of one pipeline,
-current keeps the last store.RUN_LIMIT runs: the oldest go with their builds; their copies in the archive stay."""
+current keeps the last store.RUN_LIMIT runs: the oldest go with their builds; their copies in the archive stay. With
+--auto-archive a run is copied to the archive at its end, whatever the result."""
 
 import re
 import threading
@@ -12,7 +13,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
-from ..archive import snapshot, store
+from ..archive import snapshot, store, transfer
 from ..common import paths, runner
 from ..common.errors import FamiliarError
 from . import act_archive
@@ -68,11 +69,11 @@ def open_log(kept, place, label, board=None):
     return runner.open_save_file(folder / name), name
 
 
-def finish(ctx, pipeline_name, kept, result, steps, tag=None):
+def finish(ctx, pipeline_name, kept, result, steps, tag=None, auto_archive=False):
     """Make the run whole at its end (result: of the run of the pipeline, None: it ended with an error of familiar):
     run.json with its tag and steps (place, kind, name, variant, board, result, seconds, log, build), then its
-    name. A run that
-    cannot be written is said, not an error: the pipeline itself has ended as it did. Its folder, or None."""
+    name; auto_archive: then a copy of it in the archive (_copy). A run that cannot be written is said, not an
+    error: the pipeline itself has ended as it did. Its folder, or None."""
     proj = ctx.project
     try:
         record = {
@@ -100,8 +101,29 @@ def finish(ctx, pipeline_name, kept, result, steps, tag=None):
     ctx.ui.notice(f"pipeline {pipeline_name}: kept in the archive{tagged}: {final}")
     ctx.log.info("archive: %s kept, %s%s", kept.name, record["result"], tagged)
     ctx.log.debug("archive: %s", final)
+    if auto_archive:
+        _copy(ctx, pipeline_name, final)
     _trim(ctx, pipeline_name, final.parent)
     return final
+
+
+def _copy(ctx, pipeline_name, run):
+    """--auto-archive: the run copied to the archive whole, with its builds and logs, checked as by archive add;
+    current keeps its own. One that cannot be copied is said, not an error: the pipeline has ended as it did."""
+    proj = ctx.project
+    top, _ = act_archive.folder(ctx)
+    there = store.pipelines_dir(top, proj.card.name or proj.folder.name, pipeline_name, store.ARCHIVE)
+    try:
+        copy = transfer.copy(run, there, top)
+    except (store.ArchiveError, OSError) as e:
+        reason = e.strerror if isinstance(e, OSError) and e.strerror else e
+        ctx.ui.notice(f"WARNING: pipeline {pipeline_name}: {run.name} was not copied to the archive ({reason}); it "
+                      f"is in current: familiar archive add {run.name}")
+        ctx.log.warning("archive: %s not added (--auto-archive)", run.name)
+        return
+    ctx.ui.notice(f"pipeline {pipeline_name}: copied to the archive (--auto-archive): {copy}")
+    ctx.log.info("archive: %s added (--auto-archive)", run.name)
+    ctx.log.debug("archive: %s", copy)
 
 
 def _trim(ctx, pipeline_name, where):

@@ -242,12 +242,13 @@ def pipeline_run(ctx, args):
     if not args.dry_run:
         if ctx.json:
             ctx.ui.keep_stdout()
-        result = actions.act_pipeline.execution.run(ctx, planned, args.yes, args.tag)
+        result = actions.act_pipeline.execution.run(ctx, planned, args.yes, args.tag, args.auto_archive)
         ctx.emit(result, "\n".join(actions.act_pipeline.execution.summary(result)))
         return _exit_code(result["status"])
     for warning in actions.act_pipeline.execution.check_tag(args.tag):
         ctx.ui.notice(warning)
-    data = dict(actions.act_pipeline.planning.dry_run(ctx, planned), tag=args.tag or None)
+    data = dict(actions.act_pipeline.planning.dry_run(ctx, planned), tag=args.tag or None,
+                auto_archive=args.auto_archive)
     ctx.emit(data, "\n".join(actions.act_pipeline.planning.lines(data)))
     if data["problems"]:
         ctx.ui.notice(f"pipeline {data['pipeline']} would not start: {'; '.join(data['problems'])}")
@@ -273,6 +274,10 @@ def archive_info(ctx, args):
 
 
 def archive_list(ctx, args):
+    if args.runs:
+        rows = actions.act_archive.list_runs(ctx, args.archived, args.tag)
+        ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_runs_lines(rows, args.archived, args.tag)))
+        return
     rows = actions.act_archive.list_all(ctx, args.archived, args.tag)
     ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows, args.archived, args.tag)))
 
@@ -284,27 +289,29 @@ def archive_add(ctx, args):
         return
     total = actions.act_output.mib(sum(r["size"] for r in rows))
     lines = actions.act_archive.build_lines(rows)
+    count = actions.act_archive.count_text(rows)
     if args.dry_run:
         for warning in actions.act_archive.add_warnings(rows):
             ctx.ui.notice(warning)
-        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would copy {len(rows)} build(s) to the archive, {total}"]))
+        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would copy {count} to the archive, {total}"]))
         return
     actions.act_archive.add(ctx, rows, args.yes)
-    ctx.emit(_json_rows(rows), "\n".join(lines + [f"copied {len(rows)} build(s) to the archive, {total}"]))
+    ctx.emit(_json_rows(rows), "\n".join(lines + [f"copied {count} to the archive, {total}"]))
 
 
 def archive_remove(ctx, args):
     rows = actions.act_archive.plan_remove(ctx, args.idents, args.archived)
     total = actions.act_output.mib(sum(r["size"] for r in rows))
     where = actions.act_archive.part_text(args.archived)
+    count = actions.act_archive.count_text(rows)
     if args.dry_run:
         for warning in actions.act_archive.remove_warnings(rows, args.archived):
             ctx.ui.notice(warning)
         lines = actions.act_archive.build_lines(rows)
-        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would remove {len(rows)} build(s) from {where}, {total}"]))
+        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would remove {count} from {where}, {total}"]))
         return
     actions.act_archive.remove(ctx, rows, args.archived, args.yes)
-    ctx.emit(_json_rows(rows), f"removed {len(rows)} build(s) from {where}, {total}")
+    ctx.emit(_json_rows(rows), f"removed {count} from {where}, {total}")
 
 
 def archive_tag(ctx, args):
@@ -660,6 +667,8 @@ COMMANDS = (
         Param("--dry-run", "show what would run and on which boards, run nothing", type=bool),
         Param("--tag", "the tag of the run and of every build it keeps, e.g. v0.1.0; without it: none",
               metavar="TAG"),
+        Param("--auto-archive", "copy the run, with its builds and logs, to the archive at its end, whatever the "
+              "result; without it: only in current (familiar archive add run.ID copies it later)", type=bool),
         Param("--yes", "answer yes: trust new or changed files, and what the steps do to the boards (for scripts)",
               type=bool),
     )),
@@ -681,23 +690,29 @@ COMMANDS = (
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
     Command("archive info", "what is kept in the archive and where: the folders and their size, the commands and "
-            "their files, the commands that flash from it, the builds in current and in the archive", archive_info),
-    Command("archive list", "the builds in current, or in the archive: by role and variant, the newest first; ID, "
-            "command, result, tag, size, and whether the other has a copy", archive_list, (
+            "their files, the commands that flash from it, the builds and the runs of pipelines in current and in the "
+            "archive", archive_info),
+    Command("archive list", "the builds in current, or in the archive, those of runs of pipelines too: by role and "
+            "variant, the newest first; ID, command, result, tag, size, whether the other has a copy, and the run "
+            "of a build of a run; with --runs the runs of pipelines", archive_list, (
                 Param("--archived", "the builds in the archive, not in current", type=bool),
                 Param("--tag", "only the builds of this tag", metavar="TAG"),
+                Param("--runs", "the runs of pipelines, by pipeline: ID, result, steps, builds, tag, size", type=bool),
             )),
-    Command("archive add", "copy builds of current to the archive, where they stay for good; each copy is checked, "
-            "and current keeps its own", archive_add, (
-                Param("idents", "the IDs of the builds (familiar archive list)", many=True, metavar="ID"),
-                Param("--tag", "every build of current of this tag, in place of the IDs", metavar="TAG"),
+    Command("archive add", "copy builds or runs of pipelines (with their builds) of current to the archive, where "
+            "they stay for good; each copy is checked, and current keeps its own", archive_add, (
+                Param("idents", "the IDs of the builds or runs (familiar archive list, --runs)", many=True,
+                      metavar="ID"),
+                Param("--tag", "every build and run of current of this tag, in place of the IDs", metavar="TAG"),
                 Param("--dry-run", "show what would be copied, copy nothing", type=bool),
                 Param("--yes", "answer yes to the warning of copies in current that are not the files kept",
                       type=bool),
             )),
-    Command("archive remove", "remove builds from current, or with --archived from the archive; a copy in the other "
-            "stays, and one that is the last copy is a warning", archive_remove, (
-                Param("idents", "the IDs of the builds (familiar archive list)", many=True, metavar="ID"),
+    Command("archive remove", "remove builds or runs of pipelines (with their builds) from current, or with "
+            "--archived from the archive; a copy in the other stays, and one that is the last copy is a warning",
+            archive_remove, (
+                Param("idents", "the IDs of the builds or runs (familiar archive list, --runs)", many=True,
+                      metavar="ID"),
                 Param("--archived", "remove them from the archive, not from current", type=bool),
                 Param("--dry-run", "show what would be removed, remove nothing", type=bool),
                 Param("--yes", "remove without asking (for scripts); the warnings are shown all the same",
