@@ -355,7 +355,7 @@ The pipelines of the project: its commands, scripts and the monitor, one after a
 | Command | What it does |
 |---|---|
 | `pipeline list` | The pipelines: what each does, its steps, and how it ended last. |
-| `pipeline run NAME [--dry-run] [--yes]` | Runs the steps one after another, to the first that fails. Asks once, before the first step. `--dry-run`: shows what would run and on which boards, runs nothing; exit code 1 when the pipeline would not start. |
+| `pipeline run NAME [--tag TAG] [--auto-archive] [--dry-run] [--yes]` | Runs the steps one after another, to the first that fails. Asks once, before the first step. Every run is kept in the archive ([the runs of a pipeline](#the-runs-of-a-pipeline-in-the-archive)); `--tag`: the tag of the run and of its builds; `--auto-archive`: the run is copied to the archive at its end. `--dry-run`: shows what would run and on which boards, runs nothing; exit code 1 when the pipeline would not start. |
 | `pipeline create NAME --step STEP ... [--about HELP] [--dry-run] [--yes]` | Adds a pipeline to the file of the pipelines. `--step`, once for each step: the step as it is written in the file, in single quotes. `--dry-run`: checks it and shows what would be written. |
 | `pipeline history [NAME] [--last N] [--all]` | When the pipelines of this project ran and how they ended, the newest first. `--last N`: how many (default 20). `--all`: of every project. |
 
@@ -374,14 +374,15 @@ The folders the commands of the project make, e.g. builds ([builds](#builds-and-
 
 ### `familiar archive info`, `list`, `add`, `remove`, `tag`, `flash`
 
-The builds kept by the commands with `archive_flash` or `archive_info` ([the archive](#keeping-the-builds-the-archive)).
+The builds kept by the commands with `archive_flash` or `archive_info`, and the runs of the pipelines ([the
+archive](#keeping-the-builds-the-archive), [the runs of a pipeline](#the-runs-of-a-pipeline-in-the-archive)).
 
 | Command | What it does |
 |---|---|
-| `archive info` | The folder of the archive and where it comes from, the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant. |
-| `archive list [--archived] [--tag TAG]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, and whether the other has a copy; `--tag`: only the builds of that tag. |
-| `archive add ID...\|--tag TAG` | Copy builds of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build of current of that tag. |
-| `archive remove ID... [--archived]` | Remove builds from current, or from the archive; a copy in the other stays. |
+| `archive info` | The folder of the archive and where it comes from, the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
+| `archive list [--archived] [--tag TAG] [--runs]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, whether the other has a copy, and the run of a build of a run; `--tag`: only the builds of that tag; `--runs`: the runs of the pipelines, by pipeline. |
+| `archive add ID...\|--tag TAG` | Copy builds or runs of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build and run of current of that tag. |
+| `archive remove ID... [--archived]` | Remove builds or runs from current, or from the archive; a copy in the other stays. |
 | `archive tag ID TAG` | Give a build a tag, or with `""` take it away; every copy of it gets it ([tags](#tags)). |
 | `archive flash ID\|latest COMMAND [VARIANT] [--tag TAG]` | Flash a build of current or of the archive with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)); `latest --tag`: the newest of that tag, in current or in the archive. |
 
@@ -1577,13 +1578,80 @@ the next run asks about [trust](#trust). Change or remove a pipeline by hand, in
 **The history.** `familiar pipeline history` shows how the pipelines ended, and at which step:
 
 ```text
-2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk
-2026-12-15 13:20  builds  ok         41s
+2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk  run.check-2026-12-15T13-33-00
+2026-12-15 13:20  builds  ok         41s                                     run.builds-2026-12-15T13-19-49
 ```
 
-It is one file for all the profiles ([where the files are](#where-the-files-are)). It holds no arguments, folders or
-identifiers of boards. A pipeline run by another one has an entry of its own. What a pipeline did with a board is also
-in [the history of the boards](#the-history-of-the-boards).
+The last column is the ID of the run in the archive. It is one file for all the profiles ([where the files
+are](#where-the-files-are)). It holds no arguments, folders or identifiers of boards. A pipeline run by another one
+has an entry of its own. What a pipeline did with a board is also in [the history of the
+boards](#the-history-of-the-boards).
+
+### The runs of a pipeline in the archive
+
+Every run of a pipeline is kept, whatever its result: what each step did, the builds its steps made and the output
+of the other steps. A run that failed is often worth more than one that worked: it shows where.
+
+```sh
+familiar pipeline run check --tag v0.1.0-rc1
+#  ...
+#  familiar: build node: kept with the run of the pipeline (tag v0.1.0-rc1): build node-2026-12-29T14-02-15
+#  ...
+#  familiar: pipeline check: kept in the archive (tag v0.1.0-rc1): /home/you/.local/share/familiar/archive/Lab/current/pipelines/check/run.check-2026-12-29T14-02-11
+```
+
+- Where: `<archive>/<project>/<part>/pipelines/<pipeline>/<ID>/`, next to `builds/`, so you see what was built by
+  itself and what in a pipeline. The ID is `run.`, the name of the pipeline and when it began:
+  `run.check-2026-12-29T14-02-11`. `run.` tells it from the ID of a build.
+- What one run holds:
+
+  | File | What is there |
+  |---|---|
+  | `run.json` | The ID, the pipeline, the result, when it began and ended, how long it took, the profile, the project, the SHA-256 of `familiar.toml` and of the file of the pipelines, the version of familiar, the tag, and every step: its place (`2`, `2.1`), what it is, its variant and board, how it ended, how long it took, its log, the ID of its build. No ports and no serial numbers. |
+  | `builds/<role>/<variant>/<ID>/` | The builds of its steps, each one as any build ([the archive](#keeping-the-builds-the-archive)), with its `build.log`. |
+  | `logs/` | The output of every step that keeps no build (a monitor, a script, a command without `archive_flash`), every line with its time: `02-test.log`, `04-monitor-th1-desk.log`. Always, also without `save`, and with no limit of size. |
+
+- A pipeline run by another one has no folder of its own: its steps are in the run of the one that runs it (`2.1`,
+  `2.2`).
+- The programs of the steps write to the log through a pipe, not to a terminal, as with `--save`: some of them drop
+  their colours, and a program that asks something gets no answer.
+- `--tag TAG` gives the tag to the run and to every build it keeps ([tags](#tags)). `[archive] keep` is not for
+  runs: a run and its builds go to the archive only when you copy them, or with `--auto-archive`.
+- current keeps the last 25 runs of each pipeline, with their builds. When there is one more, the oldest goes, and
+  familiar says which, with `(it is in the archive)` for one that has a copy. The builds of runs do not count in the
+  25 builds of a role and variant.
+- When the folder of the archive cannot be used, familiar asks once, before the pipeline starts.
+- `familiar pipeline history` shows the ID of the run at the end of its line.
+
+**Into the archive.** A run stays in current until you copy it:
+
+```sh
+familiar pipeline run check --auto-archive
+#  ...
+#  familiar: pipeline check: copied to the archive (--auto-archive): /home/you/.local/share/familiar/archive/Lab/archive/pipelines/check/run.check-2026-12-29T14-20-40
+familiar archive list --runs
+#  check (2, 8.3 MiB):
+#    run.check-2026-12-29T14-20-40  ok      5 step(s)  1 build(s)  -  4.2 MiB  archived
+#    run.check-2026-12-29T13-40-02  failed  5 step(s)  1 build(s)  -  4.1 MiB  -
+familiar archive add run.check-2026-12-29T13-40-02
+familiar archive remove run.check-2026-12-29T13-40-02
+```
+
+- `--auto-archive` copies the run to the archive at its end, whatever its result, checked as by `archive add`. A copy
+  that cannot be made is a warning with the command that makes it later; the pipeline ends as it did.
+- `archive list --runs` shows the runs by pipeline, the newest first: the ID, the result, the steps, the builds (and
+  `N removed` for builds you removed), the tag, the size, and whether the other part has a copy. `--archived` and
+  `--tag` as for the builds.
+- `archive add run.ID` and `archive remove run.ID` copy or remove the whole run, with its builds and logs, as for a
+  build. `archive add --tag TAG` copies the runs of that tag too.
+- A build of a run goes to the archive only with its run: `archive add` of its ID says which run to copy. You may
+  remove it by itself, with a warning: the run keeps its result and its logs, and `archive list --runs` counts the
+  build as removed.
+- `archive list` shows the builds of runs too, with the run at the end of the line; `archive flash` (an ID or
+  `latest`) and `archive tag` find them. A run gets its tag when it runs: `archive tag` is for builds.
+- `archive info` shows the runs of each pipeline, in current and in the archive.
+
+In the TUI a run of a pipeline is kept the same way; `--tag` and `--auto-archive` are in the command line.
 
 ## 9. Boards
 

@@ -70,6 +70,12 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   ostrzeżenie; znak sterujący jest odrzucany. `--tag` w `archive list`, `archive add` i `archive flash latest`
   (najnowszy z tym tagiem, w current albo w archiwum). `[archive] keep = ["v?.?.?"]` w konfiguracji projektu:
   udane buildy z tymi tagami trafiają do archiwum same; `archive info` pokazuje wzorce.
+- **Uruchomienia pipeline'ów w archiwum:** każde uruchomienie jest zachowywane z `run.json` (kroki i jak skończył się
+  każdy z nich), buildami z jego kroków i logiem każdego innego kroku, w `pipelines/<pipeline>/run.NAZWA-CZAS/` obok
+  `builds/`; current trzyma ostatnie 25 uruchomień każdego pipeline'u. `familiar pipeline run --tag TAG`
+  (uruchomienie i jego buildy) i `--auto-archive` (kopia do archiwum na końcu, bez względu na wynik).
+  `familiar archive list --runs`; `archive add`, `remove` i `info` przyjmują uruchomienia; `archive list`, `flash`
+  i `tag` znajdują buildy z uruchomień; `pipeline history` pokazuje ID uruchomienia.
 
 W TUI:
 
@@ -91,6 +97,8 @@ W TUI:
 - Inna akcja na płytce nie zatrzymuje już jej monitora w TUI: monitor oddaje port i po niej działa dalej. Monitor w
   innym terminalu jest nadal zatrzymywany, po twoim „tak”.
 - Programy uruchamiane przez TUI nie dostają wejścia: skrypt, który o coś pyta, uruchom w terminalu.
+- Kroki pipeline'u piszą przez potok, do logu uruchomienia: niektóre programy tracą kolory, a program, który o coś
+  pyta, nie dostaje odpowiedzi.
 - Po starcie TUI aktywny jest panel Commands.
 - `familiar config check` pokazuje plik pipeline'ów oraz katalogi `save` i `history`; `familiar config trust` pyta też o
   plik pipeline'ów.
@@ -99,8 +107,9 @@ W TUI:
 - Panel Boards ma inne kolumny: nazwa, rola, port, ostatnie uruchomienie, notatka, typ.
 - JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
   `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
-  `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`).
-  Dotychczasowe pola zostają bez zmian.
+  `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`),
+  `kept` (`pipeline history`), `tag` i `auto_archive` (`pipeline run --dry-run`). Dotychczasowe pola zostają bez
+  zmian.
 
 ### Poprawione
 

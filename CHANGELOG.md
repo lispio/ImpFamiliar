@@ -68,6 +68,12 @@ command line does. Described in [getting started](doc/getting-started.md).
   warning; a control character is refused. `--tag` in `archive list`, `archive add` and `archive flash latest`
   (the newest of the tag, in current or the archive). `[archive] keep = ["v?.?.?"]` in the project configuration:
   the builds ok of those tags go to the archive by themselves; `archive info` shows the patterns.
+- **The runs of the pipelines in the archive:** every run is kept with `run.json` (the steps and how each ended), the
+  builds of its steps and the log of every other step, in `pipelines/<pipeline>/run.NAME-TIME/` next to `builds/`;
+  current keeps the last 25 runs of each pipeline. `familiar pipeline run --tag TAG` (the run and its builds) and
+  `--auto-archive` (copied to the archive at its end, whatever the result). `familiar archive list --runs`;
+  `archive add`, `remove` and `info` take runs; `archive list`, `flash` and `tag` find the builds of runs;
+  `pipeline history` shows the ID of the run.
 
 In the TUI:
 
@@ -89,6 +95,8 @@ In the TUI:
 - A monitor in the TUI is no longer stopped by another action on its board: it gives up the port and goes on after it. A
   monitor in another terminal is still stopped, after your yes.
 - The programs the TUI runs get no input: run a script that asks something in a terminal.
+- The steps of a pipeline write through a pipe, to the log of the run: some programs drop their colours, and one that
+  asks something gets no answer.
 - After the start of the TUI the panel Commands has the focus.
 - `familiar config check` shows the file of the pipelines and the folders `save` and `history`; `familiar config trust`
   asks about the file of the pipelines too.
@@ -98,7 +106,8 @@ In the TUI:
 - JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
   `serial_port` (`board types`), `args` (`run --list`), `folder` and `path`
   (`script list`), `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file`
-  (`config trust`). The fields that were there stay as they were.
+  (`config trust`), `kept` (`pipeline history`), `tag` and `auto_archive` (`pipeline run --dry-run`). The fields
+  that were there stay as they were.
 
 ### Fixed
 

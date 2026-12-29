@@ -354,7 +354,7 @@ Pipeline'y projektu: jego polecenia, skrypty i monitor, jedno po drugim, pod jed
 | Polecenie | Co robi |
 |---|---|
 | `pipeline list` | Pipeline'y: co robi każdy, jego kroki i jak się ostatnio skończył. |
-| `pipeline run NAZWA [--dry-run] [--yes]` | Uruchamia kroki jeden po drugim, do pierwszego, który się nie uda. Pyta raz, przed pierwszym krokiem. `--dry-run`: pokazuje, co ruszy i na których płytkach, nic nie uruchamia; kod 1, gdy pipeline by nie ruszył. |
+| `pipeline run NAZWA [--tag TAG] [--auto-archive] [--dry-run] [--yes]` | Uruchamia kroki jeden po drugim, do pierwszego, który się nie uda. Pyta raz, przed pierwszym krokiem. Każde uruchomienie jest zachowywane w archiwum ([uruchomienia pipeline'ów](#uruchomienia-pipelineów-w-archiwum)); `--tag`: tag uruchomienia i jego buildów; `--auto-archive`: uruchomienie jest kopiowane do archiwum na jego końcu. `--dry-run`: pokazuje, co ruszy i na których płytkach, nic nie uruchamia; kod 1, gdy pipeline by nie ruszył. |
 | `pipeline create NAZWA --step KROK ... [--about OPIS] [--dry-run] [--yes]` | Dopisuje pipeline do pliku pipeline'ów. `--step`, raz na każdy krok: krok zapisany tak jak w pliku, w pojedynczych cudzysłowach. `--dry-run`: sprawdza go i pokazuje, co zostałoby zapisane. |
 | `pipeline history [NAZWA] [--last N] [--all]` | Kiedy działały pipeline'y tego projektu i jak się skończyły, od najnowszych. `--last N`: ile wpisów (domyślnie 20). `--all`: ze wszystkich projektów. |
 
@@ -374,14 +374,15 @@ nie usuwa.
 
 ### `familiar archive info`, `list`, `add`, `remove`, `tag`, `flash`
 
-Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` ([archiwum](#zachowane-buildy-archiwum)).
+Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` oraz uruchomienia pipeline'ów
+([archiwum](#zachowane-buildy-archiwum), [uruchomienia pipeline'ów](#uruchomienia-pipelineów-w-archiwum)).
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu. |
-| `archive list [--archived] [--tag TAG]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar i to, czy druga część ma kopię; `--tag`: tylko buildy z tym tagiem. |
-| `archive add ID...\|--tag TAG` | Kopiuje buildy z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build z current z tym tagiem. |
-| `archive remove ID... [--archived]` | Usuwa buildy z current albo z archiwum; kopia w drugiej części zostaje. |
+| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
+| `archive list [--archived] [--tag TAG] [--runs]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar, to, czy druga część ma kopię, i uruchomienie przy buildzie z uruchomienia; `--tag`: tylko buildy z tym tagiem; `--runs`: uruchomienia pipeline'ów, według pipeline'u. |
+| `archive add ID...\|--tag TAG` | Kopiuje buildy albo uruchomienia z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build i każde uruchomienie z current z tym tagiem. |
+| `archive remove ID... [--archived]` | Usuwa buildy albo uruchomienia z current albo z archiwum; kopia w drugiej części zostaje. |
 | `archive tag ID TAG` | Nadaje buildowi tag albo z `""` go usuwa; dostaje go każda kopia buildu ([tagi](#tagi)). |
 | `archive flash ID\|latest POLECENIE [WARIANT] [--tag TAG]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); `latest --tag`: najnowszy z tym tagiem, w current albo w archiwum. |
 
@@ -1582,13 +1583,81 @@ następne uruchomienie pyta o [zaufanie](#zaufanie). Pipeline zmienia się i usu
 **Historia.** `familiar pipeline history` pokazuje, jak skończyły się pipeline'y i na którym kroku:
 
 ```text
-2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk
-2026-12-15 13:20  builds  ok         41s
+2026-12-15 13:35  check   failed  2m 05s  at step 3, flash node on th1-desk  run.check-2026-12-15T13-33-00
+2026-12-15 13:20  builds  ok         41s                                     run.builds-2026-12-15T13-19-49
 ```
 
-To jeden plik dla wszystkich profili ([gdzie są pliki](#gdzie-są-pliki)). Nie ma w nim argumentów, katalogów ani
-identyfikatorów płytek. Pipeline uruchomiony przez inny ma swój osobny wpis. To, co pipeline robił z płytką, jest też w
-[historii płytek](#historia-płytek).
+Ostatnia kolumna to ID uruchomienia w archiwum. To jeden plik dla wszystkich profili ([gdzie są
+pliki](#gdzie-są-pliki)). Nie ma w nim argumentów, katalogów ani identyfikatorów płytek. Pipeline uruchomiony przez
+inny ma swój osobny wpis. To, co pipeline robił z płytką, jest też w [historii płytek](#historia-płytek).
+
+### Uruchomienia pipeline'ów w archiwum
+
+Każde uruchomienie pipeline'u jest zachowywane, bez względu na wynik: co zrobił każdy krok, buildy z jego kroków
+i wyjście pozostałych kroków. Uruchomienie nieudane bywa cenniejsze niż udane: pokazuje, gdzie coś poszło nie tak.
+
+```sh
+familiar pipeline run check --tag v0.1.0-rc1
+#  ...
+#  familiar: build node: kept with the run of the pipeline (tag v0.1.0-rc1): build node-2026-12-29T14-02-15
+#  ...
+#  familiar: pipeline check: kept in the archive (tag v0.1.0-rc1): /home/you/.local/share/familiar/archive/Lab/current/pipelines/check/run.check-2026-12-29T14-02-11
+```
+
+- Gdzie: `<archiwum>/<projekt>/<część>/pipelines/<pipeline>/<ID>/`, obok `builds/`, żeby było widać, co zbudowano
+  osobno, a co w pipeline'ie. ID to `run.`, nazwa pipeline'u i to, kiedy się zaczął:
+  `run.check-2026-12-29T14-02-11`. `run.` odróżnia je od ID buildu.
+- Co jest w jednym uruchomieniu:
+
+  | Plik | Co zawiera |
+  |---|---|
+  | `run.json` | ID, pipeline, wynik, kiedy się zaczął i skończył, ile trwał, profil, projekt, SHA-256 `familiar.toml` i pliku pipeline'ów, wersję familiar, tag oraz każdy krok: jego miejsce (`2`, `2.1`), czym jest, jego wariant i płytkę, jak się skończył, ile trwał, jego log i ID jego buildu. Bez portów i numerów seryjnych. |
+  | `builds/<rola>/<wariant>/<ID>/` | Buildy z jego kroków, każdy jak każdy inny build ([archiwum](#zachowane-buildy-archiwum)), ze swoim `build.log`. |
+  | `logs/` | Wyjście każdego kroku, który nie zachowuje buildu (monitor, skrypt, polecenie bez `archive_flash`), każda linia z czasem: `02-test.log`, `04-monitor-th1-desk.log`. Zawsze, także bez `save`, i bez limitu rozmiaru. |
+
+- Pipeline uruchomiony przez inny nie ma własnego katalogu: jego kroki są w uruchomieniu tego, który go uruchomił
+  (`2.1`, `2.2`).
+- Programy z kroków piszą do logu przez potok, nie do terminala, jak przy `--save`: niektóre tracą kolory, a program,
+  który o coś pyta, nie dostaje odpowiedzi.
+- `--tag TAG` nadaje tag uruchomieniu i każdemu buildowi, który zachowuje ([tagi](#tagi)). `[archive] keep` nie
+  dotyczy uruchomień: uruchomienie i jego buildy trafiają do archiwum tylko wtedy, gdy je skopiujesz, albo
+  z `--auto-archive`.
+- current trzyma ostatnie 25 uruchomień każdego pipeline'u, z ich buildami. Gdy dochodzi kolejne, najstarsze znika,
+  a familiar mówi które, z dopiskiem `(it is in the archive)` przy tym, które ma kopię. Buildy z uruchomień nie liczą
+  się do 25 buildów roli i wariantu.
+- Gdy katalogu archiwum nie da się użyć, familiar pyta raz, przed startem pipeline'u.
+- `familiar pipeline history` pokazuje ID uruchomienia na końcu jego linii.
+
+**Do archiwum.** Uruchomienie zostaje w current, dopóki go nie skopiujesz:
+
+```sh
+familiar pipeline run check --auto-archive
+#  ...
+#  familiar: pipeline check: copied to the archive (--auto-archive): /home/you/.local/share/familiar/archive/Lab/archive/pipelines/check/run.check-2026-12-29T14-20-40
+familiar archive list --runs
+#  check (2, 8.3 MiB):
+#    run.check-2026-12-29T14-20-40  ok      5 step(s)  1 build(s)  -  4.2 MiB  archived
+#    run.check-2026-12-29T13-40-02  failed  5 step(s)  1 build(s)  -  4.1 MiB  -
+familiar archive add run.check-2026-12-29T13-40-02
+familiar archive remove run.check-2026-12-29T13-40-02
+```
+
+- `--auto-archive` kopiuje uruchomienie do archiwum na jego końcu, bez względu na wynik, sprawdzone jak przy
+  `archive add`. Kopia, której nie da się zrobić, to ostrzeżenie z poleceniem, które zrobi ją później; pipeline
+  kończy się tak, jak się skończył.
+- `archive list --runs` pokazuje uruchomienia według pipeline'u, od najnowszego: ID, wynik, kroki, buildy (oraz
+  `N removed` dla buildów, które usunięto), tag, rozmiar i to, czy druga część ma kopię. `--archived` i `--tag` jak
+  przy buildach.
+- `archive add run.ID` i `archive remove run.ID` kopiują albo usuwają całe uruchomienie, z jego buildami i logami,
+  jak przy buildzie. `archive add --tag TAG` kopiuje też uruchomienia z tym tagiem.
+- Build z uruchomienia trafia do archiwum tylko razem z nim: `archive add` z jego ID mówi, które uruchomienie
+  skopiować. Można go usunąć osobno, z ostrzeżeniem: uruchomienie zachowuje swój wynik i logi, a `archive list
+  --runs` liczy ten build jako usunięty.
+- `archive list` pokazuje też buildy z uruchomień, z uruchomieniem na końcu linii; `archive flash` (ID albo `latest`)
+  i `archive tag` je znajdują. Uruchomienie dostaje tag wtedy, gdy działa: `archive tag` jest dla buildów.
+- `archive info` pokazuje uruchomienia każdego pipeline'u, w current i w archiwum.
+
+W TUI uruchomienie pipeline'u jest zachowywane tak samo; `--tag` i `--auto-archive` są w wierszu poleceń.
 
 ## 9. Płytki
 
