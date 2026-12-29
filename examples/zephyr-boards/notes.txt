@@ -7,6 +7,8 @@ WHAT TO INSTALL FIRST (familiar does not install anything)
     In the west.yml of your workspace (then west update), or in folders of their own:
     export ZEPHYR_EXTRA_MODULES="/path/hal_nordic;/path/cmsis_6;/path/hal_stm32"
   Programs for flashing: esptool; J-Link Software of SEGGER (JLinkExe); OpenOCD (in the host tools of the SDK).
+    flash-stlink-file runs OpenOCD of the SDK itself: [paths] openocd of familiar.toml says where (another SDK:
+    [paths] in the profile, or --path openocd=FOLDER).
   The right to use the programmers: udev rules of J-Link and of OpenOCD (60-openocd.rules).
 
 THE SOCKETS

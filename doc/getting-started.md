@@ -371,14 +371,15 @@ The folders the commands of the project make, e.g. builds ([builds](#builds-and-
 
 `output remove` shows what goes and asks first; `--yes` for scripts, `--dry-run` shows and removes nothing.
 
-### `familiar archive info`, `familiar archive list`
+### `familiar archive info`, `familiar archive list`, `familiar archive flash`
 
 The builds kept by the commands with `archive_flash` or `archive_info` ([the archive](#keeping-the-builds-the-archive)).
 
 | Command | What it does |
 |---|---|
-| `archive info` | The folder of the archive and where it comes from, the folders of the project and of current with their size, the limit of current, the commands that keep their builds with their files, the builds in current by role and variant. |
-| `archive list` | The builds in current, by role and variant, the newest first: time, command, result, size. |
+| `archive info` | The folder of the archive and where it comes from, the folders of the project and of current with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive; each command, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current by role and variant. |
+| `archive list` | The builds in current, by role and variant, the newest first: ID, command, result, tag, size. |
+| `archive flash ID\|latest COMMAND [VARIANT]` | Flash a kept build with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)). |
 
 ### `familiar board ...`
 
@@ -893,6 +894,7 @@ argument and is never run as a command. Use `shell = true` only for what needs i
 | `{builds}`, `{scripts}`, `{NAME}` | A path: the folder for builds, and every other path of `[paths]` ([paths](#paths)). |
 | `{port}`, `{board}`, `{role}` | In a command with `board = true`: the port of the board, its name and its role (both empty for a board not in the collection). |
 | `{probe}` | In a command with `board = true`: the USB serial number of the board, for a tool that chooses its programmer by it ([other makers](#boards-of-other-makers-with-zephyr)). familiar shows `{probe}`, not the number. |
+| `{file}` | In the steps (and `default_args`) of a command with `needs`: the file of `needs`; with `familiar archive flash`, its copy in the archive ([flashing a kept build](#flashing-a-kept-build)). |
 | `{cpus}`, `{cpus_half}` | The number of CPU cores, and half of it (at least 1). |
 | `{SET.KEY}` | A key of the chosen variant, e.g. `{app.path}`, `{app.name}`. |
 | `{{`, `}}` | The braces themselves. |
@@ -1149,7 +1151,7 @@ archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/b
 ```sh
 familiar run build nrf52840
 #  ...
-#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/2026-12-28T14-02-11
+#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/nrf52840-2026-12-28T14-02-11
 ```
 
 - `archive_flash`: the files to flash, copied to `files/`. `archive_info`: the files that say how the build was made
@@ -1159,15 +1161,18 @@ familiar run build nrf52840
 
   | File | What is there |
   |---|---|
-  | `build.json` | The command, the variant and its role, the result and the exit code, when it started and how long it took, the steps as they ran (with the arguments after `--`), the SHA-256 of the project configuration, and the name, size and SHA-256 of every file kept. |
+  | `build.json` | The ID, a tag (`dev` for every build), the command, the variant and its role, the result and the exit code, when it started and how long it took, the steps as they ran (with the arguments after `--`), the SHA-256 of the project configuration, and the name, size and SHA-256 of every file kept. |
   | `build.log` | The output of the build, every line with its time, as with `--save`. |
   | `files/` | The copies of `archive_flash`. |
   | `config/` | The copies of `archive_info`. |
 
-- Where: `<archive>/<project>/current/builds/<role>/<variant>/<time>/`. `<project>` is the name on the
+- Where: `<archive>/<project>/current/builds/<role>/<variant>/<ID>/`. `<project>` is the name on the
   [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter, a digit,
   `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
   `no-variant/`.
+- **The ID of a build**: its variant and when it began, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` for another build
+  in the same second; `no-variant-…` for a command without a variant; `SET.VARIANT-…` when the name of the variant is
+  in several sets. It is the name of its folder and never changes.
 - **current** keeps the last 25 builds of each role and variant; when there is one more, the oldest goes, and familiar
   says which. The archive itself has no limit.
 - A build is written in a hidden folder and gets its name only when it is whole: a build stopped half way never looks
@@ -1193,27 +1198,77 @@ familiar archive info
 #  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
-#  command build:
+#  command build (familiar.toml:88):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
 #    config/ {builds}/{board.name}/build_info.yml
+#  flash from the archive (familiar archive flash ID|latest COMMAND):
+#    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
+#    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
 ```
+
+The file and line are where the command is written; for a folder you set, the line in `config.toml`:
+`archive folder: /home/you/arch (from config.toml:12)`.
 
 The builds, the newest first:
 
 ```sh
 familiar archive list
 #  nrf52840/nrf52840 (3, 12.4 MiB):
-#    2026-12-28 14:02:11  build  ok      4.1 MiB
-#    2026-12-28 13:50:03  build  failed  4.0 MiB
-#    2026-12-28 13:12:40  build  ok      4.3 MiB
+#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB
+#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB
+#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB
 ```
 
-A build whose `build.json` cannot be read is listed by its folder name, with `build.json unreadable`. Sizes are those
-of the files, as in `familiar output list`.
+Each build by its ID, then the command, the result, the tag and the size. A build whose `build.json` cannot be read is
+listed by its ID, with `build.json unreadable`. Sizes are those of the files, as in `familiar output list`.
+
+In the TUI a run keeps its build too, and the folder is in Settings → Paths; the builds themselves (`archive info`,
+`archive list`, `archive flash`) are in the command line.
+
+### Flashing a kept build
+
+A command with `needs` that gives `{file}` to its steps flashes a build of the archive too: `{file}` is then the copy
+kept with the build, not the file in the build folder.
+
+```toml
+[[commands]]
+name = "flash-esp-file"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.bin"
+board = true
+run = ["esptool", "--chip", "{board.device}", "--port", "{port}", "write-flash", "0x0", "{file}"]
+```
+
+```sh
+familiar archive list
+familiar archive flash esp32s3-2026-12-28T14-02-11 flash-esp-file --role esp32s3
+familiar archive flash latest flash-esp-file esp32s3 --dry-run
+#  build esp32s3-2026-12-28T14-02-11: /home/you/.local/share/familiar/archive/…/files/zephyr.bin
+#  in /home/you/src/familiar-boards (board: esp-1 (role esp32s3)):
+#    esptool --chip esp32s3 --port /dev/ttyUSB0 write-flash 0x0 /home/you/…/files/zephyr.bin
+```
+
+- `ID` comes from `familiar archive list`. `latest` is the newest build of a variant of the command that holds its
+  file; when builds of several variants fit, give the variant.
+- The copy is the file of `archive_flash` with the name of the file of `needs` (`zephyr.bin`). A build of another
+  command or variant, or one without that file, is refused with what it is.
+- The rest is as in `familiar run`: the board (`--board`, `--role`, `--port`), `--save`, `--duration`, `--dry-run`
+  (it shows the build and its file too), `--yes`.
+- A build that did not end `ok`, or a copy whose SHA-256 is not the one in `build.json`, is a warning before anything
+  runs, and you decide. `--yes` says yes to it too; the warning is still shown and goes to the log.
+- A flash from the archive keeps no new build. The history of the board has its ID:
+  `flash-esp-file esp32s3, build esp32s3-2026-12-28T14-02-11`.
+- Without the archive, `familiar run flash-esp-file esp32s3`, `{file}` is the file of `needs`.
+- `{file}` in a command without `needs`, or in `output`, `needs`, `archive_flash` or `archive_info`, is an error of the
+  file.
+- `west flash` reads the build folder, so a command that flashes a kept build calls the tool itself. The
+  `flash-*-file` commands of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) do it with esptool,
+  JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant.
 
 ### Trust
 
@@ -1623,8 +1678,9 @@ familiar board history --this-project
 
 - **One history for all the profiles**, as the boards are the same in all of them. Each line names the project and the
   profile it was done in.
-- **What is in it:** commands on a board, the monitor and `board identify`, each with how it ended; a board added,
-  renamed or removed; a change of its role. The history follows a board to its new name.
+- **What is in it:** commands on a board, the monitor and `board identify`, each with how it ended; a flash of a kept
+  build, with its ID ([flashing a kept build](#flashing-a-kept-build)); a board added, renamed or removed; a change of
+  its role. The history follows a board to its new name.
 - **What is not:** notes, identifiers, arguments after `--`, folders. A board that is not in the collection has no
   history.
 - familiar knows what it ran, not what is on the board now: another tool may have flashed it since.
@@ -1739,7 +1795,8 @@ board that has no such number, or has only its linked device connected, is refus
 
 The example [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) has all of it for five boards: XIAO
 ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK and STM32F429I-DISCO. One `build`, a flash for each of the three
-ways, the board types, and a pipeline that builds, flashes and watches all of them. What to install first (compilers,
+ways, and `flash-*-file`, which flash without west, also a kept build ([flashing a kept build](#flashing-a-kept-build));
+the board types, and a pipeline that builds, flashes and watches all of them. What to install first (compilers,
 modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`.
 
 ### Actions that interrupt a board
@@ -2232,6 +2289,11 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `the file exists already` (`--save FILE`) | Give another name; familiar never overwrites a file. |
 | `the archive folder X does not exist (...)` | Make the folder, or give another: `familiar config path archive FOLDER`; `--clear`: the default. To build once without it, answer `y` ([the archive](#keeping-the-builds-the-archive)). |
 | `the archive folder X cannot be written: no access` | Check its rights (`ls -ld X`), or give another folder. |
+| `command 'X' cannot flash from the archive: ...` | Give it `needs` and `{file}` in its steps; `familiar archive info` lists those that can. |
+| `no build in current fits 'X'` | No build of its variants holds its file: build one, or see `familiar archive list`. |
+| `several builds fit (a, b): give the variant` | Add the variant: `familiar archive flash latest X a`. |
+| `build ID has no NAME (its files: ...)` | That build has no copy of the file of `needs`: check `archive_flash` of the command that builds. |
+| `WARNING: NAME in the archive is not the file that was kept` | The copy was changed or damaged after the build: flash another build, or say `y` if you changed it yourself. |
 | `no board type for USB 303a:1001` | Write a type for these USB IDs in `~/.config/familiar/board-types.toml` ([board types](#board-types)). |
 | `lsusb` shows the board, `familiar board list` does not | A board without a serial port needs a type with `serial_port = false` ([board types](#board-types)). When `lsusb` does not show it either: a cable only for charging has no data lines. |
 | `... has several ports and none is set for the monitor` | `familiar board port NAME PORT --monitor`, or `--port` for one run ([several ports](#several-ports-two-cables-no-port)). |

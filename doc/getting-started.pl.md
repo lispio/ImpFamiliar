@@ -371,14 +371,15 @@ Katalogi tworzone przez polecenia projektu, np. buildy ([buildy](#buildy-i-inne-
 `output remove` pokazuje, co zostanie usunięte, i najpierw pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic
 nie usuwa.
 
-### `familiar archive info`, `familiar archive list`
+### `familiar archive info`, `familiar archive list`, `familiar archive flash`
 
 Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` ([archiwum](#zachowane-buildy-archiwum)).
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu i current z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, buildy w current według roli i wariantu. |
-| `archive list` | Buildy w current według roli i wariantu, od najnowszego: czas, polecenie, wynik, rozmiar. |
+| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu i current z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum; każde polecenie, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current według roli i wariantu. |
+| `archive list` | Buildy w current według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar. |
+| `archive flash ID\|latest POLECENIE [WARIANT]` | Wgrywa zachowany build poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). |
 
 ### `familiar board ...`
 
@@ -893,6 +894,7 @@ potrzebne, i sam ujmuj tam wartości w cudzysłowy.
 | `{builds}`, `{scripts}`, `{NAZWA}` | Ścieżka: katalog na buildy i każda inna ścieżka z `[paths]` ([ścieżki](#ścieżki)). |
 | `{port}`, `{board}`, `{role}` | W poleceniu z `board = true`: port płytki, jej nazwa i rola (obie puste dla płytki spoza kolekcji). |
 | `{probe}` | W poleceniu z `board = true`: numer seryjny USB płytki, dla narzędzia, które po nim wybiera programator ([inni producenci](#płytki-innych-producentów-z-zephyrem)). familiar pokazuje `{probe}`, a nie numer. |
+| `{file}` | W krokach (i `default_args`) polecenia z `needs`: plik z `needs`; przy `familiar archive flash` jego kopia w archiwum ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). |
 | `{cpus}`, `{cpus_half}` | Liczba rdzeni CPU i jej połowa (co najmniej 1). |
 | `{ZESTAW.KLUCZ}` | Klucz wybranego wariantu, np. `{app.path}`, `{app.name}`. |
 | `{{`, `}}` | Same nawiasy klamrowe. |
@@ -1154,7 +1156,7 @@ archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/b
 ```sh
 familiar run build nrf52840
 #  ...
-#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/2026-12-28T14-02-11
+#  familiar: build nrf52840: kept in the archive: /home/you/.local/share/familiar/archive/Zephyr-boards/current/builds/nrf52840/nrf52840/nrf52840-2026-12-28T14-02-11
 ```
 
 - `archive_flash`: pliki do wgrania, kopiowane do `files/`. `archive_info`: pliki, które mówią, jak build powstał
@@ -1164,14 +1166,17 @@ familiar run build nrf52840
 
   | Plik | Co zawiera |
   |---|---|
-  | `build.json` | Polecenie, wariant i jego rolę, wynik i kod wyjścia, kiedy build się zaczął i ile trwał, kroki tak, jak się wykonały (z argumentami po `--`), SHA-256 konfiguracji projektu oraz nazwę, rozmiar i SHA-256 każdego zachowanego pliku. |
+  | `build.json` | ID, tag (`dev` przy każdym buildzie), polecenie, wariant i jego rolę, wynik i kod wyjścia, kiedy build się zaczął i ile trwał, kroki tak, jak się wykonały (z argumentami po `--`), SHA-256 konfiguracji projektu oraz nazwę, rozmiar i SHA-256 każdego zachowanego pliku. |
   | `build.log` | Wyjście buildu, każda linia z czasem, jak przy `--save`. |
   | `files/` | Kopie plików z `archive_flash`. |
   | `config/` | Kopie plików z `archive_info`. |
 
-- Gdzie: `<archiwum>/<projekt>/current/builds/<rola>/<wariant>/<czas>/`. `<projekt>` to nazwa z
+- Gdzie: `<archiwum>/<projekt>/current/builds/<rola>/<wariant>/<ID>/`. `<projekt>` to nazwa z
   [karty](#karta-projektu), a bez niej nazwa katalogu projektu; znak, który nie jest literą, cyfrą, `.`, `-` ani `_`,
   zamienia się w `-`. Wariant bez roli trafia do `no-role/`, polecenie bez wariantu do `no-variant/`.
+- **ID buildu**: jego wariant i to, kiedy się zaczął, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` dla kolejnego buildu
+  w tej samej sekundzie; `no-variant-…` dla polecenia bez wariantu; `ZESTAW.WARIANT-…`, gdy nazwa wariantu jest
+  w kilku zestawach. To nazwa jego katalogu i nigdy się nie zmienia.
 - **current** trzyma ostatnie 25 buildów każdej roli i wariantu; gdy dochodzi kolejny, najstarszy znika, a familiar
   mówi który. Samo archiwum nie ma limitu.
 - Build zapisuje się w ukrytym katalogu i dostaje swoją nazwę dopiero, gdy jest cały: build przerwany w połowie nigdy
@@ -1197,27 +1202,78 @@ familiar archive info
 #  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
-#  command build:
+#  command build (familiar.toml:88):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
 #    config/ {builds}/{board.name}/build_info.yml
+#  flash from the archive (familiar archive flash ID|latest COMMAND):
+#    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
+#    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
 ```
+
+Plik i linia to miejsce, w którym polecenie jest zapisane; przy katalogu ustawionym przez ciebie linia w `config.toml`:
+`archive folder: /home/you/arch (from config.toml:12)`.
 
 Buildy, od najnowszego:
 
 ```sh
 familiar archive list
 #  nrf52840/nrf52840 (3, 12.4 MiB):
-#    2026-12-28 14:02:11  build  ok      4.1 MiB
-#    2026-12-28 13:50:03  build  failed  4.0 MiB
-#    2026-12-28 13:12:40  build  ok      4.3 MiB
+#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB
+#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB
+#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB
 ```
 
-Build, którego `build.json` nie da się odczytać, jest na liście pod nazwą swojego katalogu, z dopiskiem
-`build.json unreadable`. Rozmiary to rozmiary plików, tak jak w `familiar output list`.
+Każdy build pod swoim ID, potem polecenie, wynik, tag i rozmiar. Build, którego `build.json` nie da się odczytać, jest
+na liście pod swoim ID, z dopiskiem `build.json unreadable`. Rozmiary to rozmiary plików, tak jak w
+`familiar output list`.
+
+W TUI uruchomienie też zachowuje build, a katalog jest w Settings → Paths; same buildy (`archive info`,
+`archive list`, `archive flash`) są w wierszu poleceń.
+
+### Wgranie zachowanego buildu
+
+Polecenie z `needs`, które przekazuje `{file}` swoim krokom, wgrywa też build z archiwum: `{file}` to wtedy kopia
+zachowana z buildem, a nie plik w katalogu buildu.
+
+```toml
+[[commands]]
+name = "flash-esp-file"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.bin"
+board = true
+run = ["esptool", "--chip", "{board.device}", "--port", "{port}", "write-flash", "0x0", "{file}"]
+```
+
+```sh
+familiar archive list
+familiar archive flash esp32s3-2026-12-28T14-02-11 flash-esp-file --role esp32s3
+familiar archive flash latest flash-esp-file esp32s3 --dry-run
+#  build esp32s3-2026-12-28T14-02-11: /home/you/.local/share/familiar/archive/…/files/zephyr.bin
+#  in /home/you/src/familiar-boards (board: esp-1 (role esp32s3)):
+#    esptool --chip esp32s3 --port /dev/ttyUSB0 write-flash 0x0 /home/you/…/files/zephyr.bin
+```
+
+- `ID` pochodzi z `familiar archive list`. `latest` to najnowszy build wariantu polecenia, który ma jego plik; gdy
+  pasują buildy kilku wariantów, podaj wariant.
+- Kopia to plik z `archive_flash` o nazwie pliku z `needs` (`zephyr.bin`). Build innego polecenia albo wariantu, albo
+  taki bez tego pliku, jest odrzucany z informacją, czym jest.
+- Reszta jak w `familiar run`: płytka (`--board`, `--role`, `--port`), `--save`, `--duration`, `--dry-run` (pokazuje
+  też build i jego plik), `--yes`.
+- Build, który nie skończył się `ok`, albo kopia, której SHA-256 nie jest tym z `build.json`, to ostrzeżenie, zanim
+  cokolwiek się uruchomi, a decydujesz ty. `--yes` odpowiada „tak” także na nie; ostrzeżenie i tak jest na ekranie
+  i trafia do logu.
+- Wgranie z archiwum nie zachowuje nowego buildu. Historia płytki ma jego ID:
+  `flash-esp-file esp32s3, build esp32s3-2026-12-28T14-02-11`.
+- Bez archiwum, `familiar run flash-esp-file esp32s3`, `{file}` to plik z `needs`.
+- `{file}` w poleceniu bez `needs` albo w `output`, `needs`, `archive_flash` lub `archive_info` to błąd pliku.
+- `west flash` czyta katalog buildu, więc polecenie, które wgrywa zachowany build, wywołuje narzędzie samo. Polecenia
+  `flash-*-file` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) robią to esptoolem, JLinkExe
+  i OpenOCD z Zephyr SDK, a to, czego potrzebuje każda płytka, jest w kluczu `device` jej wariantu.
 
 ### Zaufanie
 
@@ -1629,8 +1685,9 @@ familiar board history --this-project
 
 - **Jedna historia dla wszystkich profili**, bo płytki są w nich te same. Każda linia podaje projekt i profil, w którym
   to zrobiono.
-- **Co w niej jest:** polecenia na płytce, monitor i `board identify`, każde z tym, jak się skończyło; dodanie, zmiana
-  nazwy i usunięcie płytki; zmiana jej roli. Historia idzie za płytką pod nową nazwę.
+- **Co w niej jest:** polecenia na płytce, monitor i `board identify`, każde z tym, jak się skończyło; wgranie
+  zachowanego buildu z jego ID ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); dodanie, zmiana nazwy
+  i usunięcie płytki; zmiana jej roli. Historia idzie za płytką pod nową nazwę.
 - **Czego nie ma:** notatek, identyfikatorów, argumentów po `--`, katalogów. Płytka spoza kolekcji nie ma historii.
 - familiar wie, co uruchomił, a nie co jest teraz na płytce: od tego czasu mogło ją wgrać inne narzędzie.
 - `--this-project` to projekt tego uruchomienia, rozpoznawany po nazwie ([który projekt](#konfiguracja-projektu)).
@@ -1744,9 +1801,10 @@ Gdy płytka nie ma takiego numeru albo podłączone jest tylko połączone z ni�
 
 Przykład [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ma to wszystko dla pięciu płytek: XIAO
 ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK i STM32F429I-DISCO. Jedno polecenie `build`, osobne wgrywanie dla
-każdego z trzech sposobów, typy płytek i pipeline, który wszystkie buduje, wgrywa i podgląda. Co trzeba najpierw
-zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego notatki:
-`familiar project --notes`.
+każdego z trzech sposobów oraz `flash-*-file`, które wgrywają bez west, także zachowany build
+([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); typy płytek i pipeline, który wszystkie buduje, wgrywa
+i podgląda. Co trzeba najpierw zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego
+notatki: `familiar project --notes`.
 
 ### Akcje przerywające pracę płytki
 
@@ -2235,6 +2293,11 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `the file exists already` (`--save PLIK`) | Podaj inną nazwę; familiar nigdy nie nadpisuje pliku. |
 | `the archive folder X does not exist (...)` | Utwórz katalog albo podaj inny: `familiar config path archive KATALOG`; `--clear`: domyślny. Żeby raz zbudować bez archiwum, odpowiedz `y` ([archiwum](#zachowane-buildy-archiwum)). |
 | `the archive folder X cannot be written: no access` | Sprawdź jego prawa (`ls -ld X`) albo podaj inny katalog. |
+| `command 'X' cannot flash from the archive: ...` | Daj mu `needs` i `{file}` w krokach; `familiar archive info` pokazuje te, które mogą. |
+| `no build in current fits 'X'` | Żaden build jego wariantów nie ma jego pliku: zbuduj jeden albo zobacz `familiar archive list`. |
+| `several builds fit (a, b): give the variant` | Dodaj wariant: `familiar archive flash latest X a`. |
+| `build ID has no NAME (its files: ...)` | Ten build nie ma kopii pliku z `needs`: sprawdź `archive_flash` polecenia, które buduje. |
+| `WARNING: NAME in the archive is not the file that was kept` | Kopia została zmieniona albo uszkodzona po buildzie: wgraj inny build albo odpowiedz `y`, jeśli zmiana była twoja. |
 | `no board type for USB 303a:1001` | Opisz typ dla tych identyfikatorów USB w `~/.config/familiar/board-types.toml` ([typy płytek](#typy-płytek)). |
 | `lsusb` pokazuje płytkę, a `familiar board list` nie | Płytka bez portu szeregowego wymaga typu z `serial_port = false` ([typy płytek](#typy-płytek)). Gdy nie widać jej też w `lsusb`: kabel tylko do ładowania nie ma linii danych. |
 | `... has several ports and none is set for the monitor` | `familiar board port NAZWA PORT --monitor` albo `--port` na jedno uruchomienie ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |

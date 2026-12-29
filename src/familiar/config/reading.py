@@ -27,6 +27,24 @@ def find_line(text, table, key=None):
     return None
 
 
+def entry_line(text, table, name):
+    """The line number of the [[table]] whose name = "name" (e.g. a command); None if not found."""
+    header = None
+    for number, line in enumerate(text.splitlines(), 1):
+        m = _TABLE.match(line)
+        if m:
+            header = number if m[1] == table and line.lstrip().startswith("[[") else None
+            continue
+        if header is not None and re.match(r"^\s*name\s*=", line):
+            try:
+                if tomllib.loads(line.strip()).get("name") == name:
+                    return header
+            except tomllib.TOMLDecodeError:
+                pass
+            header = None  # its name is another one
+    return None
+
+
 def where(path, text, table, key=None):
     """The file for an error, with the line when it is found: "familiar.toml:12"."""
     line = find_line(text, table, key)

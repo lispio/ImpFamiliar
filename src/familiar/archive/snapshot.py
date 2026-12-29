@@ -14,18 +14,26 @@ SCHEMA = 1  # of build.json
 TAG = "dev"  # the tag of a build none was given to
 
 
-def start(folder, where):
-    """A new build in where (from store.builds_dir, inside folder): (its folder, not whole yet; the name it gets). The
-    name is the time, with -2, -3, ... when one of the same second is there."""
+def start(folder, where, prefix):
+    """A new build in where (from store.builds_dir, inside folder): (its folder, not whole yet; the name it gets, the
+    ID of the build). The name is PREFIX-TIME, with -2, -3, ... when one of the same second is there. Its folder is
+    taken with mkdir, which only one can do: two builds at once never get the same name."""
     private_dirs(folder, where)
-    stamp = datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
-    name, number = stamp, 1
-    while (where / name).exists() or (where / f".{name}.partial").exists():
+    stamp = f"{prefix}-{datetime.now().strftime('%Y-%m-%dT%H-%M-%S')}"
+    number = 1
+    while True:
+        name = stamp if number == 1 else f"{stamp}-{number}"
+        temp = where / f".{name}.partial"
+        if not (where / name).exists():
+            try:
+                temp.mkdir(mode=0o700)
+            except FileExistsError:
+                pass  # another build has taken it
+            else:
+                if not (where / name).exists():  # not made whole by another one just now
+                    return temp, name
+                temp.rmdir()
         number += 1
-        name = f"{stamp}-{number}"
-    temp = where / f".{name}.partial"
-    temp.mkdir(mode=0o700)
-    return temp, name
 
 
 def sha256(path):

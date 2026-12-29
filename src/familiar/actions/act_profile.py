@@ -46,9 +46,9 @@ def set_path(ctx, name, folder=None, clear=False):
     """A folder of [paths] in the profile of this run, e.g. scripts = ~/dev/scripts: over the one of the project
     configuration ({scripts} in its commands), for the next run (folder None and clear: taken away). The folder must
     be there; it is stored absolute. The log names the path, the folder only with --debug."""
-    if not model.KEY.fullmatch(name) or name in model.BUILTINS + model.BOARD_VALUES:
+    if not model.KEY.fullmatch(name) or name in model.RESERVED:
         raise UsageError(f"invalid path name '{name}': lowercase letters, digits and _, not one of "
-                         f"{', '.join(model.BUILTINS + model.BOARD_VALUES)}")
+                         f"{', '.join(model.RESERVED)}")
     if clear == (folder is not None):
         raise UsageError("give a FOLDER, or --clear")
     if folder is not None:

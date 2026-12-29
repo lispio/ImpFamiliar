@@ -50,6 +50,15 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   `~/.local/share/familiar/archive/`; w `current` ostatnie 25 z każdej roli i wariantu. `familiar archive info`
   (katalogi i ich rozmiar), `familiar archive list` (buildy); `familiar config path archive KATALOG` / `--clear`.
   Polecenie `build` w `examples/zephyr-boards` zachowuje swoje buildy.
+- **Wgranie zachowanego buildu:** `familiar archive flash ID|latest POLECENIE [WARIANT]`, z płytką, `--save`,
+  `--dry-run` i `--yes` jak w `familiar run`. `{file}` w krokach polecenia z `needs`: plik z `needs`, a przy
+  `archive flash` jego kopia w archiwum. Build, który nie skończył się ok, albo kopia, której SHA-256 nie jest tym
+  zachowanym, to ostrzeżenie, a decydujesz ty. Każdy build ma ID, które się nie zmienia,
+  `nrf52840-2026-12-28T14-02-11`: nazwę swojego katalogu, pokazywaną przez `archive list` razem z tagiem; historia
+  płytki ma ID wgranego buildu. `archive info` pokazuje polecenia, które wgrywają z archiwum, i miejsce, w którym
+  zapisane jest każde polecenie i katalog (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`,
+  `flash-jlink-file`, `flash-stlink-file`, które wgrywają bez west, z kluczem `device` w każdym wariancie
+  i `[paths] openocd`.
 
 W TUI:
 
@@ -101,9 +110,9 @@ W TUI:
 
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
-  0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe`.
+  0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe` ani `file`.
 - familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`,
-  polecenie z `{probe}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
+  polecenie z `{probe}` albo `{file}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
   którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia

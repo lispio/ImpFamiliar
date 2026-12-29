@@ -108,7 +108,8 @@ def run_text(run):
 def what(event):
     """What was done, in a few words."""
     if event["event"] == "run":
-        return " ".join(part for part in (event["command"], event["variant"]) if part)
+        text = " ".join(part for part in (event["command"], event["variant"]) if part)
+        return f"{text}, build {event['build']}" if event["build"] else text
     if event["event"] == "renamed":
         return f"renamed from {event['old_name']}"
     if event["event"] == "role":

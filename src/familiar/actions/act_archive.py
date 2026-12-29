@@ -9,9 +9,10 @@ from pathlib import Path
 
 from .. import __version__
 from ..archive import snapshot, store
-from ..project import fill
+from ..project import fill, model
 from ..common import paths, runner
-from ..common.errors import FamiliarError
+from ..common.errors import FamiliarError, UsageError
+from ..config import reading
 from . import act_config, act_output
 
 
@@ -71,6 +72,16 @@ class Build:
     log: object  # build.log, open
 
 
+def prefix(proj, command, variant):
+    """The start of the ID of a build: its variant; SET.VARIANT when the project has a variant of that name in
+    several sets; no-variant for a command without one. With the folder of its role and variant, the ID is never
+    the one of another build of the project."""
+    if variant is None:
+        return store.NO_VARIANT
+    sets = sum(variant.name in found for found in proj.variants.values())
+    return f"{command.variant}.{variant.name}" if sets > 1 else variant.name
+
+
 def start(ctx, planned):
     """A new build in the archive for a planned run, with build.log open in it."""
     proj = ctx.project
@@ -79,7 +90,7 @@ def start(ctx, planned):
     top, _ = folder(ctx)
     where = store.builds_dir(top, proj.card.name or proj.folder.name, role, variant.name if variant else None)
     try:
-        temp, name = snapshot.start(top, where)
+        temp, name = snapshot.start(top, where, prefix(proj, planned.command, variant))
     except OSError as e:
         raise FamiliarError(f"the archive folder {top}: the build cannot be written there ({e.strerror}); "
                             "nothing was done") from None
@@ -164,6 +175,102 @@ def finish(ctx, planned, build, result):
     return final
 
 
+LATEST = "latest"  # in place of an ID: the newest build that fits the command
+
+
+@dataclass(frozen=True)
+class Kept:
+    """A build of the archive chosen to be flashed: its ID, its folder, its build.json, the copy of the file of the
+    needs of the command, and what the user must know before (it failed, the copy is not the file that was kept)."""
+
+    id: str
+    path: Path
+    record: dict
+    file: Path
+    warnings: tuple
+
+
+def _copy_of(record, name):
+    """The entry of build.json for the copy of the file called name (as the command needs it), or None."""
+    return next((f for f in record.get("flash", []) if isinstance(f, dict) and not f.get("missing")
+                 and Path(str(f.get("path", ""))).name == name and isinstance(f.get("name"), str)
+                 and f["name"] not in ("", ".", "..") and Path(f["name"]).name == f["name"]), None)
+
+
+def _fits(proj, command, record):
+    """Whether a build is of a variant of the command (or both have none)."""
+    variant = record.get("variant")
+    if command.variant is None:
+        return variant is None
+    return isinstance(variant, str) and variant in proj.variants[command.variant]
+
+
+def _needed_name(proj, command, record):
+    variant = proj.variants[command.variant][record["variant"]] if command.variant else None
+    return fill.needs_path(proj, command, variant).name
+
+
+def _latest(proj, command, where, name, variant):
+    """The newest build of each role and variant that fits the command and holds its file: [(ID, folder, record)]."""
+    found = []
+    for _, group, place in store.groups(where, name):
+        if variant is not None and group != variant:
+            continue
+        for build in reversed(store.builds(place)):
+            record = store.record(place / build)
+            if record and _fits(proj, command, record) and _copy_of(record, _needed_name(proj, command, record)):
+                found.append((build, place / build, record))
+                break
+    return found
+
+
+def choose(ctx, ident, command_name, variant=None):
+    """The build to flash with a command (Kept): the one of this ID, or the newest that fits (LATEST); variant: only
+    of this variant, needed when several fit. The command must have needs and use {file}; the build must be of a
+    variant of it and hold the copy of its file. A build that did not end ok, or a copy whose SHA-256 is not the one
+    in build.json, is a warning: the user decides."""
+    proj = act_config.need_project(ctx)
+    command = act_output.command_of(proj, command_name)
+    if not flashes(command):
+        raise UsageError(f"command '{command.name}' cannot flash from the archive: it needs needs = \"...\" and "
+                         f"{{file}} in its steps (familiar archive info)")
+    if variant is not None:
+        fill.choose_variant(proj, command, variant)  # one of its variants, or an error that says so
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    if ident == LATEST:
+        found = _latest(proj, command, where, name, variant)
+        if not found:
+            raise UsageError(f"no build in current fits '{command.name}'; see: familiar archive list")
+    else:
+        found = [(ident, path, store.record(path)) for _, group, path in store.find(where, name, ident)
+                 if variant is None or group == variant]
+        if not found:
+            raise UsageError(f"no build {ident} in current; see: familiar archive list")
+    if len(found) > 1:
+        variants = ", ".join(sorted({str(r.get("variant")) for _, _, r in found if r}))
+        raise UsageError(f"several builds fit ({variants}): give the variant")
+    build, path, record = found[0]
+    if record is None:
+        raise UsageError(f"build {build}: its build.json cannot be read")
+    if not _fits(proj, command, record):
+        raise UsageError(f"build {build} is of {record.get('command')} {record.get('variant') or '(no variant)'}, not "
+                         f"of a variant of '{command.name}'")
+    needed = _needed_name(proj, command, record)
+    entry = _copy_of(record, needed)
+    copy = path / "files" / entry["name"] if entry else None
+    if copy is None or not copy.is_file():
+        kept_files = ", ".join(sorted(p.name for p in (path / "files").glob("*"))) or "none"
+        raise UsageError(f"build {build} has no {needed} (its files: {kept_files})")
+    warnings = []
+    if record.get("result") != "ok":
+        warnings.append(f"WARNING: build {build} ended {record.get('result')}: what it left may not work")
+    if snapshot.sha256(copy) != entry.get("sha256"):
+        warnings.append(f"WARNING: {needed} in the archive is not the file that was kept: its SHA-256 is not the "
+                        "one in build.json (the copy is damaged or was changed)")
+    return Kept(build, path, record, copy, tuple(warnings))
+
+
 def info(ctx):
     """What is kept in the archive and where: the folder and where it comes from, the folders of the project and of
     its current with their size (bytes), the limit of current, the commands that keep their build with their two
@@ -175,20 +282,56 @@ def info(ctx):
     if source == "default" and problem_now == "does not exist":
         problem_now = None  # made with the first build
     project_folder, current = store.project_dir(where, name), store.current_dir(where, name)
+    text = _text(proj.path)
+    folder_source = None
+    if source == "user config":
+        folder_source = _source(ctx.user_path, reading.find_line(_text(ctx.user_path), "archive", "folder"))
+
+    def of(command):
+        return _source(proj.path, reading.entry_line(text, "commands", command.name))
+
     return {
-        "folder": str(where), "from": source, "problem": problem_now, "size": paths.size(where),
+        "folder": str(where), "from": source, "source": folder_source, "problem": problem_now,
+        "size": paths.size(where),
         "project": name, "project_folder": str(project_folder), "project_size": paths.size(project_folder),
         "current": {"folder": str(current), "limit": store.LIMIT, "size": paths.size(current),
                     "builds": store.count(where, name)},
-        "commands": [{"name": c.name, "flash": list(c.archive_flash), "info": list(c.archive_info)}
+        "commands": [{"name": c.name, "flash": list(c.archive_flash), "info": list(c.archive_info), "source": of(c)}
                      for c in proj.commands.values() if keeps(c)],
+        "flash_commands": [{"name": c.name, "needs": c.needs, "source": of(c)}
+                           for c in proj.commands.values() if flashes(c)],
     }
+
+
+def flashes(command):
+    """The command can flash a build of the archive: it has needs and gives {file} to what it runs."""
+    return command.needs is not None and fill.uses(command, model.FILE)
+
+
+def _text(path):
+    """The text of a configuration file, "" when it cannot be read (then no line is found)."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+def _source(path, line):
+    """Where an entry is written: {file, line}, without the line when it is not found."""
+    return {"file": str(path)} | ({"line": line} if line else {})
+
+
+def _source_text(source):
+    """ "familiar.toml:142", or "familiar.toml" without a line."""
+    name = Path(source["file"]).name
+    return f"{name}:{source['line']}" if "line" in source else name
 
 
 def info_lines(data):
     """The result of info as lines to read (the command line)."""
     mib, current = act_output.mib, data["current"]
-    lines = [f"archive folder: {data['folder']} (from {data['from']}), {mib(data['size'])}"]
+    shown_from = _source_text(data["source"]) if data["source"] else data["from"]
+    lines = [f"archive folder: {data['folder']} (from {shown_from}), {mib(data['size'])}"]
     if data["problem"]:
         lines.append(f"  it {data['problem']}: no build is kept until it is right (familiar config path archive)")
     lines.append(f"this project:   {data['project_folder']}, {mib(data['project_size'])}")
@@ -197,8 +340,14 @@ def info_lines(data):
     if not data["commands"]:
         lines.append("no command keeps its build: give one archive_flash or archive_info in the project configuration")
     for command in data["commands"]:
-        lines.append(f"command {command['name']}:")
+        lines.append(f"command {command['name']} ({_source_text(command['source'])}):")
         lines += [f"  files/  {f}" for f in command["flash"]] + [f"  config/ {f}" for f in command["info"]]
+    if data["flash_commands"]:
+        lines.append("flash from the archive (familiar archive flash ID|latest COMMAND):")
+        lines += [f"  {c['name']} ({_source_text(c['source'])}): its {{file}} is the copy of {c['needs']}"
+                  for c in data["flash_commands"]]
+    else:
+        lines.append("no command flashes from the archive: give one needs and {file} in its steps")
     lines.append(f"builds in current: {sum(r['builds'] for r in current['builds'])}")
     lines += [f"  {r['role']}/{r['variant']}  {r['builds']}  {mib(r['size'])}" for r in current["builds"]]
     return lines
@@ -207,20 +356,22 @@ def info_lines(data):
 def _build_row(role, variant, path):
     """One build in current as a row; time, command and result are None when its build.json cannot be read."""
     found = store.record(path) or {}
-    when, command, result = (found.get(key) for key in ("time", "command", "result"))
+    when, command, result, tag = (found.get(key) for key in ("time", "command", "result", "tag"))
     try:
         when = datetime.fromisoformat(when).strftime("%Y-%m-%d %H:%M:%S") if isinstance(when, str) else None
     except ValueError:
         when = None
     if not (when and isinstance(command, str) and isinstance(result, str)):
-        when = command = result = None
+        when = command = result = tag = None
+    elif not isinstance(tag, str):
+        tag = None
     return {"role": role, "variant": variant, "id": path.name, "time": when, "command": command, "result": result,
-            "size": paths.size(path), "path": path}
+            "tag": tag, "size": paths.size(path), "path": path}
 
 
 def list_all(ctx):
-    """The builds of the project in current: a row for each (role, variant, id, time, command, result, size in bytes,
-    path), by role and variant as their folders go, the newest first in each."""
+    """The builds of the project in current: a row for each (role, variant, id, time, command, result, tag, size in
+    bytes, path), by role and variant as their folders go, the newest first in each."""
     proj = act_config.need_project(ctx)
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
@@ -235,15 +386,14 @@ def list_lines(rows):
     by_group = {}
     for row in rows:
         by_group.setdefault((row["role"], row["variant"]), []).append(row)
-    command_width = max(len(r["command"] or "") for r in rows)
-    result_width = max(len(r["result"] or "") for r in rows)
+    widths = {key: max(len(r[key] or "") for r in rows) for key in ("id", "command", "result", "tag")}
     lines = []
     for (role, variant), found in by_group.items():
         lines.append(f"{role}/{variant} ({len(found)}, {act_output.mib(sum(r['size'] for r in found))}):")
         for r in found:
             if r["time"] is None:
-                lines.append(f"  {r['id']}  build.json unreadable  {act_output.mib(r['size'])}")
+                lines.append(f"  {r['id']:<{widths['id']}}  build.json unreadable  {act_output.mib(r['size'])}")
             else:
-                lines.append(f"  {r['time']}  {r['command']:<{command_width}}  {r['result']:<{result_width}}  "
-                             f"{act_output.mib(r['size'])}")
+                cells = [f"{r[key] or '-':<{widths[key]}}" for key in ("id", "command", "result", "tag")]
+                lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}")
     return lines

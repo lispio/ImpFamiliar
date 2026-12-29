@@ -314,6 +314,29 @@ def test_ready_variants_are_the_ones_with_their_needs_file(home):
     assert fill.needs_path(proj, flash, proj.variants["app"]["small"]) == home / "build" / "small" / "image.bin"
 
 
+def test_file_is_the_file_of_needs_or_the_one_given(home):
+    proj = load(home, BUILDS.replace('run = ["flasher", "{builds}/{app.name}/image.bin"]',
+                                     'run = ["flasher", "--image={file}"]'))
+    flash, big = proj.commands["flash"], proj.variants["app"]["big"]
+    assert fill.resolve(proj, flash, big) == [["flasher", f"--image={home / 'build' / 'big' / 'image.bin'}"]]
+    copy = home / "archive" / "files" / "image.bin"
+    assert fill.resolve(proj, flash, big, file=copy) == [["flasher", f"--image={copy}"]]
+
+
+@pytest.mark.parametrize("change, message", [
+    (('needs = "{builds}/{app.name}/image.bin"\n', ""), "command 'flash': uses {file} but has no needs"),
+    (('needs = "{builds}/{app.name}/image.bin"', 'needs = "{file}"'), "{file} is for the steps"),
+    (('output = "{builds}/{app.name}"', 'output = "{file}"'), "{file} is for the steps"),
+])
+def test_file_needs_needs_and_is_only_for_the_steps(home, change, message):
+    text = BUILDS.replace('run = ["flasher", "{builds}/{app.name}/image.bin"]', 'run = ["flasher", "{file}"]')
+    assert message in error_of(home, text.replace(*change))
+
+
+def test_file_is_not_a_name_of_a_path(home):
+    assert "invalid path name 'file'" in error_of(home, HEAD + '\n[paths]\nfile = "x"\n')
+
+
 def test_unknown_value_in_output_or_needs(home):
     assert "unknown value {build}" in error_of(home, BUILDS.replace("{builds}/{app.name}/image.bin", "{build}/x"))
 

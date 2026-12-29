@@ -13,7 +13,7 @@ from ..config.schema import NAME
 from ..config.validate import fail, known, named
 from . import card, pipeline
 from .fill import output_path, templates, variants_of
-from .model import BOARD_VALUES, BUILDS, BUILTINS, KEY, CommandDef, Project, Variant
+from .model import BOARD_VALUES, BUILDS, BUILTINS, FILE, KEY, RESERVED, CommandDef, Project, Variant
 
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
                  "board", "interrupts", "args", "default_args", "group", "archive_flash", "archive_info")
@@ -92,10 +92,17 @@ def read_commands(path, data, sets, names):
                              entry.get("needs"), entry.get("board", False), entry.get("interrupts"),
                              entry.get("args", False), tuple(default_args), entry.get("group"),
                              tuple(entry.get("archive_flash", [])), tuple(entry.get("archive_info", [])))
+        for template in (command.output, command.needs, *command.archive_flash, *command.archive_info):
+            if template and FILE in placeholders(template):
+                fail(path, where, "{file} is for the steps: not in output, needs, archive_flash or archive_info")
         for template, board_values in templates(command):
             for key in placeholders(template):
                 set_name, _, field = key.partition(".")
                 if not field and key in names:
+                    continue
+                if not field and key == FILE:
+                    if command.needs is None:
+                        fail(path, where, "uses {file} but has no needs: {file} is the file of needs")
                     continue
                 if not field and key in BOARD_VALUES:
                     if board_values:
@@ -106,7 +113,7 @@ def read_commands(path, data, sets, names):
                     if missing:
                         fail(path, where, f"{{{key}}}: no '{field}' in variant {', '.join(missing)}")
                     continue
-                usable = ", ".join(f"{{{b}}}" for b in names)
+                usable = ", ".join(f"{{{b}}}" for b in names + ((FILE,) if command.needs else ()))
                 extra = f", and the keys of the variant ({{{variant}.<key>}})" if variant else ""
                 fail(path, where, f"unknown value {{{key}}} (known: {usable}{extra})")
         commands[name] = command
@@ -129,9 +136,9 @@ def _paths(path, table, folder, workdir, profile_paths, flag_paths, cwd):
                                  ("--path", flag_paths or {}, cwd)):
         for name, value in values.items():
             where = {"project": "[paths]", "profile": "[paths] in the profile", "--path": "--path"}[source]
-            if not KEY.fullmatch(name) or name in BUILTINS or name in BOARD_VALUES:
+            if not KEY.fullmatch(name) or name in RESERVED:
                 fail(path, where, f"invalid path name '{name}': lowercase letters, digits and _, not one of "
-                     f"{', '.join(BUILTINS + BOARD_VALUES)}")
+                     f"{', '.join(RESERVED)}")
             if not isinstance(value, str) or not value:
                 fail(path, where, f"{name} must be a folder (a string)")
             for key in placeholders(value):

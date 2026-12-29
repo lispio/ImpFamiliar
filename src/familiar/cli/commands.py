@@ -273,6 +273,22 @@ def archive_list(ctx, args):
     ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows)))
 
 
+def archive_flash(ctx, args):
+    kept = actions.act_archive.choose(ctx, args.ident, args.name, args.variant)
+    planned = actions.act_run.plan(ctx, args.name, None, args.board, args.role, args.port, None, args.extra,
+                                   build=kept)
+    if args.dry_run:
+        data = actions.act_run.dry_run(ctx, planned)
+        for warning in data["warnings"]:
+            ctx.ui.notice(warning)
+        board = f" (board: {data['board']})" if data["board"] else ""
+        ctx.emit(data, "\n".join([f"build {data['build']}: {data['file']}", f"in {data['workdir']}{board}:"]
+                                 + [f"  {fill.show(s)}" for s in data["steps"]]))
+        return None
+    duration = runner.parse_duration(args.duration) if args.duration is not None else None
+    return _exit_code(actions.act_run.run(ctx, planned, args.save, duration, args.duration, args.yes).status)
+
+
 def output_remove(ctx, args):
     proj = actions.act_config.need_project(ctx)
     rows = actions.act_output.plan_remove(ctx, args.command, args.variants, args.all)
@@ -609,9 +625,22 @@ COMMANDS = (
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
     Command("archive info", "what is kept in the archive and where: the folders and their size, the commands and "
-            "their files, the builds in current", archive_info),
-    Command("archive list", "the builds in current: by role and variant, the newest first; time, command, result, "
-            "size", archive_list),
+            "their files, the commands that flash from it, the builds in current", archive_info),
+    Command("archive list", "the builds in current: by role and variant, the newest first; ID, command, result, "
+            "tag, size", archive_list),
+    Command("archive flash", "flash a build kept in current with a command that has needs and {file}: its copy of "
+            "the file of needs is the {file}", archive_flash, (
+                Param("ident", "the ID of the build (familiar archive list), or latest: the newest that fits",
+                      metavar="ID"),
+                Param("name", "the command that flashes it", metavar="COMMAND"),
+                Param("variant", "only a build of this variant (needed when several fit)", optional=True,
+                      metavar="VARIANT"),
+                Param("--dry-run", "show what would run and the build, run nothing", type=bool),
+                *_OUTPUT_PARAMS,
+                *_BOARD_PARAMS,
+                Param("--yes", "answer yes: trust a new or changed configuration, what the command does to a board, "
+                      "and the warnings of the build (it failed, its copy was changed)", type=bool),
+            )),
     Command("board list", "the connected boards: their names, roles and types", board_list, (
         Param("--all", "also the boards of the collection that are not connected", type=bool),
     )),

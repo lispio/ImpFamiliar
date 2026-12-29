@@ -52,6 +52,19 @@ run = ["no-such-program-x"]
 [[commands]]
 name = "build"
 run = ["true"]
+
+[[commands]]
+name = "make"
+variant = "app"
+run = ["sh", "-c", "echo image > image.bin"]
+archive_flash = ["image.bin"]
+
+[[commands]]
+name = "flash-file"
+variant = "app"
+board = true
+needs = "image.bin"
+run = ["test", "-f", "{file}"]
 """
 
 
@@ -87,6 +100,41 @@ def test_a_run_on_a_board_is_written_down_with_its_result(capfd, lab):
     assert (flash["result"], flash["exit_code"], flash["project"], flash["profile"]) == ("ok", 0, "Lab", "default")
     assert (bad["result"], bad["exit_code"], bad["variant"], bad["pipeline"]) == ("failed", 7, None, None)
     assert flash["id"] != bad["id"] and flash["time"].endswith("+00:00")
+
+
+def test_a_build_of_the_archive_flashed_is_written_down_with_its_id(open_ctx, lab, home):
+    copy = home / "kept" / "image.bin"
+    copy.parent.mkdir()
+    copy.write_text("old\n")
+    kept = actions.act_archive.Kept("small-2026-12-28T14-02-11", copy.parent, {"variant": "small"}, copy, ())
+    ctx = open_ctx()
+    assert actions.act_run.run(ctx, actions.act_run.plan(ctx, "flash-file", build=kept), yes=True).status == "ok"
+    [event] = events()
+    assert (event["command"], event["variant"], event["build"]) == ("flash-file", "small", kept.id)
+    assert actions.act_history.what(event) == f"flash-file small, build {kept.id}"
+
+
+def test_archive_flash_on_a_board_writes_down_the_build(capfd, lab):
+    assert cli(capfd, "run", "make", "small", "--yes")[0] == EXIT_OK  # not on a board: kept, not here
+    [row] = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    assert cli(capfd, "run", "flash-file", "small", "--yes")[0] == EXIT_OK  # the file of needs: no build
+    assert cli(capfd, "archive", "flash", "latest", "flash-file", "--yes")[0] == EXIT_OK
+    plain, kept = events()
+    assert (plain["command"], plain["build"]) == ("flash-file", None)
+    assert (kept["command"], kept["variant"], kept["board"]) == ("flash-file", "small", "desk")
+    assert kept["build"] == row["id"]
+    code, out, err = cli(capfd, "board", "history", "desk")
+    assert code == EXIT_OK and f"flash-file small, build {row['id']}" in out.splitlines()[0]  # the newest first
+
+
+def test_a_line_written_before_the_build_field_is_read_with_it_null(capfd, lab):
+    line = {key: None for key in board_history.FIELDS if key != "build"} | {
+        "schema": 1, "id": "x", "time": "2026-12-01T10:00:00+00:00", "event": "run", "board": "desk",
+        "profile": "default", "command": "flash", "variant": "small", "result": "ok"}
+    board_history.path().parent.mkdir(parents=True, exist_ok=True)
+    board_history.path().write_text(json.dumps(line) + "\n")
+    [event] = events()
+    assert event["build"] is None and actions.act_history.what(event) == "flash small"
 
 
 def test_a_program_that_is_not_there_is_a_failed_run(capfd, lab):

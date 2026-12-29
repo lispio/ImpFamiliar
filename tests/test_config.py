@@ -23,6 +23,16 @@ def error_of(text, kind="user"):
     return str(e.value)
 
 
+def test_the_line_of_an_entry_is_the_line_of_its_table():
+    text = ('[[commands]]\nname = "build"\n\n[[commands]]\n# a comment\nname = \'flash\'  # inline\n\n'
+            '[commands.other]\nname = "inline"\n\n[[pipelines]]\nname = "nightly"\n')
+    assert reading.entry_line(text, "commands", "build") == 1
+    assert reading.entry_line(text, "commands", "flash") == 4  # its [[commands]], not the line of its name
+    assert reading.entry_line(text, "commands", "inline") is None  # not a [[commands]]
+    assert reading.entry_line(text, "commands", "nightly") is None  # of another table
+    assert reading.entry_line(text, "pipelines", "nightly") == 11
+
+
 def test_valid_file_is_read():
     data = reading.parse(GOOD_USER, "f.toml", "user")
     assert data["log"] == {"max_kib": 64, "backups": 2}

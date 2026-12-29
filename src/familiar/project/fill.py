@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..common.errors import UsageError
 from ..common.template import expand, placeholders
-from .model import BOARD_VALUES
+from .model import BOARD_VALUES, FILE
 
 
 def templates(command):
@@ -40,14 +40,24 @@ def needs_board(run):
     return any(key in BOARD_VALUES for argument in run for key in placeholders(argument))
 
 
-def values_for(project, command, variant=None, board=None):
-    """The values of a run; board: those of BOARD_VALUES, for a command with board = true."""
+def _values(project, command, variant):
+    """The values every template of the command may use: the built-in ones, the paths, the keys of the variant."""
     cpus = os.cpu_count() or 1
     values = {"project": str(project.folder), "workdir": str(project.workdir), "cpus": str(cpus),
               "cpus_half": str(max(1, cpus // 2))}
     values.update({name: str(folder) for name, folder in project.paths.items()})
     if variant is not None:
         values.update({f"{command.variant}.{k}": v for k, v in variant.values.items()})
+    return values
+
+
+def values_for(project, command, variant=None, board=None, file=None):
+    """The values of a run; board: those of BOARD_VALUES, for a command with board = true. A command with needs has
+    {file}: the file of needs, or file when it is given (a copy of it in the archive). command None: the values of
+    the project alone (the arguments of a script in a pipeline)."""
+    values = _values(project, command, variant)
+    if command is not None and command.needs is not None:
+        values[FILE] = str(file if file is not None else needs_path(project, command, variant))
     if board is not None:
         values.update(board)
     return values
@@ -73,10 +83,10 @@ def choose_variant(project, command, name):
     return variants[name]
 
 
-def resolve(project, command, variant=None, board=None, extra=None):
+def resolve(project, command, variant=None, board=None, extra=None, file=None):
     """The steps with every value filled in: lists of arguments, or strings with shell. extra: the arguments
-    after -- (None: default_args), at the end of the last step."""
-    values = values_for(project, command, variant, board)
+    after -- (None: default_args), at the end of the last step; file: for {file}, in place of the file of needs."""
+    values = values_for(project, command, variant, board, file)
     added = list(extra) if extra is not None else [expand(a, values) for a in command.default_args]
     if command.shell:
         steps = [expand(step, values) for step in command.steps]
@@ -89,7 +99,7 @@ def resolve(project, command, variant=None, board=None, extra=None):
 
 
 def _path(project, command, variant, template):
-    path = Path(expand(template, values_for(project, command, variant))).expanduser()
+    path = Path(expand(template, _values(project, command, variant))).expanduser()
     return Path(os.path.normpath(project.workdir / path))
 
 

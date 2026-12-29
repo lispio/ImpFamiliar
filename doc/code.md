@@ -89,7 +89,7 @@ Other names that come back in several layers:
 | monitor | `boards.monitor`: reading a serial port | `actions.act_monitor`: `familiar board monitor`, the restart, the reconnect | the tiles of `tui.output` |
 | config | `config`: reading and checking the files | `actions.act_config`: `familiar config ...` | |
 | history | `history`: the files of the histories | `actions.act_history`: `familiar board history` | |
-| archive | `archive`: the folders and files of the kept builds | `actions.act_archive`: what a run keeps, `familiar archive info`, `familiar archive list` | the folder in `tui.dialogs.paths` |
+| archive | `archive`: the folders and files of the kept builds | `actions.act_archive`: what a run keeps, `familiar archive info`, `familiar archive list`, the build that `familiar archive flash` flashes and its checks (`choose`) | the folder in `tui.dialogs.paths` |
 | project | `project`: the project configuration | `actions.act_project`: `familiar project`, the card | `tui.dialogs.project`, `tui.app.project` |
 | doctor | `utils.doctor`: the checks | `actions.act_doctor`: `familiar doctor` and its lines | |
 | ui | `common.ui`: what a Ui is, the one of the terminal | | `tui.ui`: the Ui of the TUI, its dialogs |

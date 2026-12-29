@@ -15,6 +15,7 @@ CURRENT = "current"
 NO_ROLE = "no-role"
 NO_VARIANT = "no-variant"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+_STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)(?:-(\d+))?$")  # the end of the name of a build
 
 
 def default_folder():
@@ -64,11 +65,17 @@ def private_dirs(top, folder):
         path.mkdir(mode=0o700, exist_ok=True)
 
 
+def order(name):
+    """The place of a build by its time and its number in that second (-2, -10 after -9), whatever its prefix."""
+    m = _STAMP.search(name)
+    return (m[1], int(m[2] or 1), name) if m else ("", 0, name)
+
+
 def builds(where):
-    """The names of the builds in where, the oldest first; the ones not whole yet are not among them."""
+    """The names (the IDs) of the builds in where, the oldest first; the ones not whole yet are not among them."""
     if not where.is_dir():
         return []
-    return sorted(p.name for p in where.iterdir() if p.is_dir() and not p.name.startswith("."))
+    return sorted((p.name for p in where.iterdir() if p.is_dir() and not p.name.startswith(".")), key=order)
 
 
 def trim(where, limit):
@@ -93,6 +100,15 @@ def count(folder, project):
     """The builds of a project in current: [{role, variant, builds, size}], by role and variant; size in bytes."""
     return [{"role": role, "variant": variant, "builds": len(builds(where)), "size": paths.size(where)}
             for role, variant, where in groups(folder, project)]
+
+
+def find(folder, project, ident):
+    """The builds of a project in current with this ID: [(role, variant, its folder)]; one, as an ID is never the
+    one of another build, unless a folder was copied by hand."""
+    if not ident or ident.startswith(".") or "/" in ident:
+        return []
+    return [(role, variant, where / ident) for role, variant, where in groups(folder, project)
+            if (where / ident).is_dir()]
 
 
 def record(build):

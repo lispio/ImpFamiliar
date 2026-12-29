@@ -49,6 +49,14 @@ command line does. Described in [getting started](doc/getting-started.md).
   `~/.local/share/familiar/archive/`; in `current`, the last 25 of each role and variant. `familiar archive info`
   (the folders and their size), `familiar archive list` (the builds); `familiar config path archive FOLDER` /
   `--clear`. The command `build` of `examples/zephyr-boards` keeps its builds.
+- **Flashing a kept build:** `familiar archive flash ID|latest COMMAND [VARIANT]`, with the board, `--save`,
+  `--dry-run` and `--yes` as in `familiar run`. `{file}` in the steps of a command with `needs`: the file of `needs`,
+  or with `archive flash` its copy in the archive. A build that did not end ok, or a copy whose SHA-256 is not the one
+  kept, is a warning and you decide. Every build has an ID that never changes, `nrf52840-2026-12-28T14-02-11`: the
+  name of its folder, shown by `archive list` with the tag; the history of the board has the ID of a build flashed.
+  `archive info` shows the commands that flash from the archive, and where each command and the folder are written
+  (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`, `flash-jlink-file`, `flash-stlink-file`, which
+  flash without west, with the key `device` in each variant and `[paths] openocd`.
 
 In the TUI:
 
@@ -100,9 +108,9 @@ In the TUI:
 
 - familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
-  of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe`.
+  of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe` or `file`.
 - familiar 0.0.3 also refuses a command with `archive_flash` or `archive_info`, a user configuration with
-  `[archive]`, a command with `{probe}`, a board type with `monitor_port` or `serial_port`, and a
+  `[archive]`, a command with `{probe}` or `{file}`, a board type with `monitor_port` or `serial_port`, and a
   `boards.toml` in which a port was set or a device linked.
 
 ### Known limitations

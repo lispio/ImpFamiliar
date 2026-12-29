@@ -15,6 +15,7 @@ One event in a line, as JSON (familiar.history.journal):
     project      the name of the project, null without one
     command      run: the command of the project, and its variant
     variant
+    build        run: the ID of the build of the archive it flashed (familiar archive flash), null: none
     pipeline     the pipeline that ran it, null: none
     role         run, monitor: the role the board worked in; role: its role now, null: none
     extra_roles  role: its extra roles now, with commas between them
@@ -22,15 +23,16 @@ One event in a line, as JSON (familiar.history.journal):
     exit_code    run, identify: of the program, null: none
     seconds      run, monitor, identify: how long it took
 
-Every field is in every line, null when it says nothing. Never here: identifiers, notes, arguments after --, paths.
+Every field is in every line, null when it says nothing (a line written before a field was added is read with it
+null). Never here: identifiers, notes, arguments after --, paths.
 familiar knows what it ran, not what is on a board now: another tool may have flashed it since.
 """
 
 from .journal import Journal
 
 FILE = "board-history.jsonl"
-FIELDS = ("schema", "id", "time", "event", "board", "old_name", "profile", "project", "command", "variant", "pipeline",
-          "role", "extra_roles", "result", "exit_code", "seconds")
+FIELDS = ("schema", "id", "time", "event", "board", "old_name", "profile", "project", "command", "variant", "build",
+          "pipeline", "role", "extra_roles", "result", "exit_code", "seconds")
 USES = ("run", "monitor", "identify")  # the events that work with the board itself
 _journal = Journal(FILE, 1, FIELDS, ("event", "board", "time"))
 

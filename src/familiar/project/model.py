@@ -11,6 +11,8 @@ BUILTINS = ("project", "workdir", "cpus", "cpus_half")
 BUILDS = "build"
 PATH_SOURCES = ("default", "project", "profile", "--path")
 BOARD_VALUES = ("port", "board", "role", "probe")  # in the steps of a command with board = true
+FILE = "file"  # in the steps of a command with needs: the file of needs, or its copy in the archive
+RESERVED = BUILTINS + BOARD_VALUES + (FILE,)  # the names of values: no path may have one
 
 
 @dataclass(frozen=True)
