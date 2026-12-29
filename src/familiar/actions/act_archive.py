@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """familiar archive: the builds of the commands with archive_flash or archive_info, kept after every run
-(familiar.archive), what is kept where (familiar archive info) and the builds kept (familiar archive list)."""
+(familiar.archive), what is kept where (familiar archive info), the builds kept (familiar archive list), a build
+flashed (familiar archive flash), builds copied to the archive (familiar archive add) and removed (familiar archive
+remove)."""
 
 import time
 from dataclasses import dataclass
@@ -8,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
-from ..archive import snapshot, store
+from ..archive import snapshot, store, transfer
 from ..project import fill, model
 from ..common import paths, runner
 from ..common.errors import FamiliarError, UsageError
@@ -160,7 +162,6 @@ def finish(ctx, planned, build, result):
     try:
         record = _record(ctx, planned, build, result)
         final = snapshot.finish(build.temp, build.name, record, flash, info)
-        gone = store.trim(build.where, store.LIMIT)
     except OSError as e:
         ctx.ui.notice(f"{planned.label}: the build could not be kept in the archive: {e.strerror}")
         ctx.log.warning("archive: %s not kept (%s)", planned.label, e.strerror)
@@ -168,9 +169,20 @@ def finish(ctx, planned, build, result):
     ctx.ui.notice(f"{planned.label}: kept in the archive: {final}")
     ctx.log.info("archive: %s kept, %s", planned.label, record["result"])
     ctx.log.debug("archive: %s", final)
+    try:
+        gone = store.trim(build.where, store.LIMIT)
+    except store.ArchiveError as e:
+        ctx.ui.notice(f"the oldest builds of {build.where.parent.name}/{build.where.name} could not be taken away "
+                      f"from current: {e}")
+        ctx.log.warning("archive: the oldest builds not taken away")
+        return final
     if gone:
+        top, _ = folder(ctx)
+        name = ctx.project.card.name or ctx.project.folder.name
+        kept_for_good = store.builds_dir(top, name, build.where.parent.name, build.where.name, store.ARCHIVE)
+        shown = [f"{g} (it is in the archive)" if (kept_for_good / g).is_dir() else g for g in gone]
         ctx.ui.notice(f"the oldest builds of {build.where.parent.name}/{build.where.name} taken away from current "
-                      f"(more than {store.LIMIT}): {', '.join(gone)}")
+                      f"(more than {store.LIMIT}): {', '.join(shown)}")
         ctx.log.info("archive: %d oldest build%s taken away", len(gone), "" if len(gone) == 1 else "s")
     return final
 
@@ -243,10 +255,15 @@ def choose(ctx, ident, command_name, variant=None):
         if not found:
             raise UsageError(f"no build in current fits '{command.name}'; see: familiar archive list")
     else:
-        found = [(ident, path, store.record(path)) for _, group, path in store.find(where, name, ident)
-                 if variant is None or group == variant]
+        found = []
+        for part in store.PARTS:  # current first; a copy in the archive has the same ID
+            found = [(ident, path, store.record(path)) for _, group, path in store.find(where, name, ident, part)
+                     if variant is None or group == variant]
+            if found:
+                break
         if not found:
-            raise UsageError(f"no build {ident} in current; see: familiar archive list")
+            raise UsageError(f"no build {ident} in current or in the archive; see: familiar archive list "
+                             "(--archived)")
     if len(found) > 1:
         variants = ", ".join(sorted({str(r.get("variant")) for _, _, r in found if r}))
         raise UsageError(f"several builds fit ({variants}): give the variant")
@@ -271,10 +288,153 @@ def choose(ctx, ident, command_name, variant=None):
     return Kept(build, path, record, copy, tuple(warnings))
 
 
+def _row(role, variant, path):
+    """A build to copy or remove, as a row: id, role, variant, result (None: build.json cannot be read), size in
+    bytes, path."""
+    result = (store.record(path) or {}).get("result")
+    return {"id": path.name, "role": role, "variant": variant, "result": result if isinstance(result, str) else None,
+            "size": paths.size(path), "path": path}
+
+
+def plan_add(ctx, idents):
+    """The builds of current to copy to the archive (rows of _row, with damaged: the names of their copies that are
+    not what build.json says). One that is in the archive already is said and left out; an ID that is not in
+    current is an error, and then nothing is copied."""
+    proj = act_config.need_project(ctx)
+    if not idents:
+        raise UsageError("give the ID of a build; see: familiar archive list")
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    rows = []
+    for ident in dict.fromkeys(idents):  # each once, in the order given
+        found = store.find(where, name, ident)
+        if not found:
+            raise UsageError(f"no build {ident} in current; see: familiar archive list")
+        if store.find(where, name, ident, store.ARCHIVE):
+            ctx.ui.notice(f"{ident}: in the archive already, nothing to copy")
+            continue
+        role, variant, path = found[0]
+        rows.append(dict(_row(role, variant, path), damaged=transfer.damaged(path)))
+    return rows
+
+
+def add_warnings(rows):
+    """What the user must know before the builds are copied: copies in current that are not the files kept."""
+    def one(names):
+        if len(names) == 1:
+            return f"{names[0]} in current is not the file that was kept"
+        return f"{', '.join(names)} in current are not the files that were kept"
+
+    return [f"WARNING: {r['id']}: {one(r['damaged'])}: the SHA-256 is not the one in build.json (damaged or changed)"
+            for r in rows if r["damaged"]]
+
+
+def build_lines(rows):
+    """The rows of plan_add or plan_remove as lines to read: ID, role/variant, result, size."""
+    width = max((len(r["id"]) for r in rows), default=0)
+    return [f"  {r['id']:<{width}}  {r['role']}/{r['variant']}  {r['result'] or 'build.json unreadable'}  "
+            f"{act_output.mib(r['size'])}" for r in rows]
+
+
+def add(ctx, rows, yes=False):
+    """Copy the builds of plan_add to the archive, each checked (familiar.archive.transfer); current keeps its own.
+    Copies that are not the files kept are a warning first, and the user decides. A build that cannot be copied is
+    said at the end, after the others are copied; then FamiliarError."""
+    problem_now = problem(ctx)
+    if problem_now:
+        raise FamiliarError(f"{problem_now}; nothing was copied")
+    warnings = add_warnings(rows)
+    for warning in warnings:
+        ctx.log.warning("archive: %s", warning)
+    total = act_output.mib(sum(r["size"] for r in rows))
+    if warnings and not ctx.ui.confirm(f"Copy {len(rows)} build(s) to the archive ({total}) all the same?",
+                                       warnings, yes):
+        ctx.log.info("not done: archive add (the user said no)")
+        raise FamiliarError("nothing was done")
+    proj, (top, _) = act_config.need_project(ctx), folder(ctx)
+    name = proj.card.name or proj.folder.name
+    failed = []
+    for row in rows:
+        try:
+            copy = transfer.copy(row["path"], store.builds_dir(top, name, row["role"], row["variant"], store.ARCHIVE),
+                                 top)
+        except store.ArchiveError as e:
+            failed.append(f"{row['id']} ({e})")
+            ctx.log.warning("archive: %s not added", row["id"])
+            continue
+        ctx.log.info("archive: %s added", row["id"])
+        ctx.log.debug("archive: %s", copy)
+    if failed:
+        raise FamiliarError(f"not copied to the archive: {'; '.join(failed)}; "
+                            f"copied: {len(rows) - len(failed)} of {len(rows)}")
+    return rows
+
+
+def part_text(archived):
+    """The part a removal is from, in words: "current", or "the archive" (--archived)."""
+    return "the archive" if archived else "current"
+
+
+def plan_remove(ctx, idents, archived=False):
+    """The builds to remove from current, or from the archive (archived): rows of _row, with last_copy: true when
+    the other part has no copy of it. An ID that is not there is an error, and then nothing is removed."""
+    proj = act_config.need_project(ctx)
+    if not idents:
+        raise UsageError("give the ID of a build; see: familiar archive list")
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    part, other = (store.ARCHIVE, store.CURRENT) if archived else (store.CURRENT, store.ARCHIVE)
+    rows = []
+    for ident in dict.fromkeys(idents):  # each once, in the order given
+        found = store.find(where, name, ident, part)
+        if not found:
+            raise UsageError(f"no build {ident} in {part_text(archived)}; see: familiar archive list"
+                             f"{' --archived' if archived else ''}")
+        role, variant, path = found[0]
+        rows.append(dict(_row(role, variant, path), last_copy=not store.find(where, name, ident, other)))
+    return rows
+
+
+def remove_warnings(rows, archived=False):
+    """What the user must know before the builds are removed: those that go for good."""
+    if archived:
+        return [f"WARNING: {r['id']} is the last copy (it is not in current): it goes for good"
+                for r in rows if r["last_copy"]]
+    return [f"WARNING: {r['id']} is not in the archive: it goes for good; keep it first with familiar archive add "
+            f"{r['id']}" for r in rows if r["last_copy"]]
+
+
+def remove(ctx, rows, archived=False, yes=False):
+    """Remove the builds of plan_remove from their part, after a yes (the list, its size and the warnings of the
+    ones that go for good); a copy in the other part stays. A build that cannot be removed is said at the end, after
+    the others; then FamiliarError."""
+    where = part_text(archived)
+    total = act_output.mib(sum(r["size"] for r in rows))
+    warnings = remove_warnings(rows, archived)
+    question = f"Remove these {len(rows)} build(s) from {where} ({total})? This cannot be undone."
+    if not ctx.ui.confirm(question, build_lines(rows) + warnings, yes):
+        ctx.log.info("not done: archive remove (the user said no)")
+        raise FamiliarError("nothing was removed")
+    failed = []
+    for row in rows:
+        try:
+            store.remove(row["path"])
+        except store.ArchiveError as e:
+            failed.append(f"{row['id']} ({e})")
+            ctx.log.warning("archive: %s not removed from %s", row["id"], where)
+            continue
+        ctx.log.info("archive: %s removed from %s%s", row["id"], where, ", the last copy" if row["last_copy"] else "")
+    if failed:
+        raise FamiliarError(f"not removed from {where}: {'; '.join(failed)}; "
+                            f"removed: {len(rows) - len(failed)} of {len(rows)}")
+    return rows
+
+
 def info(ctx):
-    """What is kept in the archive and where: the folder and where it comes from, the folders of the project and of
-    its current with their size (bytes), the limit of current, the commands that keep their build with their two
-    lists of files (as written in the file), the builds in current by role and variant."""
+    """What is kept in the archive and where: the folder and where it comes from, the folders of the project, of its
+    current and of its archive with their size (bytes), the limit of current, the commands that keep their build
+    with their two lists of files (as written in the file), the builds in current and in the archive by role and
+    variant."""
     proj = act_config.need_project(ctx)
     where, source = folder(ctx)
     name = proj.card.name or proj.folder.name
@@ -282,6 +442,7 @@ def info(ctx):
     if source == "default" and problem_now == "does not exist":
         problem_now = None  # made with the first build
     project_folder, current = store.project_dir(where, name), store.current_dir(where, name)
+    kept_for_good = store.archive_dir(where, name)
     text = _text(proj.path)
     folder_source = None
     if source == "user config":
@@ -296,6 +457,8 @@ def info(ctx):
         "project": name, "project_folder": str(project_folder), "project_size": paths.size(project_folder),
         "current": {"folder": str(current), "limit": store.LIMIT, "size": paths.size(current),
                     "builds": store.count(where, name)},
+        "archive": {"folder": str(kept_for_good), "size": paths.size(kept_for_good),
+                    "builds": store.count(where, name, store.ARCHIVE)},
         "commands": [{"name": c.name, "flash": list(c.archive_flash), "info": list(c.archive_info), "source": of(c)}
                      for c in proj.commands.values() if keeps(c)],
         "flash_commands": [{"name": c.name, "needs": c.needs, "source": of(c)}
@@ -337,6 +500,9 @@ def info_lines(data):
     lines.append(f"this project:   {data['project_folder']}, {mib(data['project_size'])}")
     lines.append(f"current:        {current['folder']}, {mib(current['size'])}")
     lines.append(f"  the last {current['limit']} builds of each role and variant; the oldest go")
+    archived = data["archive"]
+    lines.append(f"archive:        {archived['folder']}, {mib(archived['size'])}")
+    lines.append("  the builds you keep for good: copies of builds of current (familiar archive add); no limit")
     if not data["commands"]:
         lines.append("no command keeps its build: give one archive_flash or archive_info in the project configuration")
     for command in data["commands"]:
@@ -350,6 +516,8 @@ def info_lines(data):
         lines.append("no command flashes from the archive: give one needs and {file} in its steps")
     lines.append(f"builds in current: {sum(r['builds'] for r in current['builds'])}")
     lines += [f"  {r['role']}/{r['variant']}  {r['builds']}  {mib(r['size'])}" for r in current["builds"]]
+    lines.append(f"builds in the archive: {sum(r['builds'] for r in archived['builds'])}")
+    lines += [f"  {r['role']}/{r['variant']}  {r['builds']}  {mib(r['size'])}" for r in archived["builds"]]
     return lines
 
 
@@ -369,19 +537,36 @@ def _build_row(role, variant, path):
             "tag": tag, "size": paths.size(path), "path": path}
 
 
-def list_all(ctx):
-    """The builds of the project in current: a row for each (role, variant, id, time, command, result, tag, size in
-    bytes, path), by role and variant as their folders go, the newest first in each."""
+def _ids(where, name, part):
+    """The builds of a part: {(role, variant, ID)}."""
+    return {(role, variant, build) for role, variant, place in store.groups(where, name, part)
+            for build in store.builds(place)}
+
+
+def list_all(ctx, archived=False):
+    """The builds of the project in current, or in the archive (archived): a row for each (role, variant, id, time,
+    command, result, tag, size in bytes, path, in_current, in_archive: where a copy of it is), by role and variant
+    as their folders go, the newest first in each."""
     proj = act_config.need_project(ctx)
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
-    return [_build_row(role, variant, place / build) for role, variant, place in store.groups(where, name)
-            for build in reversed(store.builds(place))]
+    part, other = (store.ARCHIVE, store.CURRENT) if archived else (store.CURRENT, store.ARCHIVE)
+    elsewhere = _ids(where, name, other)
+    rows = []
+    for role, variant, place in store.groups(where, name, part):
+        for build in reversed(store.builds(place)):
+            there = (role, variant, build) in elsewhere
+            rows.append(dict(_build_row(role, variant, place / build), in_current=not archived or there,
+                             in_archive=archived or there))
+    return rows
 
 
-def list_lines(rows):
-    """The result of list_all as lines to read (the command line): a heading for each role and variant."""
+def list_lines(rows, archived=False):
+    """The result of list_all as lines to read (the command line): a heading for each role and variant; the last
+    column says whether the other part has a copy too."""
     if not rows:
+        if archived:
+            return ["no builds in the archive (familiar archive add ID copies one of current there)"]
         return ["no builds in current (a command keeps its build with archive_flash or archive_info)"]
     by_group = {}
     for row in rows:
@@ -391,9 +576,12 @@ def list_lines(rows):
     for (role, variant), found in by_group.items():
         lines.append(f"{role}/{variant} ({len(found)}, {act_output.mib(sum(r['size'] for r in found))}):")
         for r in found:
+            copy = ("in current" if r["in_current"] else "-") if archived else (
+                "archived" if r["in_archive"] else "-")
             if r["time"] is None:
-                lines.append(f"  {r['id']:<{widths['id']}}  build.json unreadable  {act_output.mib(r['size'])}")
+                lines.append(f"  {r['id']:<{widths['id']}}  build.json unreadable  {act_output.mib(r['size'])}  "
+                             f"{copy}")
             else:
                 cells = [f"{r[key] or '-':<{widths[key]}}" for key in ("id", "command", "result", "tag")]
-                lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}")
+                lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}  {copy}")
     return lines

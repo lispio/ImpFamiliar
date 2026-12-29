@@ -269,8 +269,38 @@ def archive_info(ctx, args):
 
 
 def archive_list(ctx, args):
-    rows = actions.act_archive.list_all(ctx)
-    ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows)))
+    rows = actions.act_archive.list_all(ctx, args.archived)
+    ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows, args.archived)))
+
+
+def archive_add(ctx, args):
+    rows = actions.act_archive.plan_add(ctx, args.idents)
+    if not rows:
+        ctx.emit([], "nothing to copy")
+        return
+    total = actions.act_output.mib(sum(r["size"] for r in rows))
+    lines = actions.act_archive.build_lines(rows)
+    if args.dry_run:
+        for warning in actions.act_archive.add_warnings(rows):
+            ctx.ui.notice(warning)
+        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would copy {len(rows)} build(s) to the archive, {total}"]))
+        return
+    actions.act_archive.add(ctx, rows, args.yes)
+    ctx.emit(_json_rows(rows), "\n".join(lines + [f"copied {len(rows)} build(s) to the archive, {total}"]))
+
+
+def archive_remove(ctx, args):
+    rows = actions.act_archive.plan_remove(ctx, args.idents, args.archived)
+    total = actions.act_output.mib(sum(r["size"] for r in rows))
+    where = actions.act_archive.part_text(args.archived)
+    if args.dry_run:
+        for warning in actions.act_archive.remove_warnings(rows, args.archived):
+            ctx.ui.notice(warning)
+        lines = actions.act_archive.build_lines(rows)
+        ctx.emit(_json_rows(rows), "\n".join(lines + [f"would remove {len(rows)} build(s) from {where}, {total}"]))
+        return
+    actions.act_archive.remove(ctx, rows, args.archived, args.yes)
+    ctx.emit(_json_rows(rows), f"removed {len(rows)} build(s) from {where}, {total}")
 
 
 def archive_flash(ctx, args):
@@ -625,13 +655,30 @@ COMMANDS = (
         Param("--yes", "remove without asking (for scripts)", type=bool),
     )),
     Command("archive info", "what is kept in the archive and where: the folders and their size, the commands and "
-            "their files, the commands that flash from it, the builds in current", archive_info),
-    Command("archive list", "the builds in current: by role and variant, the newest first; ID, command, result, "
-            "tag, size", archive_list),
-    Command("archive flash", "flash a build kept in current with a command that has needs and {file}: its copy of "
-            "the file of needs is the {file}", archive_flash, (
-                Param("ident", "the ID of the build (familiar archive list), or latest: the newest that fits",
-                      metavar="ID"),
+            "their files, the commands that flash from it, the builds in current and in the archive", archive_info),
+    Command("archive list", "the builds in current, or in the archive: by role and variant, the newest first; ID, "
+            "command, result, tag, size, and whether the other has a copy", archive_list, (
+                Param("--archived", "the builds in the archive, not in current", type=bool),
+            )),
+    Command("archive add", "copy builds of current to the archive, where they stay for good; each copy is checked, "
+            "and current keeps its own", archive_add, (
+                Param("idents", "the IDs of the builds (familiar archive list)", many=True, metavar="ID"),
+                Param("--dry-run", "show what would be copied, copy nothing", type=bool),
+                Param("--yes", "answer yes to the warning of copies in current that are not the files kept",
+                      type=bool),
+            )),
+    Command("archive remove", "remove builds from current, or with --archived from the archive; a copy in the other "
+            "stays, and one that is the last copy is a warning", archive_remove, (
+                Param("idents", "the IDs of the builds (familiar archive list)", many=True, metavar="ID"),
+                Param("--archived", "remove them from the archive, not from current", type=bool),
+                Param("--dry-run", "show what would be removed, remove nothing", type=bool),
+                Param("--yes", "remove without asking (for scripts); the warnings are shown all the same",
+                      type=bool),
+            )),
+    Command("archive flash", "flash a build kept in current or in the archive with a command that has needs and "
+            "{file}: its copy of the file of needs is the {file}", archive_flash, (
+                Param("ident", "the ID of a build in current or in the archive (familiar archive list), or latest: "
+                      "the newest in current that fits", metavar="ID"),
                 Param("name", "the command that flashes it", metavar="COMMAND"),
                 Param("variant", "only a build of this variant (needed when several fit)", optional=True,
                       metavar="VARIANT"),

@@ -371,15 +371,17 @@ The folders the commands of the project make, e.g. builds ([builds](#builds-and-
 
 `output remove` shows what goes and asks first; `--yes` for scripts, `--dry-run` shows and removes nothing.
 
-### `familiar archive info`, `familiar archive list`, `familiar archive flash`
+### `familiar archive info`, `list`, `add`, `remove`, `flash`
 
 The builds kept by the commands with `archive_flash` or `archive_info` ([the archive](#keeping-the-builds-the-archive)).
 
 | Command | What it does |
 |---|---|
-| `archive info` | The folder of the archive and where it comes from, the folders of the project and of current with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive; each command, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current by role and variant. |
-| `archive list` | The builds in current, by role and variant, the newest first: ID, command, result, tag, size. |
-| `archive flash ID\|latest COMMAND [VARIANT]` | Flash a kept build with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)). |
+| `archive info` | The folder of the archive and where it comes from, the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive; each command, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant. |
+| `archive list [--archived]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, and whether the other has a copy. |
+| `archive add ID...` | Copy builds of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)). |
+| `archive remove ID... [--archived]` | Remove builds from current, or from the archive; a copy in the other stays. |
+| `archive flash ID\|latest COMMAND [VARIANT]` | Flash a build of current or of the archive with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)). |
 
 ### `familiar board ...`
 
@@ -1166,15 +1168,16 @@ familiar run build nrf52840
   | `files/` | The copies of `archive_flash`. |
   | `config/` | The copies of `archive_info`. |
 
-- Where: `<archive>/<project>/current/builds/<role>/<variant>/<ID>/`. `<project>` is the name on the
-  [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter, a digit,
-  `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
+- Where: `<archive>/<project>/<part>/builds/<role>/<variant>/<ID>/`. `<part>` is `current`, the last builds, or
+  `archive`, the builds you keep for good ([keeping a build for good](#keeping-a-build-for-good)). `<project>` is the
+  name on the [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter,
+  a digit, `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
   `no-variant/`.
 - **The ID of a build**: its variant and when it began, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` for another build
   in the same second; `no-variant-…` for a command without a variant; `SET.VARIANT-…` when the name of the variant is
   in several sets. It is the name of its folder and never changes.
 - **current** keeps the last 25 builds of each role and variant; when there is one more, the oldest goes, and familiar
-  says which. The archive itself has no limit.
+  says which; their copies in the archive stay. The archive itself has no limit.
 - A build is written in a hidden folder and gets its name only when it is whole: a build stopped half way never looks
   like one that is done.
 - The archive is yours only: its folders are `700`, its files `600`. A `.config` may hold the name and the password of
@@ -1195,9 +1198,11 @@ What is kept, where, and how much space it takes:
 ```sh
 familiar archive info
 #  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
-#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
+#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 16.5 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
+#  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
+#    the builds you keep for good: copies of builds of current (familiar archive add); no limit
 #  command build (familiar.toml:88):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
@@ -1209,6 +1214,8 @@ familiar archive info
 #    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
+#  builds in the archive: 1
+#    nrf52840/nrf52840  1  4.1 MiB
 ```
 
 The file and line are where the command is written; for a folder you set, the line in `config.toml`:
@@ -1219,16 +1226,50 @@ The builds, the newest first:
 ```sh
 familiar archive list
 #  nrf52840/nrf52840 (3, 12.4 MiB):
-#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB
-#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB
-#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB
+#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB  archived
+#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB  -
+#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB  -
 ```
 
-Each build by its ID, then the command, the result, the tag and the size. A build whose `build.json` cannot be read is
-listed by its ID, with `build.json unreadable`. Sizes are those of the files, as in `familiar output list`.
+Each build by its ID, then the command, the result, the tag, the size, and `archived` when the archive has a copy
+(`--archived`: the builds of the archive, and `in current` when current has one). A build whose `build.json` cannot
+be read is listed by its ID, with `build.json unreadable`. Sizes are those of the files, as in `familiar output list`.
 
 In the TUI a run keeps its build too, and the folder is in Settings → Paths; the builds themselves (`archive info`,
-`archive list`, `archive flash`) are in the command line.
+`list`, `add`, `remove`, `flash`) are in the command line.
+
+### Keeping a build for good
+
+current keeps only the last 25 builds of each role and variant. A build you want to keep, e.g. the one you gave to
+someone, goes to the archive: a copy there stays until you remove it.
+
+```sh
+familiar archive add nrf52840-2026-12-28T14-02-11
+#    nrf52840-2026-12-28T14-02-11  nrf52840/nrf52840  ok  4.1 MiB
+#  copied 1 build(s) to the archive, 4.1 MiB
+familiar archive list --archived
+familiar archive remove nrf52840-2026-12-28T13-50-03
+familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
+```
+
+- `archive add` copies builds of current to `<archive>/<project>/archive/…/<ID>/`, with the same ID; current keeps
+  its own. Every file of the copy is read again and checked before it gets its name: a copy that is not whole or not
+  the same is never left. A build that is in the archive already is said and left out.
+- A copy in current that is not the file kept (its SHA-256 is not the one in `build.json`) is a warning, and you
+  decide; `--yes` says yes. Without a warning nothing is asked: a copy takes nothing away.
+- `archive remove` removes from current, or with `--archived` from the archive; a copy in the other stays. It shows
+  the builds and their size and asks; `--yes` for scripts, `--dry-run` shows and removes nothing. A build that would
+  go for good is a warning, shown with `--yes` too:
+
+  ```
+  WARNING: nrf52840-2026-12-28T13-50-03 is not in the archive: it goes for good; keep it first with familiar archive add nrf52840-2026-12-28T13-50-03
+  WARNING: nrf52840-2026-12-28T14-02-11 is the last copy (it is not in current): it goes for good
+  ```
+
+- A build that cannot be copied or removed is said at the end, after the others are done.
+- A build removed goes whole or not at all: its folder gets a hidden name first.
+- When the oldest build leaves current over the limit, familiar says `(it is in the archive)` for one that has a
+  copy.
 
 ### Flashing a kept build
 
@@ -1253,8 +1294,9 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 #    esptool --chip esp32s3 --port /dev/ttyUSB0 write-flash 0x0 /home/you/…/files/zephyr.bin
 ```
 
-- `ID` comes from `familiar archive list`. `latest` is the newest build of a variant of the command that holds its
-  file; when builds of several variants fit, give the variant.
+- `ID` is a build of current, else of the archive (`familiar archive list`, `--archived`). `latest` is the newest
+  build in current of a variant of the command that holds its file; when builds of several variants fit, give the
+  variant.
 - The copy is the file of `archive_flash` with the name of the file of `needs` (`zephyr.bin`). A build of another
   command or variant, or one without that file, is refused with what it is.
 - The rest is as in `familiar run`: the board (`--board`, `--role`, `--port`), `--save`, `--duration`, `--dry-run`
@@ -2290,7 +2332,12 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `the archive folder X does not exist (...)` | Make the folder, or give another: `familiar config path archive FOLDER`; `--clear`: the default. To build once without it, answer `y` ([the archive](#keeping-the-builds-the-archive)). |
 | `the archive folder X cannot be written: no access` | Check its rights (`ls -ld X`), or give another folder. |
 | `command 'X' cannot flash from the archive: ...` | Give it `needs` and `{file}` in its steps; `familiar archive info` lists those that can. |
-| `no build in current fits 'X'` | No build of its variants holds its file: build one, or see `familiar archive list`. |
+| `no build in current fits 'X'` | No build of its variants in current holds its file (`latest` is only of current): build one, or give the ID of one in the archive (`familiar archive list --archived`). |
+| `no build ID in current or in the archive` | See `familiar archive list` and `familiar archive list --archived`. |
+| `WARNING: ID is not in the archive: it goes for good` | Keep it first: `familiar archive add ID`, then remove it. |
+| `WARNING: ID is the last copy (it is not in current)` | Say `n` unless you want it gone for good. |
+| `not copied to the archive: ID (...)`, `not removed from ...: ID (...)` | The reason is in the brackets, e.g. a full disk or no access; the others were done. |
+| `WARNING: ID: NAME in current is not the file that was kept` | The copy in current was changed or damaged after the build: say `y` only if you changed it yourself. |
 | `several builds fit (a, b): give the variant` | Add the variant: `familiar archive flash latest X a`. |
 | `build ID has no NAME (its files: ...)` | That build has no copy of the file of `needs`: check `archive_flash` of the command that builds. |
 | `WARNING: NAME in the archive is not the file that was kept` | The copy was changed or damaged after the build: flash another build, or say `y` if you changed it yourself. |

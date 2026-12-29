@@ -371,15 +371,17 @@ Katalogi tworzone przez polecenia projektu, np. buildy ([buildy](#buildy-i-inne-
 `output remove` pokazuje, co zostanie usunięte, i najpierw pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic
 nie usuwa.
 
-### `familiar archive info`, `familiar archive list`, `familiar archive flash`
+### `familiar archive info`, `list`, `add`, `remove`, `flash`
 
 Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` ([archiwum](#zachowane-buildy-archiwum)).
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu i current z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum; każde polecenie, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current według roli i wariantu. |
-| `archive list` | Buildy w current według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar. |
-| `archive flash ID\|latest POLECENIE [WARIANT]` | Wgrywa zachowany build poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). |
+| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum; każde polecenie, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu. |
+| `archive list [--archived]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar i to, czy druga część ma kopię. |
+| `archive add ID...` | Kopiuje buildy z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)). |
+| `archive remove ID... [--archived]` | Usuwa buildy z current albo z archiwum; kopia w drugiej części zostaje. |
+| `archive flash ID\|latest POLECENIE [WARIANT]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). |
 
 ### `familiar board ...`
 
@@ -1171,14 +1173,15 @@ familiar run build nrf52840
   | `files/` | Kopie plików z `archive_flash`. |
   | `config/` | Kopie plików z `archive_info`. |
 
-- Gdzie: `<archiwum>/<projekt>/current/builds/<rola>/<wariant>/<ID>/`. `<projekt>` to nazwa z
-  [karty](#karta-projektu), a bez niej nazwa katalogu projektu; znak, który nie jest literą, cyfrą, `.`, `-` ani `_`,
-  zamienia się w `-`. Wariant bez roli trafia do `no-role/`, polecenie bez wariantu do `no-variant/`.
+- Gdzie: `<archiwum>/<projekt>/<część>/builds/<rola>/<wariant>/<ID>/`. `<część>` to `current`, ostatnie buildy, albo
+  `archive`, buildy zachowane na stałe ([build zachowany na stałe](#build-zachowany-na-stałe)). `<projekt>` to nazwa
+  z [karty](#karta-projektu), a bez niej nazwa katalogu projektu; znak, który nie jest literą, cyfrą, `.`, `-`
+  ani `_`, zamienia się w `-`. Wariant bez roli trafia do `no-role/`, polecenie bez wariantu do `no-variant/`.
 - **ID buildu**: jego wariant i to, kiedy się zaczął, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` dla kolejnego buildu
   w tej samej sekundzie; `no-variant-…` dla polecenia bez wariantu; `ZESTAW.WARIANT-…`, gdy nazwa wariantu jest
   w kilku zestawach. To nazwa jego katalogu i nigdy się nie zmienia.
 - **current** trzyma ostatnie 25 buildów każdej roli i wariantu; gdy dochodzi kolejny, najstarszy znika, a familiar
-  mówi który. Samo archiwum nie ma limitu.
+  mówi który; ich kopie w archiwum zostają. Samo archiwum nie ma limitu.
 - Build zapisuje się w ukrytym katalogu i dostaje swoją nazwę dopiero, gdy jest cały: build przerwany w połowie nigdy
   nie wygląda na skończony.
 - Archiwum jest dostępne tylko dla ciebie: katalogi `700`, pliki `600`. Plik `.config` może zawierać nazwę i hasło
@@ -1199,9 +1202,11 @@ Co jest zachowywane, gdzie i ile zajmuje miejsca:
 ```sh
 familiar archive info
 #  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
-#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 12.4 MiB
+#  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 16.5 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
+#  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
+#    the builds you keep for good: copies of builds of current (familiar archive add); no limit
 #  command build (familiar.toml:88):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
@@ -1213,6 +1218,8 @@ familiar archive info
 #    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
+#  builds in the archive: 1
+#    nrf52840/nrf52840  1  4.1 MiB
 ```
 
 Plik i linia to miejsce, w którym polecenie jest zapisane; przy katalogu ustawionym przez ciebie linia w `config.toml`:
@@ -1223,17 +1230,51 @@ Buildy, od najnowszego:
 ```sh
 familiar archive list
 #  nrf52840/nrf52840 (3, 12.4 MiB):
-#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB
-#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB
-#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB
+#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB  archived
+#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB  -
+#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB  -
 ```
 
-Każdy build pod swoim ID, potem polecenie, wynik, tag i rozmiar. Build, którego `build.json` nie da się odczytać, jest
-na liście pod swoim ID, z dopiskiem `build.json unreadable`. Rozmiary to rozmiary plików, tak jak w
-`familiar output list`.
+Każdy build pod swoim ID, potem polecenie, wynik, tag, rozmiar i `archived`, gdy archiwum ma jego kopię
+(`--archived`: buildy z archiwum, a `in current`, gdy current ma kopię). Build, którego `build.json` nie da się
+odczytać, jest na liście pod swoim ID, z dopiskiem `build.json unreadable`. Rozmiary to rozmiary plików, tak jak
+w `familiar output list`.
 
 W TUI uruchomienie też zachowuje build, a katalog jest w Settings → Paths; same buildy (`archive info`,
-`archive list`, `archive flash`) są w wierszu poleceń.
+`list`, `add`, `remove`, `flash`) są w wierszu poleceń.
+
+### Build zachowany na stałe
+
+current trzyma tylko ostatnie 25 buildów każdej roli i wariantu. Build, który chcesz zachować, np. przekazany komuś,
+trafia do archiwum: kopia zostaje tam, dopóki jej nie usuniesz.
+
+```sh
+familiar archive add nrf52840-2026-12-28T14-02-11
+#    nrf52840-2026-12-28T14-02-11  nrf52840/nrf52840  ok  4.1 MiB
+#  copied 1 build(s) to the archive, 4.1 MiB
+familiar archive list --archived
+familiar archive remove nrf52840-2026-12-28T13-50-03
+familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
+```
+
+- `archive add` kopiuje buildy z current do `<archiwum>/<projekt>/archive/…/<ID>/`, z tym samym ID; current
+  zachowuje swój. Każdy plik kopii jest odczytywany ponownie i sprawdzany, zanim kopia dostanie swoją nazwę: kopia
+  niecała albo inna nigdy nie zostaje. Build, który już jest w archiwum, jest zgłaszany i pomijany.
+- Kopia w current, która nie jest zachowanym plikiem (jej SHA-256 nie jest tym z `build.json`), to ostrzeżenie,
+  a decydujesz ty; `--yes` odpowiada „tak”. Bez ostrzeżenia nic nie jest pytane: kopia niczego nie zabiera.
+- `archive remove` usuwa z current, a z `--archived` z archiwum; kopia w drugiej części zostaje. Pokazuje buildy
+  i ich rozmiar, potem pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic nie usuwa. Build, który zniknąłby na
+  zawsze, to ostrzeżenie, widoczne także z `--yes`:
+
+  ```
+  WARNING: nrf52840-2026-12-28T13-50-03 is not in the archive: it goes for good; keep it first with familiar archive add nrf52840-2026-12-28T13-50-03
+  WARNING: nrf52840-2026-12-28T14-02-11 is the last copy (it is not in current): it goes for good
+  ```
+
+- Build, którego nie da się skopiować albo usunąć, jest zgłaszany na końcu, po pozostałych.
+- Usuwany build znika cały albo wcale: jego katalog najpierw dostaje ukrytą nazwę.
+- Gdy najstarszy build wypada z current ponad limit, familiar dopisuje `(it is in the archive)` przy tym, który ma
+  kopię.
 
 ### Wgranie zachowanego buildu
 
@@ -1258,8 +1299,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 #    esptool --chip esp32s3 --port /dev/ttyUSB0 write-flash 0x0 /home/you/…/files/zephyr.bin
 ```
 
-- `ID` pochodzi z `familiar archive list`. `latest` to najnowszy build wariantu polecenia, który ma jego plik; gdy
-  pasują buildy kilku wariantów, podaj wariant.
+- `ID` to build z current, a gdy go tam nie ma, z archiwum (`familiar archive list`, `--archived`). `latest` to
+  najnowszy build w current wariantu polecenia, który ma jego plik; gdy pasują buildy kilku wariantów, podaj wariant.
 - Kopia to plik z `archive_flash` o nazwie pliku z `needs` (`zephyr.bin`). Build innego polecenia albo wariantu, albo
   taki bez tego pliku, jest odrzucany z informacją, czym jest.
 - Reszta jak w `familiar run`: płytka (`--board`, `--role`, `--port`), `--save`, `--duration`, `--dry-run` (pokazuje
@@ -2294,7 +2335,12 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `the archive folder X does not exist (...)` | Utwórz katalog albo podaj inny: `familiar config path archive KATALOG`; `--clear`: domyślny. Żeby raz zbudować bez archiwum, odpowiedz `y` ([archiwum](#zachowane-buildy-archiwum)). |
 | `the archive folder X cannot be written: no access` | Sprawdź jego prawa (`ls -ld X`) albo podaj inny katalog. |
 | `command 'X' cannot flash from the archive: ...` | Daj mu `needs` i `{file}` w krokach; `familiar archive info` pokazuje te, które mogą. |
-| `no build in current fits 'X'` | Żaden build jego wariantów nie ma jego pliku: zbuduj jeden albo zobacz `familiar archive list`. |
+| `no build in current fits 'X'` | Żaden build jego wariantów w current nie ma jego pliku (`latest` dotyczy tylko current): zbuduj jeden albo podaj ID buildu z archiwum (`familiar archive list --archived`). |
+| `no build ID in current or in the archive` | Zobacz `familiar archive list` i `familiar archive list --archived`. |
+| `WARNING: ID is not in the archive: it goes for good` | Najpierw go zachowaj: `familiar archive add ID`, potem usuń. |
+| `WARNING: ID is the last copy (it is not in current)` | Odpowiedz `n`, chyba że ma zniknąć na zawsze. |
+| `not copied to the archive: ID (...)`, `not removed from ...: ID (...)` | Przyczyna jest w nawiasie, np. pełny dysk albo brak dostępu; pozostałe zostały zrobione. |
+| `WARNING: ID: NAME in current is not the file that was kept` | Kopia w current została zmieniona albo uszkodzona po buildzie: odpowiedz `y` tylko wtedy, gdy zmiana była twoja. |
 | `several builds fit (a, b): give the variant` | Dodaj wariant: `familiar archive flash latest X a`. |
 | `build ID has no NAME (its files: ...)` | Ten build nie ma kopii pliku z `needs`: sprawdź `archive_flash` polecenia, które buduje. |
 | `WARNING: NAME in the archive is not the file that was kept` | Kopia została zmieniona albo uszkodzona po buildzie: wgraj inny build albo odpowiedz `y`, jeśli zmiana była twoja. |

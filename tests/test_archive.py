@@ -9,10 +9,10 @@ from datetime import datetime
 import pytest
 
 from familiar import actions
-from familiar.archive import snapshot, store
+from familiar.archive import snapshot, store, transfer
 from familiar.cli.main import main
 from familiar.common import log, paths
-from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, FamiliarError, UsageError
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, FamiliarError, UsageError
 
 LAB = """\
 [familiar]
@@ -315,7 +315,7 @@ def test_a_build_that_does_not_fit_the_command_is_refused(capfd, lab, open_ctx):
     [small], [big], [broken] = kept("sensor", "small"), kept(None, "big"), kept(None, None)
     ctx = open_ctx()
     choose = actions.act_archive.choose
-    with pytest.raises(UsageError, match="no build nope in current; see: familiar archive list"):
+    with pytest.raises(UsageError, match="no build nope in current or in the archive; see: familiar archive list"):
         choose(ctx, "nope", "install")
     with pytest.raises(UsageError, match="command 'plain' cannot flash from the archive"):
         choose(ctx, small.name, "plain")
@@ -329,7 +329,7 @@ def test_a_build_that_does_not_fit_the_command_is_refused(capfd, lab, open_ctx):
     with pytest.raises(UsageError, match=f"no build {small.name} in current"):
         choose(ctx, small.name, "install", "big")  # the ID of another variant than the one given
     for ident in ("../current", ".", "..", "sensor/small", ""):  # only the name of a build folder
-        with pytest.raises(UsageError, match="in current; see: familiar archive list"):
+        with pytest.raises(UsageError, match="in current or in the archive; see: familiar archive list"):
             choose(ctx, ident, "install")
     entry = json.loads((small / "build.json").read_text())["flash"][0]
     _edit_record(small, flash=[dict(entry, name="../../../../../../familiar.toml")])  # a build.json changed by hand
@@ -389,3 +389,242 @@ def test_wrong_files_of_the_archive_are_an_error_of_the_file(capfd, home, entry,
         f'[familiar]\nformat = "v1"\n\n[[commands]]\nname = "build"\nrun = ["true"]\n{entry}\n')
     code, out, err = cli(capfd, "run", "build")
     assert code == EXIT_CONFIG and message in err
+
+
+def archived(role, variant):
+    """The folder of a role and variant in the part archive of Imp Lab."""
+    return store.builds_dir(store.default_folder(), "Imp Lab", role, variant, store.ARCHIVE)
+
+
+def test_a_build_copied_to_the_archive_part_is_the_same_checked_and_private(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    top, where = store.default_folder(), archived("sensor", "small")
+    copy = transfer.copy(build, where, top)
+    assert copy == where / build.name and build.is_dir()  # a copy, with the same ID; current keeps its own
+    files = sorted(p.relative_to(build) for p in build.rglob("*"))
+    assert sorted(p.relative_to(copy) for p in copy.rglob("*")) == files
+    assert all((copy / f).read_bytes() == (build / f).read_bytes() for f in files if (build / f).is_file())
+    for path in [copy, *copy.rglob("*")]:
+        assert path.stat().st_mode & 0o777 == (0o700 if path.is_dir() else 0o600)
+    assert [p.name for p in where.iterdir()] == [build.name]  # nothing half made is left
+    assert store.find(top, "Imp Lab", build.name, store.ARCHIVE) == [("sensor", "small", copy)]
+    assert store.count(top, "Imp Lab", store.ARCHIVE)[0]["builds"] == 1 and transfer.damaged(copy) == []
+    with pytest.raises(store.ArchiveError, match=f"{build.name} is there already"):
+        transfer.copy(build, where, top)
+
+
+def test_a_copy_that_is_not_the_same_or_holds_a_link_leaves_nothing(capfd, lab, monkeypatch):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    top, where = store.default_folder(), archived("sensor", "small")
+    real = snapshot.copy_file
+
+    def changed_on_the_way(source, target):
+        digest = real(source, target)
+        with target.open("ab") as f:
+            f.write(b"x")
+        return digest
+
+    monkeypatch.setattr(transfer, "copy_file", changed_on_the_way)
+    with pytest.raises(store.ArchiveError, match="the copy is not the same as the file"):
+        transfer.copy(build, where, top)
+    assert list(where.iterdir()) == []
+    monkeypatch.setattr(transfer, "copy_file", real)
+    (build / "files" / "other.bin").symlink_to(build / "build.json")
+    with pytest.raises(store.ArchiveError, match="other.bin is a link"):
+        transfer.copy(build, where, top)
+    assert list(where.iterdir()) == []
+
+
+def test_the_copies_that_are_not_what_build_json_says_are_named(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    assert transfer.damaged(build) == []  # runners.yaml is missing: written down so, not damaged
+    (build / "files" / "image.bin").write_text("changed\n")
+    (build / "config" / ".config").unlink()
+    assert transfer.damaged(build) == ["image.bin", ".config"]
+
+
+def test_a_removed_build_is_gone_whole_and_only_a_build_folder_is_removed(capfd, lab, home):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    store.remove(build)
+    assert list(build.parent.iterdir()) == []  # no .removing left
+    link = build.parent / "linked"
+    link.symlink_to(home / "work", target_is_directory=True)
+    for wrong in (link, build):  # a link, and what is not there
+        with pytest.raises(store.ArchiveError, match="is not the folder of a build"):
+            store.remove(wrong)
+    assert (home / "work" / "familiar.toml").is_file()
+
+
+def test_archive_add_copies_builds_and_says_which_are_there_already(capfd, lab, home):
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "small")
+    old, new = kept("sensor", "small")
+    code, out, err = cli(capfd, "archive", "add", old.name, new.name, "--dry-run")
+    assert code == EXIT_OK and out.splitlines()[-1].startswith("would copy 2 build(s) to the archive, ")
+    assert out.splitlines()[0].split()[:3] == [old.name, "sensor/small", "ok"]
+    assert not archived("sensor", "small").exists()
+    code, out, err = cli(capfd, "archive", "add", old.name)
+    assert code == EXIT_OK and out.splitlines()[-1].startswith("copied 1 build(s) to the archive, ")
+    assert (archived("sensor", "small") / old.name).is_dir() and old.is_dir()  # current keeps its own
+    code, out, err = cli(capfd, "archive", "add", old.name, new.name, old.name)
+    assert code == EXIT_OK and f"{old.name}: in the archive already, nothing to copy" in err
+    assert out.splitlines()[-1].startswith("copied 1 build(s)") and (archived("sensor", "small") / new.name).is_dir()
+    assert cli(capfd, "archive", "add", new.name)[1].strip() == "nothing to copy"
+    code, out, err = cli(capfd, "archive", "add", "nope")
+    assert code == EXIT_USAGE and "no build nope in current; see: familiar archive list" in err
+    assert cli(capfd, "archive", "add")[0] == EXIT_USAGE
+    text = log.path_of("default").read_text()
+    assert f"archive: {old.name} added" in text and str(home) not in text  # the path only with --debug
+
+
+def test_archive_add_warns_of_a_changed_copy_and_the_user_decides(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    (build / "files" / "image.bin").write_text("changed\n")
+    warning = f"WARNING: {build.name}: image.bin in current is not the file that was kept"
+    assert warning in cli(capfd, "archive", "add", build.name, "--dry-run")[2]
+    code, out, err = cli(capfd, "archive", "add", build.name)  # no terminal, no --yes: not asked, not done
+    assert code != EXIT_OK and warning in err and not archived("sensor", "small").exists()
+    code, out, err = cli(capfd, "archive", "add", build.name, "--yes")
+    assert code == EXIT_OK and warning in err and (archived("sensor", "small") / build.name).is_dir()
+    assert f"archive: {warning}" in log.path_of("default").read_text()
+
+
+def test_a_build_that_cannot_be_copied_is_said_after_the_others(capfd, lab, open_ctx, monkeypatch):
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "big")
+    [small], [big] = kept("sensor", "small"), kept(None, "big")
+    real = transfer.copy
+
+    def full_disk(source, where, top):
+        if source == small:
+            raise store.ArchiveError(f"{source.name} cannot be copied: No space left on device")
+        return real(source, where, top)
+
+    monkeypatch.setattr(transfer, "copy", full_disk)
+    ctx = open_ctx()
+    rows = actions.act_archive.plan_add(ctx, [small.name, big.name])
+    with pytest.raises(FamiliarError, match=rf"not copied to the archive: {small.name} \(.*No space left on device\); "
+                                            r"copied: 1 of 2"):
+        actions.act_archive.add(ctx, rows)
+    assert (archived(None, "big") / big.name).is_dir() and not archived("sensor", "small").exists()
+
+
+def test_archive_remove_from_current_and_from_the_archive_warns_of_the_last_copy(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "small")
+    old, new = kept("sensor", "small")
+    cli(capfd, "archive", "add", old.name)
+    not_kept = f"WARNING: {new.name} is not in the archive: it goes for good; keep it first with familiar archive add"
+    code, out, err = cli(capfd, "archive", "remove", new.name, "--dry-run")
+    assert code == EXIT_OK and out.splitlines()[-1].startswith("would remove 1 build(s) from current, ")
+    assert not_kept in err and new.is_dir()
+    rows = json.loads(cli(capfd, "--json", "archive", "remove", old.name, new.name, "--dry-run")[1])
+    assert [(r["id"], r["last_copy"]) for r in rows] == [(old.name, False), (new.name, True)]
+    code, out, err = cli(capfd, "archive", "remove", old.name, new.name)  # no terminal, no --yes: not asked
+    assert code != EXIT_OK and old.is_dir() and new.is_dir()
+    code, out, err = cli(capfd, "archive", "remove", old.name, "--yes")
+    assert code == EXIT_OK and out.strip().startswith("removed 1 build(s) from current, ") and "WARNING" not in err
+    assert not old.exists() and (archived("sensor", "small") / old.name).is_dir()  # its copy stays
+    code, out, err = cli(capfd, "archive", "remove", old.name, "--yes")
+    assert code == EXIT_USAGE and f"no build {old.name} in current" in err
+    code, out, err = cli(capfd, "archive", "remove", old.name, "--archived", "--yes")
+    assert code == EXIT_OK and f"WARNING: {old.name} is the last copy (it is not in current): it goes for good" in err
+    assert not archived("sensor", "small").joinpath(old.name).exists()
+    code, out, err = cli(capfd, "archive", "remove", new.name, "--yes")
+    assert code == EXIT_OK and not_kept in err  # --yes: the warning is shown all the same
+    assert list(new.parent.iterdir()) == [] and list(archived("sensor", "small").iterdir()) == []  # nothing half gone
+    text = log.path_of("default").read_text()
+    assert f"archive: {old.name} removed from current" in text
+    assert f"archive: {new.name} removed from current, the last copy" in text
+    assert f"archive: {old.name} removed from the archive, the last copy" in text
+
+
+def test_a_build_that_cannot_be_removed_is_said_after_the_others(capfd, lab, open_ctx, monkeypatch):
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "big")
+    [small], [big] = kept("sensor", "small"), kept(None, "big")
+    real = store.remove
+
+    def busy(entry):
+        if entry == small:
+            raise store.ArchiveError(f"{entry.name} cannot be removed: Permission denied")
+        real(entry)
+
+    monkeypatch.setattr(store, "remove", busy)
+    ctx = open_ctx()
+    rows = actions.act_archive.plan_remove(ctx, [small.name, big.name])
+    with pytest.raises(FamiliarError, match=rf"not removed from current: {small.name} \(.*Permission denied\); "
+                                            r"removed: 1 of 2"):
+        actions.act_archive.remove(ctx, rows, yes=True)
+    assert small.is_dir() and not big.exists()
+
+
+def test_archive_list_shows_either_part_and_whether_the_other_has_a_copy(capfd, lab):
+    assert cli(capfd, "archive", "list", "--archived")[1].strip() == (
+        "no builds in the archive (familiar archive add ID copies one of current there)")
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "small")
+    old, new = kept("sensor", "small")
+    cli(capfd, "archive", "add", old.name)
+    lines = cli(capfd, "archive", "list")[1].splitlines()
+    assert lines[1].split()[0] == new.name and lines[1].endswith(" -")
+    assert lines[2].split()[0] == old.name and lines[2].endswith(" archived")
+    lines = cli(capfd, "archive", "list", "--archived")[1].splitlines()
+    assert lines[0].startswith("sensor/small (1, ") and lines[1].split()[:4] == [old.name, "build", "ok", "dev"]
+    assert lines[1].endswith(" in current")
+    rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    assert [(r["id"], r["in_current"], r["in_archive"]) for r in rows] == [(new.name, True, False),
+                                                                          (old.name, True, True)]
+    cli(capfd, "archive", "remove", old.name, "--yes")
+    [row] = json.loads(cli(capfd, "--json", "archive", "list", "--archived")[1])
+    assert (row["id"], row["in_current"], row["in_archive"]) == (old.name, False, True)
+    assert cli(capfd, "archive", "list", "--archived")[1].splitlines()[1].endswith(" -")
+    code, out, err = cli(capfd, "archive", "remove", "nope", "--archived")
+    assert code == EXIT_USAGE and "no build nope in the archive; see: familiar archive list --archived" in err
+
+
+def test_archive_info_shows_the_archive_part_too(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    cli(capfd, "archive", "add", build.name)
+    code, out, err = cli(capfd, "archive", "info")
+    top = store.default_folder()
+    assert f"archive:        {top / 'Imp-Lab' / 'archive'}, " in out
+    assert "  the builds you keep for good: copies of builds of current (familiar archive add); no limit" in out
+    assert "builds in the archive: 1\n  sensor/small  1  " in out
+    data = json.loads(cli(capfd, "--json", "archive", "info")[1])
+    size = sum(p.stat().st_size for p in build.rglob("*") if p.is_file())
+    assert data["archive"] == {"folder": str(top / "Imp-Lab" / "archive"), "size": size,
+                               "builds": [{"role": "sensor", "variant": "small", "builds": 1, "size": size}]}
+
+
+def test_a_build_only_in_the_archive_is_flashed_from_there(capfd, lab, home):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    cli(capfd, "archive", "add", build.name)
+    cli(capfd, "archive", "remove", build.name, "--yes")
+    copy = archived("sensor", "small") / build.name / "files" / "image.bin"
+    data = json.loads(cli(capfd, "--json", "archive", "flash", build.name, "install", "--dry-run")[1])
+    assert (data["build"], data["file"]) == (build.name, str(copy))
+    assert cli(capfd, "archive", "flash", build.name, "install")[0] == EXIT_OK
+    assert (home / "work" / "installed.txt").read_text() == "image\n"
+    code, out, err = cli(capfd, "archive", "flash", "latest", "install")  # latest: only of current
+    assert code == EXIT_USAGE and "no build in current fits 'install'" in err
+    code, out, err = cli(capfd, "archive", "flash", "nope", "install")
+    assert code == EXIT_USAGE and "no build nope in current or in the archive" in err
+
+
+def test_a_build_taken_away_from_current_that_is_in_the_archive_is_said_so(capfd, lab, monkeypatch):
+    monkeypatch.setattr(store, "LIMIT", 1)
+    cli(capfd, "run", "build", "small")
+    [first] = kept("sensor", "small")
+    cli(capfd, "archive", "add", first.name)
+    err = cli(capfd, "run", "build", "small")[2]
+    assert (f"the oldest builds of sensor/small taken away from current (more than 1): {first.name} "
+            "(it is in the archive)") in err
+    assert (archived("sensor", "small") / first.name).is_dir()

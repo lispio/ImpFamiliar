@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Where the builds are kept: the folder of the archive and what is wrong with it, the folders of a project, of its
-current and of one role and variant, the builds in it, the oldest over the limit of current taken away, how many
-there are and their size, what the build.json of a build says."""
+"""Where the builds are kept: the folder of the archive and what is wrong with it, the folders of a project, of its two
+parts (current and archive) and of one role and variant, the builds in it, the oldest over the limit of current
+taken away, an entry removed, how many there are and their size, what the build.json of a build says."""
 
 import json
 import os
@@ -11,11 +11,17 @@ import shutil
 from ..common import paths
 
 LIMIT = 25  # builds of one role and variant in current; the archive itself has no limit
-CURRENT = "current"
+CURRENT = "current"  # the last builds, LIMIT of each role and variant
+ARCHIVE = "archive"  # the builds you keep: copies from current, no limit
+PARTS = (CURRENT, ARCHIVE)
 NO_ROLE = "no-role"
 NO_VARIANT = "no-variant"
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _STAMP = re.compile(r"(\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d)(?:-(\d+))?$")  # the end of the name of a build
+
+
+class ArchiveError(Exception):
+    """A copy that could not be made whole, or an entry that cannot be removed; the words say why."""
 
 
 def default_folder():
@@ -47,14 +53,24 @@ def project_dir(folder, project):
     return folder / project_name(project)
 
 
+def part_dir(folder, project, part):
+    """The folder of one part of a project (CURRENT or ARCHIVE), not made yet."""
+    return project_dir(folder, project) / part
+
+
 def current_dir(folder, project):
     """The folder current of a project: its last builds, LIMIT of each role and variant."""
-    return project_dir(folder, project) / CURRENT
+    return part_dir(folder, project, CURRENT)
 
 
-def builds_dir(folder, project, role, variant):
-    """The folder of the builds of one role and variant in current (not made yet)."""
-    return current_dir(folder, project) / "builds" / (role or NO_ROLE) / (variant or NO_VARIANT)
+def archive_dir(folder, project):
+    """The folder archive of a project: the builds kept for good, copies from current."""
+    return part_dir(folder, project, ARCHIVE)
+
+
+def builds_dir(folder, project, role, variant, part=CURRENT):
+    """The folder of the builds of one role and variant in a part (not made yet)."""
+    return part_dir(folder, project, part) / "builds" / (role or NO_ROLE) / (variant or NO_VARIANT)
 
 
 def private_dirs(top, folder):
@@ -78,37 +94,50 @@ def builds(where):
     return sorted((p.name for p in where.iterdir() if p.is_dir() and not p.name.startswith(".")), key=order)
 
 
+def remove(entry):
+    """Remove an entry (the folder of a build): it gets the name .NAME.removing first, so one removed half way is
+    never taken for one that is whole. A link, or what is not a folder, is refused; ArchiveError says why."""
+    if entry.is_symlink() or not entry.is_dir():
+        raise ArchiveError(f"{entry.name} is not the folder of a build")
+    gone = entry.parent / f".{entry.name}.removing"
+    try:
+        os.rename(entry, gone)
+        shutil.rmtree(gone)
+    except OSError as e:
+        raise ArchiveError(f"{entry.name} cannot be removed: {e.strerror or e}") from None
+
+
 def trim(where, limit):
     """The oldest builds of where over limit removed: [their names]."""
     found = builds(where)
     gone = found[:-limit] if len(found) > limit else []
     for name in gone:
-        shutil.rmtree(where / name)
+        remove(where / name)
     return gone
 
 
-def groups(folder, project):
-    """The folders of the roles and variants of a project in current: [(role, variant, folder)], in their order."""
-    top = current_dir(folder, project) / "builds"
+def groups(folder, project, part=CURRENT):
+    """The folders of the roles and variants of a project in a part: [(role, variant, folder)], in their order."""
+    top = part_dir(folder, project, part) / "builds"
     if not top.is_dir():
         return []
     return [(role.name, variant.name, variant) for role in sorted(p for p in top.iterdir() if p.is_dir())
             for variant in sorted(p for p in role.iterdir() if p.is_dir())]
 
 
-def count(folder, project):
-    """The builds of a project in current: [{role, variant, builds, size}], by role and variant; size in bytes."""
+def count(folder, project, part=CURRENT):
+    """The builds of a project in a part: [{role, variant, builds, size}], by role and variant; size in bytes."""
     return [{"role": role, "variant": variant, "builds": len(builds(where)), "size": paths.size(where)}
-            for role, variant, where in groups(folder, project)]
+            for role, variant, where in groups(folder, project, part)]
 
 
-def find(folder, project, ident):
-    """The builds of a project in current with this ID: [(role, variant, its folder)]; one, as an ID is never the
+def find(folder, project, ident, part=CURRENT):
+    """The builds of a project in a part with this ID: [(role, variant, its folder)]; one, as an ID is never the
     one of another build, unless a folder was copied by hand."""
     if not ident or ident.startswith(".") or "/" in ident:
         return []
-    return [(role, variant, where / ident) for role, variant, where in groups(folder, project)
-            if (where / ident).is_dir()]
+    return [(role, variant, where / ident) for role, variant, where in groups(folder, project, part)
+            if (where / ident).is_dir() and not (where / ident).is_symlink()]
 
 
 def record(build):

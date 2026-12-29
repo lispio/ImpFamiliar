@@ -44,8 +44,8 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def _copy(source, target):
-    """A copy readable only by its owner; its SHA-256."""
+def copy_file(source, target):
+    """A copy readable only by its owner (target must not be there yet); the SHA-256 of what was read."""
     digest = hashlib.sha256()
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with source.open("rb") as f, os.fdopen(fd, "wb") as out:
@@ -77,7 +77,7 @@ def _copies(files, folder):
             continue
         paths.private_dir(folder)
         target = _free_name(folder, source.name)
-        digest = _copy(source, target)
+        digest = copy_file(source, target)
         rows.append({"name": target.name, "path": str(source), "size": target.stat().st_size, "sha256": digest})
     return rows
 

@@ -59,6 +59,12 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   zapisane jest każde polecenie i katalog (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`,
   `flash-jlink-file`, `flash-stlink-file`, które wgrywają bez west, z kluczem `device` w każdym wariancie
   i `[paths] openocd`.
+- **Build zachowany na stałe:** `familiar archive add ID...` kopiuje buildy z current do archiwum, a każdy plik jest
+  sprawdzany, zanim kopia dostanie swoją nazwę; `familiar archive remove ID... [--archived]` usuwa z current albo
+  z archiwum, po pytaniu, z ostrzeżeniem przy buildzie, który znika na zawsze. `familiar archive list --archived`;
+  listy mówią, czy druga część ma kopię. `archive info` pokazuje też archiwum; `archive flash ID` bierze build
+  z archiwum, gdy w current go nie ma; przy buildzie, który wypada z current ponad limit, familiar mówi, że jest
+  w archiwum, gdy jest.
 
 W TUI:
 

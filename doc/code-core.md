@@ -22,6 +22,12 @@ The modules of `familiar` under the actions, by topic: `common`, `config`, `hist
 .. automodule:: familiar.archive.snapshot
 ```
 
+### archive.transfer
+
+```{eval-rst}
+.. automodule:: familiar.archive.transfer
+```
+
 ## boards
 
 ```{eval-rst}

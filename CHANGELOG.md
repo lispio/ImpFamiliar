@@ -57,6 +57,12 @@ command line does. Described in [getting started](doc/getting-started.md).
   `archive info` shows the commands that flash from the archive, and where each command and the folder are written
   (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`, `flash-jlink-file`, `flash-stlink-file`, which
   flash without west, with the key `device` in each variant and `[paths] openocd`.
+- **Keeping a build for good:** `familiar archive add ID...` copies builds of current to the archive part, every file
+  checked before the copy gets its name; `familiar archive remove ID... [--archived]` removes from current or from
+  the archive, after a question, with a warning for a build that goes for good. `familiar archive list --archived`;
+  the lists say whether the other part has a copy. `archive info` shows the archive part too; `archive flash ID`
+  takes a build of the archive when current has none; a build that leaves current over the limit is said to be in
+  the archive when it is.
 
 In the TUI:
 
