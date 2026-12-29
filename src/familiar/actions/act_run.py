@@ -4,6 +4,7 @@
 import os
 from dataclasses import dataclass
 
+from ..archive import tags
 from ..project import fill, model
 from ..common import paths, runner
 from ..common.errors import ConfigError, FamiliarError, UsageError
@@ -89,6 +90,8 @@ class Planned:
     label: str  # the command and its variant, for messages and the log
     shown: list | None = None  # the steps for a person to read, when they differ: {probe}, not the identifier
     build: object = None  # act_archive.Kept: the build of the archive it flashes ({file} is its copy), or None
+    tag: str | None = None  # the tag of the build it keeps (--tag), or None
+    tag_warnings: tuple = ()  # the tag is not a name git takes
 
 
 def _variant_for(ctx, proj, command, name):
@@ -112,12 +115,19 @@ def check_args(proj, command):
         raise UsageError(f"command '{command.name}' takes no arguments after -- (args = true in {proj.path.name})")
 
 
-def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False, build=None):
+def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False, build=None,
+         tag=None):
     """What a run of the command would run: the variant (asked for when several are ready), the board, every value
     filled in; extra: the arguments after -- (None: there was no --); also_extra: --extra; build: the build of the
-    archive to flash (act_archive.Kept), whose variant it runs in, with its copy as {file}. Nothing runs yet."""
+    archive to flash (act_archive.Kept), whose variant it runs in, with its copy as {file}; tag: the tag of the build
+    it keeps (only a command that keeps one; "": none). Nothing runs yet."""
     proj = act_config.need_project(ctx)
     command = act_output.command_of(proj, name)
+    tag = tag or None
+    if tag is not None and (build is not None or not act_archive.keeps(command)):
+        raise UsageError(f"--tag is for a command that keeps its build (archive_flash or archive_info); "
+                         f"'{command.name}' keeps none")
+    tag_warnings = tuple(tags.check(tag)) if tag else ()
     if build is not None:
         variant = build.record.get("variant")
     chosen = _variant_for(ctx, proj, command, variant)
@@ -131,7 +141,7 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
     label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
     if build is not None:
         label += f" (build {build.id})"
-    return Planned(command, chosen, on_board, steps, label, shown, build)
+    return Planned(command, chosen, on_board, steps, label, shown, build, tag, tag_warnings)
 
 
 def dry_run(ctx, planned):
@@ -141,7 +151,8 @@ def dry_run(ctx, planned):
     return {"command": planned.command.name, "variant": planned.variant.name if planned.variant else None,
             "workdir": str(ctx.project.workdir), "shell": planned.command.shell, "steps": planned.shown,
             "board": on_board.describe() if on_board else None, "build": kept.id if kept else None,
-            "file": str(kept.file) if kept else None, "warnings": list(kept.warnings) if kept else []}
+            "file": str(kept.file) if kept else None, "tag": planned.tag,
+            "warnings": (list(kept.warnings) if kept else []) + list(planned.tag_warnings)}
 
 
 def _maker_hint(proj, path):
@@ -184,6 +195,9 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
         act_config.ensure_trusted(ctx, proj, yes)
     from_archive = list(kept.warnings) if kept else []
     for warning in from_archive:
+        ctx.log.warning("archive: %s", warning)
+    for warning in planned.tag_warnings:  # a name only: said, not asked about
+        ctx.ui.notice(warning)
         ctx.log.warning("archive: %s", warning)
     keep = kept is None and act_archive.keeps(command) and act_archive.check(ctx, planned.label, yes)
     if on_board is None and from_archive:

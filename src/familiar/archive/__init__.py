@@ -2,7 +2,7 @@
 """The archive: every build of a command with archive_flash or archive_info, kept with what it was made with.
 
     <archive>/<project>/<part>/builds/<role>/<variant>/<ID>/
-        build.json   what was built, how and how it ended; the size and SHA-256 of the files kept
+        build.json   what was built, how and how it ended, its tag; the size and SHA-256 of the files kept
         build.log    the output of the build, every line with its time (as with --save)
         files/       copies of the files of archive_flash: what is flashed
         config/      copies of the files of archive_info: what says how it was built (.config, ...)
@@ -18,7 +18,7 @@ limit. Every folder and file is readable only by its owner: a .config may hold t
 network. What is in the files never goes to the log.
 
 The modules: store (the folders, the limit of current, an entry removed, how many builds there are and their size,
-what build.json says), snapshot (one build: its copies and build.json) and transfer (a build copied to another part
-and checked, and the copies that are not what build.json says). The package knows folders and files, not the project:
-familiar.actions.act_archive gives it the paths.
+what build.json says), snapshot (one build: its copies and build.json), transfer (a build copied to another part
+and checked, and the copies that are not what build.json says) and tags (the tag of a build checked). The package
+knows folders and files, not the project: familiar.actions.act_archive gives it the paths.
 """

@@ -164,9 +164,11 @@ def run(ctx, args):
         _list(ctx, args.name, args.built)
         return
     planned = actions.act_run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.rest,
-                                   args.extra)
+                                   args.extra, tag=args.tag)
     if args.dry_run:
         data = actions.act_run.dry_run(ctx, planned)
+        for warning in data["warnings"]:
+            ctx.ui.notice(warning)
         board = f" (board: {data['board']})" if data["board"] else ""
         ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {fill.show(s)}" for s in data["steps"]]))
         return
@@ -269,12 +271,12 @@ def archive_info(ctx, args):
 
 
 def archive_list(ctx, args):
-    rows = actions.act_archive.list_all(ctx, args.archived)
-    ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows, args.archived)))
+    rows = actions.act_archive.list_all(ctx, args.archived, args.tag)
+    ctx.emit(_json_rows(rows), "\n".join(actions.act_archive.list_lines(rows, args.archived, args.tag)))
 
 
 def archive_add(ctx, args):
-    rows = actions.act_archive.plan_add(ctx, args.idents)
+    rows = actions.act_archive.plan_add(ctx, args.idents, args.tag)
     if not rows:
         ctx.emit([], "nothing to copy")
         return
@@ -303,8 +305,21 @@ def archive_remove(ctx, args):
     ctx.emit(_json_rows(rows), f"removed {len(rows)} build(s) from {where}, {total}")
 
 
+def archive_tag(ctx, args):
+    rows, warnings = actions.act_archive.plan_tag(ctx, args.ident, args.tag)
+    for warning in warnings:
+        ctx.ui.notice(warning)
+    if not rows:
+        ctx.emit([], "nothing to change")
+        return
+    if not args.dry_run:
+        actions.act_archive.tag(ctx, rows, args.tag)
+    ctx.emit([dict(r, tag=args.tag or None, path=str(r["path"])) for r in rows],
+             actions.act_archive.tag_text(rows, args.tag, not args.dry_run))
+
+
 def archive_flash(ctx, args):
-    kept = actions.act_archive.choose(ctx, args.ident, args.name, args.variant)
+    kept = actions.act_archive.choose(ctx, args.ident, args.name, args.variant, args.tag)
     planned = actions.act_run.plan(ctx, args.name, None, args.board, args.role, args.port, None, args.extra,
                                    build=kept)
     if args.dry_run:
@@ -599,6 +614,8 @@ COMMANDS = (
         Param("--list", "list the commands, or the variants of COMMAND (with an output: built or not)", type=bool),
         Param("--built", "list only the variants of COMMAND that are built", type=bool),
         Param("--dry-run", "show what would run, run nothing", type=bool),
+        Param("--tag", "the tag of the build it keeps (a command with archive_flash or archive_info), e.g. v0.1.0; "
+              "without it the build has none", metavar="TAG"),
         *_OUTPUT_PARAMS,
         *_BOARD_PARAMS,
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "
@@ -659,10 +676,12 @@ COMMANDS = (
     Command("archive list", "the builds in current, or in the archive: by role and variant, the newest first; ID, "
             "command, result, tag, size, and whether the other has a copy", archive_list, (
                 Param("--archived", "the builds in the archive, not in current", type=bool),
+                Param("--tag", "only the builds of this tag", metavar="TAG"),
             )),
     Command("archive add", "copy builds of current to the archive, where they stay for good; each copy is checked, "
             "and current keeps its own", archive_add, (
                 Param("idents", "the IDs of the builds (familiar archive list)", many=True, metavar="ID"),
+                Param("--tag", "every build of current of this tag, in place of the IDs", metavar="TAG"),
                 Param("--dry-run", "show what would be copied, copy nothing", type=bool),
                 Param("--yes", "answer yes to the warning of copies in current that are not the files kept",
                       type=bool),
@@ -675,14 +694,23 @@ COMMANDS = (
                 Param("--yes", "remove without asking (for scripts); the warnings are shown all the same",
                       type=bool),
             )),
+    Command("archive tag", "give a build kept in current or in the archive a tag, e.g. v0.1.0, or take its tag "
+            "away; every copy of it gets the tag, and its ID stays", archive_tag, (
+                Param("ident", "the ID of the build (familiar archive list)", metavar="ID"),
+                Param("tag", "the tag; \"\": no tag", metavar="TAG"),
+                Param("--dry-run", "show what would change, change nothing", type=bool),
+            )),
     Command("archive flash", "flash a build kept in current or in the archive with a command that has needs and "
             "{file}: its copy of the file of needs is the {file}", archive_flash, (
                 Param("ident", "the ID of a build in current or in the archive (familiar archive list), or latest: "
-                      "the newest in current that fits", metavar="ID"),
+                      "the newest in current that fits (with --tag: of that tag, in current or the archive)",
+                      metavar="ID"),
                 Param("name", "the command that flashes it", metavar="COMMAND"),
                 Param("variant", "only a build of this variant (needed when several fit)", optional=True,
                       metavar="VARIANT"),
                 Param("--dry-run", "show what would run and the build, run nothing", type=bool),
+                Param("--tag", "with latest: the newest build of this tag, in current or in the archive",
+                      metavar="TAG"),
                 *_OUTPUT_PARAMS,
                 *_BOARD_PARAMS,
                 Param("--yes", "answer yes: trust a new or changed configuration, what the command does to a board, "

@@ -9,7 +9,7 @@ from datetime import datetime
 import pytest
 
 from familiar import actions
-from familiar.archive import snapshot, store, transfer
+from familiar.archive import snapshot, store, tags, transfer
 from familiar.cli.main import main
 from familiar.common import log, paths
 from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, FamiliarError, UsageError
@@ -91,7 +91,7 @@ def test_a_build_is_kept_with_its_files_its_log_and_what_it_was_made_with(capfd,
     record = json.loads((build / "build.json").read_text())
     image = (home / "work" / "build" / "small" / "image.bin").read_bytes()
     assert record["schema"] == 1 and record["id"] == build.name and record["result"] == "ok"
-    assert record["exit_code"] == 0 and record["tag"] == "dev" and record["role"] == "sensor"
+    assert record["exit_code"] == 0 and record["tag"] is None and record["role"] == "sensor"
     assert (record["command"], record["variant"], record["project"]) == ("build", "small", "Imp Lab")
     assert record["variant_values"] == {"name": "small", "role": "sensor"}
     assert record["project_file_sha256"] == hashlib.sha256(lab.read_bytes()).hexdigest()
@@ -111,6 +111,60 @@ def test_a_build_is_kept_with_its_files_its_log_and_what_it_was_made_with(capfd,
     text = log.path_of("default").read_text()
     assert "archive: build small kept, ok" in text
     assert str(home) not in text and "secret" not in text  # no path without --debug, never what is in the files
+
+
+def test_a_build_kept_with_tag_has_it_and_one_with_an_empty_tag_has_none(capfd, lab):
+    code, out, err = cli(capfd, "run", "build", "small", "--tag", "v0.1.0-rc1")
+    assert code == EXIT_OK and "build small: kept in the archive (tag v0.1.0-rc1): " in err
+    assert cli(capfd, "run", "build", "small", "--tag", "")[0] == EXIT_OK
+    tagged, untagged = kept("sensor", "small")
+    assert json.loads((tagged / "build.json").read_text())["tag"] == "v0.1.0-rc1"
+    assert json.loads((untagged / "build.json").read_text())["tag"] is None
+    lines = cli(capfd, "archive", "list")[1].splitlines()
+    assert lines[1].split()[:4] == [untagged.name, "build", "ok", "-"]
+    assert lines[2].split()[:4] == [tagged.name, "build", "ok", "v0.1.0-rc1"]
+
+
+def test_tag_is_only_for_a_command_that_keeps_its_build(capfd, lab):
+    code, out, err = cli(capfd, "run", "plain", "--tag", "v0.1.0")
+    assert code == EXIT_USAGE and "--tag is for a command that keeps its build" in err and "'plain'" in err
+
+
+def test_a_tag_with_a_control_character_is_refused_and_nothing_runs(capfd, lab, home):
+    code, out, err = cli(capfd, "run", "build", "small", "--tag", "v1\x1b[2J")
+    assert code == EXIT_USAGE and "a tag cannot hold a control character (U+001B); nothing was done" in err
+    assert "\x1b" not in err  # the tag itself is not shown
+    assert kept("sensor", "small") == [] and not (home / "work" / "build" / "small").exists()
+
+
+def test_a_tag_git_would_not_take_is_a_warning_and_kept_as_it_is(capfd, lab):
+    code, out, err = cli(capfd, "run", "build", "small", "--tag", "v0.1 final", "--dry-run")
+    warning = "WARNING: the tag 'v0.1 final' is not a name git takes for a tag (a space); it is kept as it is"
+    assert code == EXIT_OK and warning in err and kept("sensor", "small") == []
+    data = json.loads(cli(capfd, "--json", "run", "build", "small", "--tag", "v0.1 final", "--dry-run")[1])
+    assert data["tag"] == "v0.1 final" and data["warnings"] == [warning]
+    code, out, err = cli(capfd, "run", "build", "small", "--tag", "v0.1 final")
+    assert code == EXIT_OK and warning in err
+    [build] = kept("sensor", "small")
+    assert json.loads((build / "build.json").read_text())["tag"] == "v0.1 final"
+
+
+@pytest.mark.parametrize("tag, found", [
+    ("v0.1.0", None), ("v0.1.0-rc1", None), ("release/v1", None), ("ela", None),
+    ("a~b", "~"), ("a^b", "^"), ("a:b", ":"), ("a?", "?"), ("a*", "*"), ("a[1]", "["), ("a\\b", "\\"),
+    ("a..b", ".."), ("a@{1}", "@{"), ("a//b", "//"), ("@", "only @"), ("-rc", "it starts with -"),
+    (".hidden", "it starts with ."), ("v1.", "it ends with ."), ("v1/", "it ends with /"),
+    ("a/.b", "a part after / starts with ."), ("v1.lock", "it or a part before / ends with .lock"),
+])
+def test_the_rules_of_git_for_a_tag_are_warnings(tag, found):
+    warnings = tags.check(tag)
+    assert warnings == [] if found is None else (len(warnings) == 1 and f"({found}" in warnings[0])
+
+
+@pytest.mark.parametrize("char", ["\n", "\t", "\x7f", "\x9b", "\u202e", "\u2028"])
+def test_control_characters_in_a_tag_are_refused(char):
+    with pytest.raises(UsageError, match="control character"):
+        tags.check(f"v1{char}")
 
 
 def test_a_variant_without_a_role_and_a_command_without_a_variant_have_folders_of_their_own(capfd, lab):
@@ -268,16 +322,16 @@ def test_archive_list_shows_the_builds_newest_first_by_role_and_variant(capfd, l
     assert code == EXIT_OK and len(lines) == 5
     assert lines[0].startswith("no-role/no-variant (1, ") and lines[0].endswith(" MiB):")
     [broken] = kept(None, None)
-    assert lines[1].split()[:4] == [broken.name, "broken", "failed", "dev"]  # ID, command, result, tag
+    assert lines[1].split()[:4] == [broken.name, "broken", "failed", "-"]  # ID, command, result, tag
     assert lines[2].startswith("sensor/small (2, ") and lines[2].endswith(" MiB):")
-    assert lines[3].split()[:4] == [new.name, "build", "ok", "dev"]  # the newest first
+    assert lines[3].split()[:4] == [new.name, "build", "ok", "-"]  # the newest first, no tag
     assert lines[4].split()[:3] == [old.name, "build.json", "unreadable"]
     rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
     assert [(r["role"], r["variant"], r["id"]) for r in rows] == [
         ("no-role", "no-variant", broken.name), ("sensor", "small", new.name), ("sensor", "small", old.name)]
     assert rows[1]["command"] == "build" and rows[1]["result"] == "ok" and rows[1]["path"] == str(new)
     assert rows[1]["size"] == sum(p.stat().st_size for p in new.rglob("*") if p.is_file())
-    assert rows[1]["tag"] == "dev"
+    assert rows[1]["tag"] is None
     assert (rows[2]["time"], rows[2]["command"], rows[2]["result"], rows[2]["tag"]) == (None, None, None, None)
 
 
@@ -575,7 +629,7 @@ def test_archive_list_shows_either_part_and_whether_the_other_has_a_copy(capfd, 
     assert lines[1].split()[0] == new.name and lines[1].endswith(" -")
     assert lines[2].split()[0] == old.name and lines[2].endswith(" archived")
     lines = cli(capfd, "archive", "list", "--archived")[1].splitlines()
-    assert lines[0].startswith("sensor/small (1, ") and lines[1].split()[:4] == [old.name, "build", "ok", "dev"]
+    assert lines[0].startswith("sensor/small (1, ") and lines[1].split()[:4] == [old.name, "build", "ok", "-"]
     assert lines[1].endswith(" in current")
     rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
     assert [(r["id"], r["in_current"], r["in_archive"]) for r in rows] == [(new.name, True, False),
@@ -628,3 +682,122 @@ def test_a_build_taken_away_from_current_that_is_in_the_archive_is_said_so(capfd
     assert (f"the oldest builds of sensor/small taken away from current (more than 1): {first.name} "
             "(it is in the archive)") in err
     assert (archived("sensor", "small") / first.name).is_dir()
+
+
+def test_archive_tag_tags_every_copy_and_takes_the_tag_away(capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    cli(capfd, "archive", "add", build.name)
+    copy = archived("sensor", "small") / build.name
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0")
+    assert code == EXIT_OK and out.strip() == f"tagged {build.name} v0.1.0 (was none) in current and the archive"
+    for path in (build, copy):
+        assert json.loads((path / "build.json").read_text())["tag"] == "v0.1.0"
+        assert not (path / ".build.json.partial").exists() and transfer.damaged(path) == []
+    assert cli(capfd, "archive", "list")[1].splitlines()[1].split()[3] == "v0.1.0"
+    assert f"archive: {build.name} tagged v0.1.0 (was none) in current and the archive" in (
+        log.path_of("default").read_text())
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0")
+    assert code == EXIT_OK and f"{build.name}: tagged v0.1.0 already, nothing to change" in err
+    assert out.strip() == "nothing to change"
+    code, out, err = cli(capfd, "archive", "tag", build.name, "")
+    assert code == EXIT_OK and out.strip() == (
+        f"took the tag away from {build.name} (was v0.1.0) in current and the archive")
+    assert [json.loads((p / "build.json").read_text())["tag"] for p in (build, copy)] == [None, None]
+    assert f"archive: {build.name} untagged (was v0.1.0)" in log.path_of("default").read_text()
+    assert f"{build.name}: has no tag already" in cli(capfd, "archive", "tag", build.name, "")[2]
+
+
+def test_archive_tag_dry_run_changes_nothing_and_a_build_only_in_the_archive_is_tagged_there(capfd, lab):
+    cli(capfd, "run", "build", "small", "--tag", "dev")
+    [build] = kept("sensor", "small")
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0", "--dry-run")
+    assert code == EXIT_OK and out.strip() == f"would tag {build.name} v0.1.0 (was dev) in current"
+    assert json.loads((build / "build.json").read_text())["tag"] == "dev"
+    rows = json.loads(cli(capfd, "--json", "archive", "tag", build.name, "v0.1.0", "--dry-run")[1])
+    assert [(r["part"], r["was"], r["tag"]) for r in rows] == [("current", "dev", "v0.1.0")]
+    cli(capfd, "archive", "add", build.name)
+    assert cli(capfd, "archive", "remove", build.name, "--yes")[0] == EXIT_OK
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0")
+    assert code == EXIT_OK and out.strip() == f"tagged {build.name} v0.1.0 (was dev) in the archive"
+
+
+def test_archive_tag_of_an_unknown_build_a_control_character_or_an_unreadable_build_json_changes_nothing(
+        capfd, lab):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    code, out, err = cli(capfd, "archive", "tag", "nope", "v0.1.0")
+    assert code == EXIT_USAGE and "no build nope in current or in the archive" in err
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v1\x1b[2J")
+    assert code == EXIT_USAGE and "control character (U+001B)" in err and "\x1b" not in err
+    assert json.loads((build / "build.json").read_text())["tag"] is None
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1 final")
+    assert code == EXIT_OK and "WARNING: the tag 'v0.1 final' is not a name git takes for a tag (a space)" in err
+    (build / "build.json").write_text("{not json")
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.2.0")
+    assert code != EXIT_OK and f"{build.name}: the build.json in current cannot be read; nothing was tagged" in err
+    assert (build / "build.json").read_text() == "{not json"
+
+
+def test_latest_with_a_tag_is_the_newest_of_that_tag_in_either_part(capfd, lab, open_ctx):
+    cli(capfd, "run", "build", "small", "--tag", "v0.1.0")
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "big", "--tag", "v0.2.0")
+    old, new = kept("sensor", "small")
+    ctx = open_ctx()
+    choose = actions.act_archive.choose
+    assert choose(ctx, "latest", "install", "small").id == new.name  # without a tag: the newest
+    chosen = choose(ctx, "latest", "install", tag="v0.1.0")  # one variant has a build of that tag
+    assert (chosen.id, chosen.path) == (old.name, old)
+    cli(capfd, "archive", "add", old.name)
+    assert choose(ctx, "latest", "install", tag="v0.1.0").path == old  # in both parts: once, current first
+    cli(capfd, "archive", "remove", old.name, "--yes")
+    assert choose(ctx, "latest", "install", tag="v0.1.0").path == archived("sensor", "small") / old.name
+    with pytest.raises(UsageError, match="no build tagged v9 in current or in the archive fits 'install'; see: "
+                                         "familiar archive list --tag v9"):
+        choose(ctx, "latest", "install", tag="v9")
+    with pytest.raises(UsageError, match="--tag goes with latest"):
+        choose(ctx, new.name, "install", tag="v0.1.0")
+    with pytest.raises(UsageError, match="control character"):
+        choose(ctx, "latest", "install", tag="v\x1b")
+    code, out, err = cli(capfd, "archive", "flash", "latest", "install", "--tag", "v0.2.0", "--dry-run")
+    assert code == EXIT_OK and out.splitlines()[0].startswith(f"build {kept(None, 'big')[0].name}: ")
+
+
+def test_archive_list_with_a_tag_shows_only_the_builds_of_that_tag(capfd, lab):
+    cli(capfd, "run", "build", "small", "--tag", "v0.1.0")
+    cli(capfd, "run", "build", "small")
+    tagged, untagged = kept("sensor", "small")
+    lines = cli(capfd, "archive", "list", "--tag", "v0.1.0")[1].splitlines()
+    assert lines[0].startswith("sensor/small (1, ") and lines[1].split()[:4] == [tagged.name, "build", "ok", "v0.1.0"]
+    rows = json.loads(cli(capfd, "--json", "archive", "list", "--tag", "v0.1.0")[1])
+    assert [r["id"] for r in rows] == [tagged.name]
+    assert cli(capfd, "archive", "list", "--tag", "v9")[1].strip() == "no builds tagged v9 in current"
+    assert cli(capfd, "archive", "list", "--archived", "--tag", "v0.1.0")[1].strip() == (
+        "no builds tagged v0.1.0 in the archive")
+    cli(capfd, "archive", "add", tagged.name)
+    lines = cli(capfd, "archive", "list", "--archived", "--tag", "v0.1.0")[1].splitlines()
+    assert lines[1].split()[0] == tagged.name
+    assert cli(capfd, "archive", "list", "--tag", "")[1].count("build  ok") == 2  # "": every build
+
+
+def test_archive_add_with_a_tag_copies_every_build_of_current_of_that_tag(capfd, lab):
+    cli(capfd, "run", "build", "small", "--tag", "v0.1.0-rc1")
+    cli(capfd, "run", "build", "small")
+    cli(capfd, "run", "build", "big", "--tag", "v0.1.0-rc1")
+    small, other = kept("sensor", "small")
+    [big] = kept(None, "big")
+    code, out, err = cli(capfd, "archive", "add", "--tag", "v0.1.0-rc1", "--dry-run")
+    assert code == EXIT_OK and out.splitlines()[-1].startswith("would copy 2 build(s) to the archive, ")
+    code, out, err = cli(capfd, "archive", "add", "--tag", "v0.1.0-rc1")
+    assert code == EXIT_OK and out.splitlines()[-1].startswith("copied 2 build(s) to the archive, ")
+    assert (archived("sensor", "small") / small.name).is_dir() and (archived(None, "big") / big.name).is_dir()
+    assert not (archived("sensor", "small") / other.name).exists()  # no tag: not copied
+    code, out, err = cli(capfd, "archive", "add", "--tag", "v0.1.0-rc1")
+    assert code == EXIT_OK and out.strip() == "nothing to copy" and f"{big.name}: in the archive already" in err
+    code, out, err = cli(capfd, "archive", "add", other.name, "--tag", "v0.1.0-rc1")
+    assert code == EXIT_USAGE and "give the IDs of builds or --tag, not both" in err
+    code, out, err = cli(capfd, "archive", "add")
+    assert code == EXIT_USAGE and "give the ID of a build, or --tag TAG" in err
+    code, out, err = cli(capfd, "archive", "add", "--tag", "v9")
+    assert code == EXIT_USAGE and "no build tagged v9 in current; see: familiar archive list --tag v9" in err

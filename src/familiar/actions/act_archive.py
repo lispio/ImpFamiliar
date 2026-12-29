@@ -2,7 +2,7 @@
 """familiar archive: the builds of the commands with archive_flash or archive_info, kept after every run
 (familiar.archive), what is kept where (familiar archive info), the builds kept (familiar archive list), a build
 flashed (familiar archive flash), builds copied to the archive (familiar archive add) and removed (familiar archive
-remove)."""
+remove), the tag of a build changed (familiar archive tag)."""
 
 import time
 from dataclasses import dataclass
@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .. import __version__
-from ..archive import snapshot, store, transfer
+from ..archive import snapshot, store, tags, transfer
 from ..project import fill, model
 from ..common import paths, runner
 from ..common.errors import FamiliarError, UsageError
@@ -140,7 +140,7 @@ def _record(ctx, planned, build, result):
         "variant": variant.name if variant else None,
         "variant_values": dict(variant.values) if variant else {},
         "role": variant.values.get("role") if variant else None,
-        "tag": snapshot.TAG,
+        "tag": planned.tag,
         "steps": _steps(planned),
     }
 
@@ -166,8 +166,9 @@ def finish(ctx, planned, build, result):
         ctx.ui.notice(f"{planned.label}: the build could not be kept in the archive: {e.strerror}")
         ctx.log.warning("archive: %s not kept (%s)", planned.label, e.strerror)
         return None
-    ctx.ui.notice(f"{planned.label}: kept in the archive: {final}")
-    ctx.log.info("archive: %s kept, %s", planned.label, record["result"])
+    tagged = f" (tag {planned.tag})" if planned.tag else ""
+    ctx.ui.notice(f"{planned.label}: kept in the archive{tagged}: {final}")
+    ctx.log.info("archive: %s kept, %s%s", planned.label, record["result"], tagged)
     ctx.log.debug("archive: %s", final)
     try:
         gone = store.trim(build.where, store.LIMIT)
@@ -222,36 +223,56 @@ def _needed_name(proj, command, record):
     return fill.needs_path(proj, command, variant).name
 
 
-def _latest(proj, command, where, name, variant):
-    """The newest build of each role and variant that fits the command and holds its file: [(ID, folder, record)]."""
+def _latest(proj, command, where, name, variant, tag=None):
+    """The newest build of each role and variant that fits the command and holds its file: [(ID, folder, record)].
+    Without tag only in current; with it, the builds of that tag in either part, a build in both once (current)."""
+    by_group = {}
+    for part in (store.PARTS if tag else (store.CURRENT,)):
+        for role, group, place in store.groups(where, name, part):
+            if variant is None or group == variant:
+                for build in store.builds(place):
+                    by_group.setdefault((role, group), {}).setdefault(build, place / build)
     found = []
-    for _, group, place in store.groups(where, name):
-        if variant is not None and group != variant:
-            continue
-        for build in reversed(store.builds(place)):
-            record = store.record(place / build)
-            if record and _fits(proj, command, record) and _copy_of(record, _needed_name(proj, command, record)):
-                found.append((build, place / build, record))
+    for builds in by_group.values():
+        for build in sorted(builds, key=store.order, reverse=True):
+            record = store.record(builds[build])
+            if (record and (tag is None or record.get("tag") == tag) and _fits(proj, command, record)
+                    and _copy_of(record, _needed_name(proj, command, record))):
+                found.append((build, builds[build], record))
                 break
     return found
 
 
-def choose(ctx, ident, command_name, variant=None):
+def _tag_filter(tag):
+    """The tag a build is chosen by ("" and None: none); one with a control character is refused (it is shown)."""
+    if tag:
+        tags.check(tag)
+    return tag or None
+
+
+def choose(ctx, ident, command_name, variant=None, tag=None):
     """The build to flash with a command (Kept): the one of this ID, or the newest that fits (LATEST); variant: only
-    of this variant, needed when several fit. The command must have needs and use {file}; the build must be of a
-    variant of it and hold the copy of its file. A build that did not end ok, or a copy whose SHA-256 is not the one
-    in build.json, is a warning: the user decides."""
+    of this variant, needed when several fit; tag: with LATEST, the newest of this tag in current or the archive.
+    The command must have needs and use {file}; the build must be of a variant of it and hold the copy of its file.
+    A build that did not end ok, or a copy whose SHA-256 is not the one in build.json, is a warning: the user
+    decides."""
     proj = act_config.need_project(ctx)
     command = act_output.command_of(proj, command_name)
     if not flashes(command):
         raise UsageError(f"command '{command.name}' cannot flash from the archive: it needs needs = \"...\" and "
                          f"{{file}} in its steps (familiar archive info)")
+    tag = _tag_filter(tag)
+    if tag and ident != LATEST:
+        raise UsageError(f"--tag goes with latest: familiar archive flash latest {command.name} --tag {tag}")
     if variant is not None:
         fill.choose_variant(proj, command, variant)  # one of its variants, or an error that says so
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
     if ident == LATEST:
-        found = _latest(proj, command, where, name, variant)
+        found = _latest(proj, command, where, name, variant, tag)
+        if not found and tag:
+            raise UsageError(f"no build tagged {tag} in current or in the archive fits '{command.name}'; see: "
+                             f"familiar archive list --tag {tag} (--archived)")
         if not found:
             raise UsageError(f"no build in current fits '{command.name}'; see: familiar archive list")
     else:
@@ -296,15 +317,22 @@ def _row(role, variant, path):
             "size": paths.size(path), "path": path}
 
 
-def plan_add(ctx, idents):
+def plan_add(ctx, idents, tag=None):
     """The builds of current to copy to the archive (rows of _row, with damaged: the names of their copies that are
-    not what build.json says). One that is in the archive already is said and left out; an ID that is not in
-    current is an error, and then nothing is copied."""
+    not what build.json says): those of idents, or (tag) every one of that tag. One that is in the archive already
+    is said and left out; an ID that is not in current is an error, and then nothing is copied."""
     proj = act_config.need_project(ctx)
-    if not idents:
-        raise UsageError("give the ID of a build; see: familiar archive list")
+    tag = _tag_filter(tag)
+    if idents and tag:
+        raise UsageError("give the IDs of builds or --tag, not both")
+    if not idents and not tag:
+        raise UsageError("give the ID of a build, or --tag TAG; see: familiar archive list")
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
+    if tag:
+        idents = [r["id"] for r in list_all(ctx, tag=tag)]
+        if not idents:
+            raise UsageError(f"no build tagged {tag} in current; see: familiar archive list --tag {tag}")
     rows = []
     for ident in dict.fromkeys(idents):  # each once, in the order given
         found = store.find(where, name, ident)
@@ -430,6 +458,74 @@ def remove(ctx, rows, archived=False, yes=False):
     return rows
 
 
+def plan_tag(ctx, ident, tag):
+    """The copies of a build to tag, current first: rows (id, part, was: the tag it has, None: none; path), and the
+    warnings of the tag (familiar.archive.tags; "": the tag taken away). An ID in neither part, or a build.json that
+    cannot be read, is an error, and then nothing is tagged; a build that has the tag already gives no rows."""
+    proj = act_config.need_project(ctx)
+    tag = tag or None
+    warnings = tags.check(tag) if tag else []
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    rows = []
+    for part in store.PARTS:
+        for _, _, path in store.find(where, name, ident, part):
+            found = store.record(path)
+            if found is None:
+                raise FamiliarError(f"{ident}: the build.json in {part_text(part == store.ARCHIVE)} cannot be read; "
+                                    "nothing was tagged")
+            was = found.get("tag") if isinstance(found.get("tag"), str) else None
+            rows.append({"id": ident, "part": part, "was": was, "path": path})
+    if not rows:
+        raise UsageError(f"no build {ident} in current or in the archive; see: familiar archive list (--archived)")
+    if all(r["was"] == tag for r in rows):
+        ctx.ui.notice(f"{ident}: {f'tagged {tag}' if tag else 'has no tag'} already, nothing to change")
+        return [], warnings
+    return rows, warnings
+
+
+def _tag_name(tag):
+    return tag if tag else "none"
+
+
+def tag_text(rows, tag, done):
+    """What the tagging does or did, as one line: the ID, the tag, the one it had and where."""
+    ident = rows[0]["id"]
+    where = " and ".join(part_text(r["part"] == store.ARCHIVE) for r in rows)
+    was = ", ".join(dict.fromkeys(_tag_name(r["was"]) for r in rows))
+    if tag:
+        return f"{'tagged' if done else 'would tag'} {ident} {tag} (was {was}) in {where}"
+    return f"{'took the tag away from' if done else 'would take the tag away from'} {ident} (was {was}) in {where}"
+
+
+def tag(ctx, rows, tag):
+    """Write the tag ("": none) in the build.json of each copy of plan_tag. A copy that cannot be written is said at
+    the end, after the others; then FamiliarError."""
+    tag = tag or None
+    failed, done = [], []
+    for row in rows:
+        found = store.record(row["path"])
+        try:
+            if found is None:
+                raise OSError(0, "its build.json cannot be read")
+            store.write_record(row["path"], dict(found, tag=tag))
+        except OSError as e:
+            failed.append(f"{part_text(row['part'] == store.ARCHIVE)} ({e.strerror})")
+            continue
+        done.append(row)
+    if done:
+        was = ", ".join(dict.fromkeys(_tag_name(r["was"]) for r in done))
+        where = " and ".join(part_text(r["part"] == store.ARCHIVE) for r in done)
+        what = f"tagged {tag}" if tag else "untagged"
+        ctx.log.info("archive: %s %s (was %s) in %s", rows[0]["id"], what, was, where)
+    if failed:
+        ctx.log.warning("archive: %s not tagged in %d of %d", rows[0]["id"], len(failed), len(rows))
+        tagged = " and ".join(part_text(r["part"] == store.ARCHIVE) for r in done) or "none"
+        raise FamiliarError(f"{rows[0]['id']}: the tag could not be written in {'; '.join(failed)}; "
+                            f"tagged in: {tagged}")
+    return rows
+
+
 def info(ctx):
     """What is kept in the archive and where: the folder and where it comes from, the folders of the project, of its
     current and of its archive with their size (bytes), the limit of current, the commands that keep their build
@@ -543,10 +639,11 @@ def _ids(where, name, part):
             for build in store.builds(place)}
 
 
-def list_all(ctx, archived=False):
+def list_all(ctx, archived=False, tag=None):
     """The builds of the project in current, or in the archive (archived): a row for each (role, variant, id, time,
     command, result, tag, size in bytes, path, in_current, in_archive: where a copy of it is), by role and variant
-    as their folders go, the newest first in each."""
+    as their folders go, the newest first in each; tag: only the builds of that tag."""
+    tag = _tag_filter(tag)
     proj = act_config.need_project(ctx)
     where, _ = folder(ctx)
     name = proj.card.name or proj.folder.name
@@ -556,14 +653,17 @@ def list_all(ctx, archived=False):
     for role, variant, place in store.groups(where, name, part):
         for build in reversed(store.builds(place)):
             there = (role, variant, build) in elsewhere
-            rows.append(dict(_build_row(role, variant, place / build), in_current=not archived or there,
-                             in_archive=archived or there))
+            row = _build_row(role, variant, place / build)
+            if tag is None or row["tag"] == tag:
+                rows.append(dict(row, in_current=not archived or there, in_archive=archived or there))
     return rows
 
 
-def list_lines(rows, archived=False):
+def list_lines(rows, archived=False, tag=None):
     """The result of list_all as lines to read (the command line): a heading for each role and variant; the last
     column says whether the other part has a copy too."""
+    if not rows and tag:
+        return [f"no builds tagged {tag} in {part_text(archived)}"]
     if not rows:
         if archived:
             return ["no builds in the archive (familiar archive add ID copies one of current there)"]

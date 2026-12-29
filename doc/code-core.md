@@ -28,6 +28,12 @@ The modules of `familiar` under the actions, by topic: `common`, `config`, `hist
 .. automodule:: familiar.archive.transfer
 ```
 
+### archive.tags
+
+```{eval-rst}
+.. automodule:: familiar.archive.tags
+```
+
 ## boards
 
 ```{eval-rst}

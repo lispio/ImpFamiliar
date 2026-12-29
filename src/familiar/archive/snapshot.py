@@ -11,7 +11,6 @@ from ..common import paths
 from .store import private_dirs
 
 SCHEMA = 1  # of build.json
-TAG = "dev"  # the tag of a build none was given to
 
 
 def start(folder, where, prefix):

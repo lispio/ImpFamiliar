@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Where the builds are kept: the folder of the archive and what is wrong with it, the folders of a project, of its two
 parts (current and archive) and of one role and variant, the builds in it, the oldest over the limit of current
-taken away, an entry removed, how many there are and their size, what the build.json of a build says."""
+taken away, an entry removed, how many there are and their size, what the build.json of a build says, and
+build.json written again (a new tag)."""
 
 import json
 import os
@@ -147,3 +148,15 @@ def record(build):
     except (OSError, ValueError):
         return None
     return data if isinstance(data, dict) else None
+
+
+def write_record(build, data):
+    """Write the build.json of a build again, whole: to .build.json.partial first, then it takes the place of the old
+    one, so a stop half way leaves the old one. OSError when it cannot be written."""
+    temp = build / ".build.json.partial"
+    try:
+        paths.write_private(temp, json.dumps(data, indent=2) + "\n")
+        os.replace(temp, build / "build.json")
+    except OSError:
+        temp.unlink(missing_ok=True)
+        raise
