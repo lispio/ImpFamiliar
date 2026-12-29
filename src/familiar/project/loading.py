@@ -6,6 +6,7 @@ import os
 from dataclasses import replace
 from pathlib import Path
 
+from ..archive import tags
 from ..boards import catalog
 from ..common.template import expand, placeholders
 from ..config import reading
@@ -120,6 +121,22 @@ def read_commands(path, data, sets, names):
     return commands
 
 
+def _keep(path, table):
+    """The patterns of [archive] keep: the tags whose builds ok go to the archive by themselves (* and ?, as in
+    file names)."""
+    if not isinstance(table, dict):
+        fail(path, "archive", "must be a table: [archive]")
+    known(path, "[archive]", table, ("keep",))
+    patterns = table.get("keep", [])
+    if not isinstance(patterns, list) or not all(isinstance(p, str) and p for p in patterns):
+        fail(path, "[archive]", 'keep is a list of patterns of tags, e.g. ["v*.*.*"]')
+    for pattern in patterns:
+        found = tags.control(pattern)
+        if found:
+            fail(path, "[archive]", f"keep: a pattern cannot hold a control character ({found})")
+    return tuple(patterns)
+
+
 def holds_home(folder):
     """Whether the home folder would go with this one: it is never an output, as outputs can be removed."""
     home = Path.home()
@@ -201,7 +218,8 @@ def build(data, path, profile_paths=None, flag_paths=None, cwd=None):
                 fail(path, f"variants.{set_name} '{variant.name}'",
                      f"no role '{role}' (roles: {', '.join(roles)})")
     project = Project(path, folder, workdir, sets, commands, types, roles, paths["builds"], sources["builds"], paths,
-                      sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])))
+                      sources, card.parse(path, settings, data.get("docs", []), data.get("devices", [])),
+                      keep=_keep(path, data.get("archive", {})))
     _check_outputs(project)
     if "pipelines" not in settings:
         return project

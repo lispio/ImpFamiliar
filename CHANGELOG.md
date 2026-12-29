@@ -53,7 +53,7 @@ command line does. Described in [getting started](doc/getting-started.md).
   `--dry-run` and `--yes` as in `familiar run`. `{file}` in the steps of a command with `needs`: the file of `needs`,
   or with `archive flash` its copy in the archive. A build that did not end ok, or a copy whose SHA-256 is not the one
   kept, is a warning and you decide. Every build has an ID that never changes, `nrf52840-2026-12-28T14-02-11`: the
-  name of its folder, shown by `archive list` with the tag; the history of the board has the ID of a build flashed.
+  name of its folder, shown by `archive list` with its tag; the history of the board has the ID of a build flashed.
   `archive info` shows the commands that flash from the archive, and where each command and the folder are written
   (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`, `flash-jlink-file`, `flash-stlink-file`, which
   flash without west, with the key `device` in each variant and `[paths] openocd`.
@@ -63,6 +63,11 @@ command line does. Described in [getting started](doc/getting-started.md).
   the lists say whether the other part has a copy. `archive info` shows the archive part too; `archive flash ID`
   takes a build of the archive when current has none; a build that leaves current over the limit is said to be in
   the archive when it is.
+- **Tags:** a build has a tag only when you give it one: `familiar run … --tag v0.1.0`, or later
+  `familiar archive tag ID TAG` (`""` takes it away), in every copy of the build. A tag git would not take is a
+  warning; a control character is refused. `--tag` in `archive list`, `archive add` and `archive flash latest`
+  (the newest of the tag, in current or the archive). `[archive] keep = ["v?.?.?"]` in the project configuration:
+  the builds ok of those tags go to the archive by themselves; `archive info` shows the patterns.
 
 In the TUI:
 

@@ -312,7 +312,12 @@ def archive_tag(ctx, args):
     if not rows:
         ctx.emit([], "nothing to change")
         return
-    if not args.dry_run:
+    if args.dry_run:
+        rule = actions.act_archive.kept_by_rule(ctx, rows, args.tag)
+        if rule:
+            ctx.ui.notice(f"{rows[0]['id']} would be kept in the archive for good (tag {args.tag} matches "
+                          f"[archive] keep {rule[0]})")
+    else:
         actions.act_archive.tag(ctx, rows, args.tag)
     ctx.emit([dict(r, tag=args.tag or None, path=str(r["path"])) for r in rows],
              actions.act_archive.tag_text(rows, args.tag, not args.dry_run))

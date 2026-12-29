@@ -4,6 +4,7 @@
 flashed (familiar archive flash), builds copied to the archive (familiar archive add) and removed (familiar archive
 remove), the tag of a build changed (familiar archive tag)."""
 
+import fnmatch
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -170,6 +171,9 @@ def finish(ctx, planned, build, result):
     ctx.ui.notice(f"{planned.label}: kept in the archive{tagged}: {final}")
     ctx.log.info("archive: %s kept, %s%s", planned.label, record["result"], tagged)
     ctx.log.debug("archive: %s", final)
+    pattern = keep_pattern(ctx.project, planned.tag)
+    if pattern and record["result"] == "ok":
+        _keep_for_good(ctx, build.where.parent.name, build.where.name, final, planned.tag, pattern)
     try:
         gone = store.trim(build.where, store.LIMIT)
     except store.ArchiveError as e:
@@ -186,6 +190,26 @@ def finish(ctx, planned, build, result):
                       f"(more than {store.LIMIT}): {', '.join(shown)}")
         ctx.log.info("archive: %d oldest build%s taken away", len(gone), "" if len(gone) == 1 else "s")
     return final
+
+
+def keep_pattern(proj, tag):
+    """The first pattern of [archive] keep the tag matches (* and ?, as in file names), or None: a build ok of a tag
+    that matches goes to the archive by itself."""
+    if not tag:
+        return None
+    return next((p for p in proj.keep if fnmatch.fnmatchcase(tag, p)), None)
+
+
+def _keep_for_good(ctx, role, variant, path, tag, pattern):
+    """Copy a build to the archive by itself, as familiar archive add does (checked; a copy that is not the file
+    kept is asked about); one that cannot be copied is said, not an error: the build is in current all the same."""
+    ctx.log.info("archive: %s: its tag matches [archive] keep", path.name)
+    try:
+        add(ctx, [dict(_row(role, variant, path), damaged=transfer.damaged(path))])
+    except FamiliarError as e:
+        ctx.ui.notice(f"{path.name}: not kept in the archive for good (tag {tag} matches [archive] keep): {e}")
+        return
+    ctx.ui.notice(f"{path.name}: kept in the archive for good (tag {tag} matches [archive] keep {pattern})")
 
 
 LATEST = "latest"  # in place of an ID: the newest build that fits the command
@@ -459,9 +483,10 @@ def remove(ctx, rows, archived=False, yes=False):
 
 
 def plan_tag(ctx, ident, tag):
-    """The copies of a build to tag, current first: rows (id, part, was: the tag it has, None: none; path), and the
-    warnings of the tag (familiar.archive.tags; "": the tag taken away). An ID in neither part, or a build.json that
-    cannot be read, is an error, and then nothing is tagged; a build that has the tag already gives no rows."""
+    """The copies of a build to tag, current first: rows (id, part, role, variant, was: the tag it has, None: none;
+    path), and the warnings of the tag (familiar.archive.tags; "": the tag taken away). An ID in neither part, or a
+    build.json that cannot be read, is an error, and then nothing is tagged; a build that has the tag already gives
+    no rows."""
     proj = act_config.need_project(ctx)
     tag = tag or None
     warnings = tags.check(tag) if tag else []
@@ -469,13 +494,13 @@ def plan_tag(ctx, ident, tag):
     name = proj.card.name or proj.folder.name
     rows = []
     for part in store.PARTS:
-        for _, _, path in store.find(where, name, ident, part):
+        for role, variant, path in store.find(where, name, ident, part):
             found = store.record(path)
             if found is None:
                 raise FamiliarError(f"{ident}: the build.json in {part_text(part == store.ARCHIVE)} cannot be read; "
                                     "nothing was tagged")
             was = found.get("tag") if isinstance(found.get("tag"), str) else None
-            rows.append({"id": ident, "part": part, "was": was, "path": path})
+            rows.append({"id": ident, "part": part, "role": role, "variant": variant, "was": was, "path": path})
     if not rows:
         raise UsageError(f"no build {ident} in current or in the archive; see: familiar archive list (--archived)")
     if all(r["was"] == tag for r in rows):
@@ -498,9 +523,23 @@ def tag_text(rows, tag, done):
     return f"{'took the tag away from' if done else 'would take the tag away from'} {ident} (was {was}) in {where}"
 
 
+def kept_by_rule(ctx, rows, tag):
+    """(the pattern of [archive] keep, the row of current) when tagging the build makes it go to the archive by
+    itself: the tag matches, it ended ok and it is not in the archive yet; else None."""
+    pattern = keep_pattern(ctx.project, tag or None)
+    if not pattern or any(r["part"] == store.ARCHIVE for r in rows):
+        return None
+    current = next((r for r in rows if r["part"] == store.CURRENT), None)
+    if current is None or (store.record(current["path"]) or {}).get("result") != "ok":
+        return None
+    return pattern, current
+
+
 def tag(ctx, rows, tag):
-    """Write the tag ("": none) in the build.json of each copy of plan_tag. A copy that cannot be written is said at
-    the end, after the others; then FamiliarError."""
+    """Write the tag ("": none) in the build.json of each copy of plan_tag; a tag of [archive] keep makes the build
+    go to the archive by itself (kept_by_rule). A copy that cannot be written is said at the end, after the others;
+    then FamiliarError."""
+    rule = kept_by_rule(ctx, rows, tag)
     tag = tag or None
     failed, done = [], []
     for row in rows:
@@ -523,6 +562,9 @@ def tag(ctx, rows, tag):
         tagged = " and ".join(part_text(r["part"] == store.ARCHIVE) for r in done) or "none"
         raise FamiliarError(f"{rows[0]['id']}: the tag could not be written in {'; '.join(failed)}; "
                             f"tagged in: {tagged}")
+    if rule:
+        pattern, current = rule
+        _keep_for_good(ctx, current["role"], current["variant"], current["path"], tag, pattern)
     return rows
 
 
@@ -559,6 +601,8 @@ def info(ctx):
                      for c in proj.commands.values() if keeps(c)],
         "flash_commands": [{"name": c.name, "needs": c.needs, "source": of(c)}
                            for c in proj.commands.values() if flashes(c)],
+        "keep": {"patterns": list(proj.keep),
+                 "source": _source(proj.path, reading.find_line(text, "archive", "keep")) if proj.keep else None},
     }
 
 
@@ -599,6 +643,12 @@ def info_lines(data):
     archived = data["archive"]
     lines.append(f"archive:        {archived['folder']}, {mib(archived['size'])}")
     lines.append("  the builds you keep for good: copies of builds of current (familiar archive add); no limit")
+    keep = data["keep"]
+    if keep["patterns"]:
+        lines.append(f"  by themselves: the builds ok tagged {', '.join(keep['patterns'])} "
+                     f"([archive] keep, {_source_text(keep['source'])})")
+    else:
+        lines.append('  none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it')
     if not data["commands"]:
         lines.append("no command keeps its build: give one archive_flash or archive_info in the project configuration")
     for command in data["commands"]:

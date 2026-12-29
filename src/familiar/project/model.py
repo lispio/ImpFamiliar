@@ -63,3 +63,4 @@ class Project:
     paths_from: dict = None  # name -> one of PATH_SOURCES
     card: object = None  # familiar.project.card.Card: what the project says of itself
     pipelines: object = None  # familiar.project.pipeline.Pipelines: the file of the pipelines; None: there is none
+    keep: tuple = ()  # [archive] keep: the patterns of the tags whose builds go to the archive by themselves

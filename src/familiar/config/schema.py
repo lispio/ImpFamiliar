@@ -38,6 +38,7 @@ SCHEMAS = {
         "roles": None,
         "docs": None,
         "devices": None,
+        "archive": None,
     },
     "pipelines": {
         "familiar": {"format": str},

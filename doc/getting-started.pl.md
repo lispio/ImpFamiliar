@@ -313,6 +313,7 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 | `--list` | Lista poleceń; z `POLECENIE`: lista jego wariantów, a dla polecenia z `output` także to, które są zbudowane (czas, rozmiar). |
 | `--built` | Tylko zbudowane warianty `POLECENIE`, np. `familiar run build --built`. |
 | `--dry-run` | Pokazuje kroki z wstawionymi wartościami i katalog, w którym ruszą; nic nie uruchamia. |
+| `--tag TAG` | Tag buildu, dla polecenia, które go zachowuje ([tagi](#tagi)), np. `--tag v0.1.0`; bez niego build nie ma tagu. |
 | `--save [PLIK]` | Zapisuje też wyjście, każdą linię z czasem komputera ([zapisywanie](#zapisywanie-wyjścia)). |
 | `--duration CZAS` | Zatrzymuje polecenie po tym czasie: `30s`, `15m`, `2h`, `2d`. |
 | `--board NAZWA`, `--role ROLA [--extra]`, `--port PORT` | Dla polecenia, które działa na płytce: która płytka ([wybór płytki](#wybór-płytki)). |
@@ -371,17 +372,18 @@ Katalogi tworzone przez polecenia projektu, np. buildy ([buildy](#buildy-i-inne-
 `output remove` pokazuje, co zostanie usunięte, i najpierw pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic
 nie usuwa.
 
-### `familiar archive info`, `list`, `add`, `remove`, `flash`
+### `familiar archive info`, `list`, `add`, `remove`, `tag`, `flash`
 
 Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` ([archiwum](#zachowane-buildy-archiwum)).
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum; każde polecenie, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu. |
-| `archive list [--archived]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar i to, czy druga część ma kopię. |
-| `archive add ID...` | Kopiuje buildy z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)). |
+| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu. |
+| `archive list [--archived] [--tag TAG]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar i to, czy druga część ma kopię; `--tag`: tylko buildy z tym tagiem. |
+| `archive add ID...\|--tag TAG` | Kopiuje buildy z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build z current z tym tagiem. |
 | `archive remove ID... [--archived]` | Usuwa buildy z current albo z archiwum; kopia w drugiej części zostaje. |
-| `archive flash ID\|latest POLECENIE [WARIANT]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). |
+| `archive tag ID TAG` | Nadaje buildowi tag albo z `""` go usuwa; dostaje go każda kopia buildu ([tagi](#tagi)). |
+| `archive flash ID\|latest POLECENIE [WARIANT] [--tag TAG]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); `latest --tag`: najnowszy z tym tagiem, w current albo w archiwum. |
 
 ### `familiar board ...`
 
@@ -1168,7 +1170,7 @@ familiar run build nrf52840
 
   | Plik | Co zawiera |
   |---|---|
-  | `build.json` | ID, tag (`dev` przy każdym buildzie), polecenie, wariant i jego rolę, wynik i kod wyjścia, kiedy build się zaczął i ile trwał, kroki tak, jak się wykonały (z argumentami po `--`), SHA-256 konfiguracji projektu oraz nazwę, rozmiar i SHA-256 każdego zachowanego pliku. |
+  | `build.json` | ID, tag (brak, dopóki go nie nadasz, [tagi](#tagi)), polecenie, wariant i jego rolę, wynik i kod wyjścia, kiedy build się zaczął i ile trwał, kroki tak, jak się wykonały (z argumentami po `--`), SHA-256 konfiguracji projektu oraz nazwę, rozmiar i SHA-256 każdego zachowanego pliku. |
   | `build.log` | Wyjście buildu, każda linia z czasem, jak przy `--save`. |
   | `files/` | Kopie plików z `archive_flash`. |
   | `config/` | Kopie plików z `archive_info`. |
@@ -1207,6 +1209,7 @@ familiar archive info
 #    the last 25 builds of each role and variant; the oldest go
 #  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
 #    the builds you keep for good: copies of builds of current (familiar archive add); no limit
+#    none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it
 #  command build (familiar.toml:88):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
@@ -1230,9 +1233,9 @@ Buildy, od najnowszego:
 ```sh
 familiar archive list
 #  nrf52840/nrf52840 (3, 12.4 MiB):
-#    nrf52840-2026-12-28T14-02-11  build  ok      dev  4.1 MiB  archived
-#    nrf52840-2026-12-28T13-50-03  build  failed  dev  4.0 MiB  -
-#    nrf52840-2026-12-28T13-12-40  build  ok      dev  4.3 MiB  -
+#    nrf52840-2026-12-28T14-02-11  build  ok      v0.1.0  4.1 MiB  archived
+#    nrf52840-2026-12-28T13-50-03  build  failed  -       4.0 MiB  -
+#    nrf52840-2026-12-28T13-12-40  build  ok      -       4.3 MiB  -
 ```
 
 Każdy build pod swoim ID, potem polecenie, wynik, tag, rozmiar i `archived`, gdy archiwum ma jego kopię
@@ -1241,7 +1244,7 @@ odczytać, jest na liście pod swoim ID, z dopiskiem `build.json unreadable`. Ro
 w `familiar output list`.
 
 W TUI uruchomienie też zachowuje build, a katalog jest w Settings → Paths; same buildy (`archive info`,
-`list`, `add`, `remove`, `flash`) są w wierszu poleceń.
+`list`, `add`, `remove`, `tag`, `flash`) są w wierszu poleceń.
 
 ### Build zachowany na stałe
 
@@ -1276,6 +1279,69 @@ familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
 - Gdy najstarszy build wypada z current ponad limit, familiar dopisuje `(it is in the archive)` przy tym, który ma
   kopię.
 
+### Tagi
+
+ID nadaje buildowi familiar i ono się nie zmienia. Tag to nazwa nadawana przez ciebie: wersja buildu, np. `v0.1.0`,
+`v0.1.0-rc1` albo `v0.1.0-test`. Tag nie jest potrzebny: build bez tagu jest zachowywany, kopiowany i wgrywany jak
+każdy inny.
+
+```sh
+familiar run build nrf52840 --tag v0.1.0-rc1
+#  familiar: build nrf52840: kept in the archive (tag v0.1.0-rc1): /home/you/.local/share/familiar/archive/…
+familiar archive tag nrf52840-2026-12-28T14-02-11 v0.1.0
+#  tagged nrf52840-2026-12-28T14-02-11 v0.1.0 (was v0.1.0-rc1) in current and the archive
+familiar archive list --tag v0.1.0
+familiar archive add --tag v0.1.0
+familiar archive flash latest flash-jlink-file --tag v0.1.0 --role nrf52840
+```
+
+- `--tag` działa tylko z poleceniem, które zachowuje swój build (`archive_flash` albo `archive_info`). Przy każdym
+  innym poleceniu to błąd. `--tag ""` znaczy to samo co brak tagu.
+- `archive tag ID TAG` zmienia tag w `build.json` każdej kopii buildu, w current i w archiwum. `archive tag ID ""`
+  usuwa tag. ID i katalog zostają takie same. `build.json` jest zapisywany cały albo wcale, a `--dry-run` pokazuje
+  zmianę bez jej robienia.
+- Ten sam tag może mieć wiele buildów: wydanie `v0.1.0` to jeden build każdej płytki.
+- `--tag TAG` wybiera tylko buildy z tym tagiem, w trzech poleceniach:
+  - `archive list` je pokazuje, także z `--archived`;
+  - `archive add` kopiuje każdy build z current z tym tagiem, więc nie podaje się mu ID;
+  - `archive flash latest` bierze najnowszy build z tym tagiem w każdej roli i wariancie, w current albo w archiwum.
+
+  Bez `--tag` te polecenia działają na wszystkich buildach. `archive remove` nie ma `--tag`: build usuwa się po jego
+  ID.
+- Tag, którego git nie przyjąłby jako nazwy tagu, to tylko ostrzeżenie, a familiar zostawia tag tak, jak go
+  zapisano. Git nie przyjmuje spacji, `~ ^ : ? * [ \`, `..`, `@{` ani `//`; tagu, który zaczyna się od `-` albo `.`;
+  ani tagu, który kończy się na `.`, `/` albo `.lock`. Na przykład:
+
+  ```
+  WARNING: the tag 'v0.1 final' is not a name git takes for a tag (a space); it is kept as it is
+  ```
+
+- Tag ze znakiem sterującym (nowa linia, ESC, …) jest odrzucany, bo familiar pokazuje tagi w terminalu i zapisuje je
+  w logu.
+
+**Do archiwum samo.** Lista `keep` w `[archive]` konfiguracji projektu podaje tagi, których buildy trafiają do
+archiwum same:
+
+```toml
+[archive]
+keep = ["v?.?.?"]   # v0.1.0, nie v0.1.0-rc1
+```
+
+- Każdy wpis to wzorzec jak w nazwach plików: `*` to dowolny tekst, a `?` jeden znak. Wielkie i małe litery się
+  różnią. `*` pasuje też do myślników, więc `v*.*.*` pasuje również do `v0.1.0-rc1`.
+- Gdy build kończy się `ok`, a jego tag pasuje, familiar kopiuje go do archiwum zaraz po zachowaniu, tak jak robi to
+  `archive add`, i o tym mówi:
+
+  ```
+  familiar: nrf52840-2026-12-28T14-02-11: kept in the archive for good (tag v0.1.0 matches [archive] keep v?.?.?)
+  ```
+
+- `archive tag` z pasującym tagiem też kopiuje build, jeśli nie ma go jeszcze w archiwum. Z `--dry-run` familiar
+  tylko mówi, że by to zrobił.
+- Nieudany build albo build bez tagu nigdy nie trafia do archiwum sam; skopiuj go przez `archive add ID`.
+- Bez `[archive] keep` żaden build nie trafia do archiwum sam. `archive info` pokazuje wzorce i linię, w której są
+  zapisane.
+
 ### Wgranie zachowanego buildu
 
 Polecenie z `needs`, które przekazuje `{file}` swoim krokom, wgrywa też build z archiwum: `{file}` to wtedy kopia
@@ -1301,6 +1367,7 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 
 - `ID` to build z current, a gdy go tam nie ma, z archiwum (`familiar archive list`, `--archived`). `latest` to
   najnowszy build w current wariantu polecenia, który ma jego plik; gdy pasują buildy kilku wariantów, podaj wariant.
+  Z `--tag TAG`: najnowszy z tym tagiem, w current albo w archiwum ([tagi](#tagi)).
 - Kopia to plik z `archive_flash` o nazwie pliku z `needs` (`zephyr.bin`). Build innego polecenia albo wariantu, albo
   taki bez tego pliku, jest odrzucany z informacją, czym jest.
 - Reszta jak w `familiar run`: płytka (`--board`, `--role`, `--port`), `--save`, `--duration`, `--dry-run` (pokazuje
@@ -2335,8 +2402,14 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `the archive folder X does not exist (...)` | Utwórz katalog albo podaj inny: `familiar config path archive KATALOG`; `--clear`: domyślny. Żeby raz zbudować bez archiwum, odpowiedz `y` ([archiwum](#zachowane-buildy-archiwum)). |
 | `the archive folder X cannot be written: no access` | Sprawdź jego prawa (`ls -ld X`) albo podaj inny katalog. |
 | `command 'X' cannot flash from the archive: ...` | Daj mu `needs` i `{file}` w krokach; `familiar archive info` pokazuje te, które mogą. |
-| `no build in current fits 'X'` | Żaden build jego wariantów w current nie ma jego pliku (`latest` dotyczy tylko current): zbuduj jeden albo podaj ID buildu z archiwum (`familiar archive list --archived`). |
+| `no build in current fits 'X'` | Żaden build jego wariantów w current nie ma jego pliku (`latest` bez `--tag` dotyczy tylko current): zbuduj jeden albo podaj ID buildu z archiwum (`familiar archive list --archived`). |
 | `no build ID in current or in the archive` | Zobacz `familiar archive list` i `familiar archive list --archived`. |
+| `--tag is for a command that keeps its build` | Daj poleceniu `archive_flash` albo `archive_info` albo uruchom je bez `--tag`. |
+| `a tag cannot hold a control character (U+…)` | Zapisz tag bez tego znaku. |
+| `WARNING: the tag 'X' is not a name git takes for a tag (...)` | To tylko ostrzeżenie. Jeśli tag ma zostać tagiem gita, zmień go: `familiar archive tag ID TAG`. |
+| `no build tagged T in current or in the archive fits 'X'` | Zobacz `familiar archive list --tag T`, także z `--archived`. |
+| `[archive]: keep is a list of patterns of tags` | Zapisz to jako listę: `keep = ["v?.?.?"]`. |
+| `ID: not kept in the archive for good (...)` | Build jest dalej w current, a przyczyna jest w komunikacie. Gdy zostanie usunięta, skopiuj go przez `familiar archive add ID`. |
 | `WARNING: ID is not in the archive: it goes for good` | Najpierw go zachowaj: `familiar archive add ID`, potem usuń. |
 | `WARNING: ID is the last copy (it is not in current)` | Odpowiedz `n`, chyba że ma zniknąć na zawsze. |
 | `not copied to the archive: ID (...)`, `not removed from ...: ID (...)` | Przyczyna jest w nawiasie, np. pełny dysk albo brak dostępu; pozostałe zostały zrobione. |

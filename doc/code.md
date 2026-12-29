@@ -24,7 +24,7 @@ modules it has (a docstring, no code); the code is in the modules inside.
 | `common` | What the rest shares and what belongs to no topic: errors and exit codes, where familiar keeps its files, the log, templates, running programs, questions, the Ui. | `ask`, `errors`, `log`, `paths`, `runner`, `template`, `ui` |
 | `config` | The configuration files: reading and checking them, the profiles, the trust, a new project configuration. | `schema`, `reading`, `writing`, `validate`, `profiles`, `starter`, `trust` |
 | `history` | The histories of the boards and of the pipelines, and the file format both use. | `board_history`, `pipelines`, `journal` |
-| `archive` | The builds kept after every run of a command with `archive_flash` or `archive_info`: their folders, `build.json`, the copies of the files, the limit. It knows folders and files, not the project: the action gives it the paths. | `store`, `snapshot` |
+| `archive` | The builds kept after every run of a command with `archive_flash` or `archive_info`: their folders, `build.json`, the copies of the files, the limit. It knows folders and files, not the project: the action gives it the paths. | `store`, `snapshot`, `transfer`, `tags` |
 | `boards` | The board types, the collection, the ports, choosing a board, the monitor. | `catalog`, `inventory`, `usb`, `pick`, `ports`, `monitor` |
 | `project` | The project configuration: variants, commands, board types and roles; its card and its pipelines. The file of the pipelines belongs to the project: the project configuration names it, and it is read together with it. | `model`, `loading`, `fill`, `adding`, `card`, `pipeline` |
 | `utils` | The run (profile, files, log, output) and the check of the environment. Unlike `common`, it uses several packages, so it belongs to none of them. | `context`, `doctor` |
@@ -89,7 +89,7 @@ Other names that come back in several layers:
 | monitor | `boards.monitor`: reading a serial port | `actions.act_monitor`: `familiar board monitor`, the restart, the reconnect | the tiles of `tui.output` |
 | config | `config`: reading and checking the files | `actions.act_config`: `familiar config ...` | |
 | history | `history`: the files of the histories | `actions.act_history`: `familiar board history` | |
-| archive | `archive`: the folders and files of the kept builds, their two parts, a build copied and checked (`archive.transfer`) | `actions.act_archive`: what a run keeps, `familiar archive info`, `list`, `add`, `remove`, the build that `familiar archive flash` flashes and its checks (`choose`) | the folder in `tui.dialogs.paths` |
+| archive | `archive`: the folders and files of the kept builds, their two parts, a build copied and checked (`archive.transfer`), the tag of a build checked (`archive.tags`); `[archive] keep` read by `project.loading` | `actions.act_archive`: what a run keeps, `familiar archive info`, `list`, `add`, `remove`, `tag`, the build that `familiar archive flash` flashes and its checks (`choose`), the builds that go to the archive by themselves (`keep_pattern`) | the folder in `tui.dialogs.paths` |
 | project | `project`: the project configuration | `actions.act_project`: `familiar project`, the card | `tui.dialogs.project`, `tui.app.project` |
 | doctor | `utils.doctor`: the checks | `actions.act_doctor`: `familiar doctor` and its lines | |
 | ui | `common.ui`: what a Ui is, the one of the terminal | | `tui.ui`: the Ui of the TUI, its dialogs |

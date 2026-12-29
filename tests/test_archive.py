@@ -4,6 +4,7 @@ familiar config path archive."""
 
 import hashlib
 import json
+import re
 from datetime import datetime
 
 import pytest
@@ -801,3 +802,74 @@ def test_archive_add_with_a_tag_copies_every_build_of_current_of_that_tag(capfd,
     assert code == EXIT_USAGE and "give the ID of a build, or --tag TAG" in err
     code, out, err = cli(capfd, "archive", "add", "--tag", "v9")
     assert code == EXIT_USAGE and "no build tagged v9 in current; see: familiar archive list --tag v9" in err
+
+
+KEEP = '\n[archive]\nkeep = ["v?.?.?"]  # releases, not their candidates\n'
+
+
+@pytest.fixture
+def keeping(home, capfd):
+    path = home / "work" / "familiar.toml"
+    path.write_text(LAB + KEEP)
+    assert cli(capfd, "config", "trust", "--yes")[0] == EXIT_OK
+    return path
+
+
+def test_a_build_ok_of_a_tag_of_archive_keep_goes_to_the_archive_by_itself(capfd, keeping):
+    code, out, err = cli(capfd, "run", "build", "small", "--tag", "v0.1.0")
+    [build] = kept("sensor", "small")
+    assert code == EXIT_OK and (archived("sensor", "small") / build.name).is_dir()
+    assert f"{build.name}: kept in the archive for good (tag v0.1.0 matches [archive] keep v?.?.?)" in err
+    assert transfer.damaged(archived("sensor", "small") / build.name) == []
+    assert f"archive: {build.name}: its tag matches [archive] keep" in log.path_of("default").read_text()
+    cli(capfd, "run", "build", "small", "--tag", "v0.1.0-rc1")  # not a pattern of keep
+    cli(capfd, "run", "build", "small")  # no tag
+    assert len(kept("sensor", "small")) == 3 and store.builds(archived("sensor", "small")) == [build.name]
+    code, out, err = cli(capfd, "run", "broken", "--tag", "v0.1.0")  # it failed: not by itself
+    assert code != EXIT_OK and "for good" not in err and not archived(None, None).exists()
+
+
+def test_archive_tag_with_a_tag_of_archive_keep_copies_the_build_to_the_archive(capfd, keeping):
+    cli(capfd, "run", "build", "small", "--tag", "v0.1.0-rc1")
+    cli(capfd, "run", "broken")
+    [build], [broken] = kept("sensor", "small"), kept(None, None)
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0", "--dry-run")
+    assert code == EXIT_OK and (f"{build.name} would be kept in the archive for good (tag v0.1.0 matches "
+                                "[archive] keep v?.?.?)") in err
+    assert not archived("sensor", "small").exists()
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.1.0")
+    copy = archived("sensor", "small") / build.name
+    assert code == EXIT_OK and copy.is_dir() and "kept in the archive for good" in err
+    assert json.loads((copy / "build.json").read_text())["tag"] == "v0.1.0"  # the copy is made after the tag
+    code, out, err = cli(capfd, "archive", "tag", build.name, "v0.2.0")  # in the archive already: tagged there
+    assert code == EXIT_OK and "for good" not in err and out.strip().endswith("in current and the archive")
+    code, out, err = cli(capfd, "archive", "tag", broken.name, "v0.1.0")  # it failed: not by itself
+    assert code == EXIT_OK and "for good" not in err and not archived(None, None).exists()
+
+
+def test_archive_info_shows_the_patterns_of_archive_keep_and_where_they_are(capfd, lab, home):
+    out = cli(capfd, "archive", "info")[1]
+    assert '  none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it' in out
+    assert json.loads(cli(capfd, "--json", "archive", "info")[1])["keep"] == {"patterns": [], "source": None}
+    lab.write_text(LAB + KEEP)
+    cli(capfd, "config", "trust", "--yes")
+    line = (LAB + KEEP).splitlines().index('keep = ["v?.?.?"]  # releases, not their candidates') + 1
+    out = cli(capfd, "archive", "info")[1]
+    assert f"  by themselves: the builds ok tagged v?.?.? ([archive] keep, familiar.toml:{line})" in out
+    data = json.loads(cli(capfd, "--json", "archive", "info")[1])["keep"]
+    assert data == {"patterns": ["v?.?.?"], "source": {"file": str(lab.resolve()), "line": line}}
+
+
+@pytest.mark.parametrize("table, message", [
+    ("[archive]\nkeep = \"v*\"\n", 'keep is a list of patterns of tags'),
+    ("[archive]\nkeep = [\"\"]\n", 'keep is a list of patterns of tags'),
+    ("[archive]\nkeep = [1]\n", 'keep is a list of patterns of tags'),
+    ("[archive]\nfolder = \"x\"\n", "unknown key 'folder'"),
+    ("[archive]\nkeep = [\"v\\u001b*\"]\n", r"a pattern cannot hold a control character \(U\+001B\)"),
+    ("archive = 1\n", r"must be a table: \[archive\]"),
+])
+def test_a_wrong_archive_keep_is_an_error_of_the_project_file(capfd, home, table, message):
+    path = home / "work" / "familiar.toml"
+    path.write_text(table + LAB if table.startswith("archive =") else LAB + table)
+    code, out, err = cli(capfd, "archive", "info")
+    assert code == EXIT_CONFIG and re.search(message, err)

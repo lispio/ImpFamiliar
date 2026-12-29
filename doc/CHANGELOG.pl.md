@@ -54,7 +54,7 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   `--dry-run` i `--yes` jak w `familiar run`. `{file}` w krokach polecenia z `needs`: plik z `needs`, a przy
   `archive flash` jego kopia w archiwum. Build, który nie skończył się ok, albo kopia, której SHA-256 nie jest tym
   zachowanym, to ostrzeżenie, a decydujesz ty. Każdy build ma ID, które się nie zmienia,
-  `nrf52840-2026-12-28T14-02-11`: nazwę swojego katalogu, pokazywaną przez `archive list` razem z tagiem; historia
+  `nrf52840-2026-12-28T14-02-11`: nazwę swojego katalogu, pokazywaną przez `archive list` razem z jego tagiem; historia
   płytki ma ID wgranego buildu. `archive info` pokazuje polecenia, które wgrywają z archiwum, i miejsce, w którym
   zapisane jest każde polecenie i katalog (`familiar.toml:88`). `examples/zephyr-boards`: `flash-esp-file`,
   `flash-jlink-file`, `flash-stlink-file`, które wgrywają bez west, z kluczem `device` w każdym wariancie
@@ -65,6 +65,11 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   listy mówią, czy druga część ma kopię. `archive info` pokazuje też archiwum; `archive flash ID` bierze build
   z archiwum, gdy w current go nie ma; przy buildzie, który wypada z current ponad limit, familiar mówi, że jest
   w archiwum, gdy jest.
+- **Tagi:** build ma tag tylko wtedy, gdy mu go nadasz: `familiar run … --tag v0.1.0` albo później
+  `familiar archive tag ID TAG` (`""` usuwa tag), w każdej kopii buildu. Tag, którego git by nie przyjął, to
+  ostrzeżenie; znak sterujący jest odrzucany. `--tag` w `archive list`, `archive add` i `archive flash latest`
+  (najnowszy z tym tagiem, w current albo w archiwum). `[archive] keep = ["v?.?.?"]` w konfiguracji projektu:
+  udane buildy z tymi tagami trafiają do archiwum same; `archive info` pokazuje wzorce.
 
 W TUI:
 
