@@ -218,6 +218,20 @@ def test_builds_of_the_same_second_get_a_number_and_a_folder_of_their_own(tmp_pa
     assert name == "small-2026-12-28T14-02-11-12" and temp.is_dir()
 
 
+def test_a_name_of_the_same_second_is_never_given_again_after_the_oldest_is_gone(tmp_path, monkeypatch):
+    monkeypatch.setattr(snapshot, "datetime", _Frozen)
+    where = tmp_path / "current" / "no-role" / "small"
+    for _ in range(3):
+        temp, name = snapshot.start(tmp_path, where, "small")
+        temp.rename(where / name)
+    assert store.trim(where, 2) == ["small-2026-12-28T14-02-11"]
+    temp, name = snapshot.start(tmp_path, where, "small")
+    assert name == "small-2026-12-28T14-02-11-4"  # not the first one again: it would be the oldest, and go
+    (where / ".small-2026-12-28T14-02-11-7.removing").mkdir()  # being removed now
+    (where / "small-2026-12-28T14-02-11-x").mkdir()  # not a number: not of this second
+    assert snapshot.start(tmp_path, where, "small")[1] == "small-2026-12-28T14-02-11-8"
+
+
 def test_a_command_without_the_archive_keeps_nothing(capfd, lab):
     assert cli(capfd, "run", "plain")[0] == EXIT_OK
     assert not store.default_folder().exists()

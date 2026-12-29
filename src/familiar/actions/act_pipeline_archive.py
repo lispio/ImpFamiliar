@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The runs of the pipelines kept in the archive (familiar.archive): the folder of a run, written while it runs,
 with the builds of its steps (actions.act_archive) and the log of each step that keeps no build; run.json at its
-end, whatever the result. In current/pipelines/<pipeline>/<run ID>/; the ID: run.NAME-TIME."""
+end, whatever the result. In current/pipelines/<pipeline>/<run ID>/; the ID: run.NAME-TIME. Of one pipeline,
+current keeps the last store.RUN_LIMIT runs: the oldest go with their builds; their copies in the archive stay."""
 
 import re
 import threading
@@ -99,4 +100,26 @@ def finish(ctx, pipeline_name, kept, result, steps, tag=None):
     ctx.ui.notice(f"pipeline {pipeline_name}: kept in the archive{tagged}: {final}")
     ctx.log.info("archive: %s kept, %s%s", kept.name, record["result"], tagged)
     ctx.log.debug("archive: %s", final)
+    _trim(ctx, pipeline_name, final.parent)
     return final
+
+
+def _trim(ctx, pipeline_name, where):
+    """The oldest runs of the pipeline in current over the limit taken away, with their builds; the user is told
+    which, and which of them are in the archive. One that cannot be taken away is said, not an error."""
+    try:
+        gone = store.trim(where, store.RUN_LIMIT)
+    except store.ArchiveError as e:
+        ctx.ui.notice(f"the oldest runs of pipeline {pipeline_name} could not be taken away from current: {e}")
+        ctx.log.warning("archive: the oldest runs of %s not taken away", pipeline_name)
+        return
+    if not gone:
+        return
+    proj = ctx.project
+    top, _ = act_archive.folder(ctx)
+    kept_for_good = store.pipelines_dir(top, proj.card.name or proj.folder.name, pipeline_name, store.ARCHIVE)
+    shown = [f"{g} (it is in the archive)" if (kept_for_good / g).is_dir() else g for g in gone]
+    ctx.ui.notice(f"the oldest runs of pipeline {pipeline_name} taken away from current, with their builds (more "
+                  f"than {store.RUN_LIMIT}): {', '.join(shown)}")
+    ctx.log.info("archive: %d oldest run%s of %s taken away", len(gone), "" if len(gone) == 1 else "s",
+                 pipeline_name)

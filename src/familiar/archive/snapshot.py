@@ -13,13 +13,28 @@ from .store import private_dirs
 SCHEMA = 1  # of build.json
 
 
+def _highest(where, stamp):
+    """The highest number of the entries of the same second in where (1: the one without -N, 0: none), also those
+    not whole yet or being removed (.NAME.partial, .NAME.removing)."""
+    highest = 0
+    for entry in os.listdir(where):
+        name = entry[1:].rsplit(".", 1)[0] if entry.startswith(".") else entry
+        if name == stamp:
+            highest = max(highest, 1)
+        elif name.startswith(f"{stamp}-") and name[len(stamp) + 1:].isdigit():
+            highest = max(highest, int(name[len(stamp) + 1:]))
+    return highest
+
+
 def start(folder, where, prefix):
-    """A new build in where (from store.builds_dir, inside folder): (its folder, not whole yet; the name it gets, the
-    ID of the build). The name is PREFIX-TIME, with -2, -3, ... when one of the same second is there. Its folder is
-    taken with mkdir, which only one can do: two builds at once never get the same name."""
+    """A new entry in where (a build, from store.builds_dir, or a run of a pipeline; inside folder): (its folder, not
+    whole yet; the name it gets, its ID). The name is PREFIX-TIME, with -2, -3, ... after the highest of the same
+    second there: a name is never given again, also when the oldest of that second is gone over the limit (the
+    newest never goes). Its folder is taken with mkdir, which only one can do: two at once never get the same
+    name."""
     private_dirs(folder, where)
     stamp = f"{prefix}-{datetime.now().strftime('%Y-%m-%dT%H-%M-%S')}"
-    number = 1
+    number = _highest(where, stamp) + 1
     while True:
         name = stamp if number == 1 else f"{stamp}-{number}"
         temp = where / f".{name}.partial"

@@ -12,6 +12,7 @@ import shutil
 from ..common import paths
 
 LIMIT = 25  # builds of one role and variant in current; the archive itself has no limit
+RUN_LIMIT = 25  # runs of one pipeline in current, with their builds
 CURRENT = "current"  # the last builds, LIMIT of each role and variant
 ARCHIVE = "archive"  # the builds you keep: copies from current, no limit
 PARTS = (CURRENT, ARCHIVE)
@@ -121,7 +122,7 @@ def remove(entry):
 
 
 def trim(where, limit):
-    """The oldest builds of where over limit removed: [their names]."""
+    """The oldest builds (or runs) of where over limit removed: [their names]."""
     found = builds(where)
     gone = found[:-limit] if len(found) > limit else []
     for name in gone:

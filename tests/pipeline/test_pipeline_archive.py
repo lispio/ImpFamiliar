@@ -200,3 +200,29 @@ def test_a_tag_of_a_run_git_would_not_take_is_a_warning_and_a_control_character_
     assert "\x1b" not in err and "tested" not in out and len(runs("check")) == 1
     code, out, err = cli(capfd, "pipeline", "run", "check", "--tag", "v1\x1b", "--dry-run")
     assert code != EXIT_OK and "control character" in err
+
+
+def test_of_one_pipeline_only_the_newest_runs_are_kept_with_their_builds(capfd, lab, monkeypatch):
+    monkeypatch.setattr(store, "RUN_LIMIT", 2)
+    for _ in range(3):
+        cli(capfd, "pipeline", "run", "check", "--yes")
+    first, second = runs("check")
+    err = cli(capfd, "pipeline", "run", "check", "--yes")[2]
+    newest = runs("check")
+    assert newest[0] == second and len(newest) == 2 and not first.exists()
+    assert (f"the oldest runs of pipeline check taken away from current, with their builds (more than 2): "
+            f"{first.name}") in err
+    assert not [p for p in first.parent.iterdir() if p.name.startswith(".")]  # nothing left half way
+    cli(capfd, "pipeline", "run", "bad", "--yes")
+    assert len(runs("bad")) == 1 and len(runs("check")) == 2  # the limit is of each pipeline
+    assert "archive: 1 oldest run of check taken away" in log.path_of("default").read_text()
+
+
+def test_a_run_over_the_limit_that_is_in_the_archive_is_said_to_be_there(capfd, lab, monkeypatch):
+    monkeypatch.setattr(store, "RUN_LIMIT", 1)
+    cli(capfd, "pipeline", "run", "check", "--yes")
+    [first] = runs("check")
+    copy = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE) / first.name
+    copy.mkdir(parents=True)  # as archive add will make it
+    err = cli(capfd, "pipeline", "run", "check", "--yes")[2]
+    assert f"{first.name} (it is in the archive)" in err and copy.is_dir() and not first.exists()
