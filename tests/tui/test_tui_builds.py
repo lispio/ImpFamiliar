@@ -17,10 +17,11 @@ from familiar.cli.main import main  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.history import board_history  # noqa: E402
 from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen, RemoveScreen, TagScreen  # noqa: E402
+from familiar.tui.dialogs.common import OptionsScreen, PipelineOptionsScreen  # noqa: E402
 from familiar.tui.panels import BoardsPanel, Panel  # noqa: E402
 from familiar.tui.ui import ChooseScreen  # noqa: E402
 
-from tui_helpers import drive, ended, from_menu, until  # noqa: E402
+from tui_helpers import drive, ended, from_menu, to_pipelines, until  # noqa: E402
 
 PROJECT = """\
 [familiar]
@@ -531,3 +532,87 @@ def test_f_says_when_no_command_can_flash_the_build(open_ctx, kept):
         assert not isinstance(app.screen, ChooseScreen)
 
     drive(open_ctx(), scenario)
+
+
+def tagged(where, tag):
+    """The builds of a folder of builds with this tag."""
+    return [name for name in store.builds(where) if json.loads((where / name / "build.json").read_text())["tag"] == tag]
+
+
+def test_big_r_on_a_pipeline_tags_the_run_and_its_builds_and_copies_it_to_the_archive(open_ctx, kept):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "check")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, PipelineOptionsScreen))
+        app.screen.query_one("#tag", Input).value = "rc1"
+        app.screen.query_one("#auto_archive", Checkbox).value = True
+        app.screen.query_one("#run").press()
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and tab.title_text == "pipeline check · tag rc1 · auto-archive"
+
+    drive(open_ctx(), scenario)
+    where = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE)
+    [run] = (where / name for name in store.builds(where))  # only the new run is in the archive
+    assert json.loads((run / "run.json").read_text())["tag"] == "rc1"
+    assert len(tagged(run / "builds" / "nexus" / "small", "rc1")) == 1
+
+
+def test_big_r_dry_run_of_a_pipeline_says_the_warnings_of_its_tag_and_runs_nothing(open_ctx, kept):
+    async def scenario(app, pilot):
+        await to_pipelines(app, pilot, "check")
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, PipelineOptionsScreen))
+        app.screen.query_one("#tag", Input).value = "a..b"
+        app.screen.query_one("#dry").press()
+        tab = await ended(pilot, app)
+        assert tab.title_text == "dry run: pipeline check · tag a..b"
+        assert any("is not a name git takes for a tag (..)" in text for text in app.notified)
+
+    drive(open_ctx(), scenario)
+    where = store.pipelines_dir(store.default_folder(), "Lab", "check")
+    assert len(store.builds(where)) == 1  # the run of the fixture only
+
+
+async def build_options(app, pilot, command):
+    """R on a command of the panel, once its variant is highlighted."""
+    app.query_one("#commands", Panel).choose(command)
+    await until(pilot, lambda: app.query_one("#variants", Panel).current() == "small")
+    await pilot.press("R")
+    await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+
+
+def test_big_r_on_a_command_that_keeps_its_build_tags_it(open_ctx, kept):
+    async def scenario(app, pilot):
+        await build_options(app, pilot, "build")
+        app.screen.query_one("#tag", Input).value = "v9"
+        app.screen.query_one("#run").press()
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and tab.title_text.endswith(" · tag v9")
+
+    drive(open_ctx(), scenario)
+    assert len(tagged(store.builds_dir(store.default_folder(), "Lab", "nexus", "small"), "v9")) == 1
+
+
+def test_big_r_on_a_command_that_keeps_no_build_has_no_tag(open_ctx, kept):
+    async def scenario(app, pilot):
+        app.query_one("#commands", Panel).choose("test")
+        await pilot.pause()
+        await pilot.press("R")
+        await until(pilot, lambda: isinstance(app.screen, OptionsScreen))
+        assert not app.screen.query("#tag")
+
+    drive(open_ctx(), scenario)
+
+
+def test_big_r_with_a_control_character_in_the_tag_runs_nothing(open_ctx, kept):
+    where = store.builds_dir(store.default_folder(), "Lab", "nexus", "small")
+    before = store.builds(where)
+
+    async def scenario(app, pilot):
+        await build_options(app, pilot, "build")
+        app.screen.query_one("#tag", Input).value = "v\x079"
+        app.screen.query_one("#run").press()
+        await until(pilot, lambda: any("a tag cannot hold a control character" in text for text in app.notified))
+
+    drive(open_ctx(), scenario)
+    assert store.builds(where) == before

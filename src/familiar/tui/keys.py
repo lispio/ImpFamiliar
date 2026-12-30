@@ -37,7 +37,8 @@ KEYS = (  # a tab for each
           ("r", "run the highlighted command: its highlighted variant, on the highlighted board; or the script; or the "
                 "pipeline, on the boards with the roles of its steps (asks once, before the first step)"),
           ("R", "run it with options (Shift+r): the arguments after -- (args = true), save the output, stop after a "
-                "time; then Run or Dry run (not a pipeline: its options are in its file)"),
+                "time, the tag of the build it keeps (archive_flash or archive_info); a pipeline: the tag of the run "
+                "and of its builds, and a copy of the run to the archive at its end; then Run or Dry run"),
           ("d", "dry run: what would run, in a new tile; nothing runs"),
           ("s", "stop the action of the tile chosen (a pipeline on several boards at once has a tile for "
                 "each: any of them that runs stops it all)")),

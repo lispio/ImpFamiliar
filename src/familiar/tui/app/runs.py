@@ -9,7 +9,7 @@ from ... import actions
 from ...project import fill
 from ...common import runner
 from ...common.errors import FamiliarError
-from ..dialogs.common import OptionsScreen
+from ..dialogs.common import OptionsScreen, PipelineOptionsScreen
 from ..panels import BoardsPanel, Panel, is_port, script_path
 from ..ui import ConfirmScreen
 
@@ -57,31 +57,35 @@ class Runs:
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
-    def _run_pipeline(self, dry):
+    def _run_pipeline(self, dry, tag=None, auto_archive=False):
         """Run the highlighted pipeline in a tab of its own: a tile with the course of it all, and one more for each
-        board or lane that works at once with others (part_output). A dry run is a tile in Main, as of a command."""
+        board or lane that works at once with others (part_output). A dry run is a tile in Main, as of a command.
+        tag, auto_archive: as --tag and --auto-archive (R); the warnings of the tag are said, as there."""
         name = self.query_one("#pipelines", Panel).current()
         if name is None:
             self.notify("no pipeline to run", severity="warning")
             return
         title = f"pipeline {name}"
+        shown = title + (f" · tag {tag}" if tag else "") + (" · auto-archive" if auto_archive else "")
 
         def action(ctx):
             planned = actions.act_pipeline.planning.plan(ctx, name)
             if dry:
+                for warning in actions.act_pipeline.execution.check_tag(tag):
+                    ctx.ui.notice(warning)
                 data = actions.act_pipeline.planning.dry_run(ctx, planned)
-                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
+                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {shown}")
                 for line in actions.act_pipeline.planning.lines(data):
                     out.line(line)
                 return out, "error" if data["problems"] else "ok"
 
             def run():
-                result = actions.act_pipeline.execution.run(ctx, planned)
+                result = actions.act_pipeline.execution.run(ctx, planned, tag=tag, auto_archive=auto_archive)
                 for line in actions.act_pipeline.execution.summary(result):
                     ctx.ui.output.line(line)
                 return runner.Result(result["status"])
 
-            return self._run_output(ctx, title, title, run, title)
+            return self._run_output(ctx, shown, title, run, title)
 
         self.work(f"{'dry run ' if dry else ''}{title}", action, self._run_ended, here="pipeline")
 
@@ -104,9 +108,9 @@ class Runs:
             for_board = next((r["board"] for r in boards.read if r["board"] and r["board"] == key), None)
         return command, variant, board, port, for_board
 
-    def _start(self, dry, extra=None, save=None, duration=None, duration_text=None):
+    def _start(self, dry, extra=None, save=None, duration=None, duration_text=None, tag=None):
         """Run (or dry run) what is highlighted; extra: the arguments after -- (None: there was no --); save,
-        duration: as --save and --duration (a dry run runs nothing, so it saves nothing)."""
+        duration: as --save and --duration (a dry run runs nothing, so it saves nothing); tag: as --tag."""
         found = self._highlighted()
         if found is None:
             self.notify("no command to run", severity="warning")
@@ -119,10 +123,12 @@ class Runs:
             name += f" for {for_board}"
 
         def action(ctx):
-            planned = actions.act_run.plan(ctx, command, variant, board, None, port, extra, for_board=for_board)
+            planned = actions.act_run.plan(ctx, command, variant, board, None, port, extra, tag=tag,
+                                           for_board=for_board)
             title = planned.label + (f" -- {shlex.join(extra)}".rstrip() if extra is not None else "")
             title += f" · {planned.target.describe()}" if planned.target else ""
             title += f" · for {for_board}" if for_board else ""
+            title += f" · tag {tag}" if tag else ""
             if dry:
                 data = actions.act_run.dry_run(ctx, planned)
                 for warning in data["warnings"]:
@@ -184,10 +190,10 @@ class Runs:
         return "~" + folder[len(home):] if folder.startswith(home + "/") else folder
 
     def action_run_options(self):
-        """R: the options of a run in a dialog (with those of the last time of the command or the script), then Run or
-        Dry run."""
+        """R: the options of a run in a dialog (with those of the last time of the command, the script or the
+        pipeline), then Run or Dry run."""
         if self.side == "pipelines":
-            self.notify("a pipeline has no options here: they are in its file", severity="warning")
+            self._pipeline_options()
             return
         if self.side == "scripts":
             row = self._script()
@@ -200,15 +206,31 @@ class Runs:
             return
         command = found[0]
         takes = self.ctx.project.commands[command].args
+        keeps = actions.act_archive.keeps(self.ctx.project.commands[command])
 
         def chosen(answer):
             if answer is not None:
                 self.last_options["run", command] = answer["fields"]
                 self._start(answer["how"] == "dry", answer["extra"], answer["save"], answer["duration"],
-                            answer["duration_text"])
+                            answer["duration_text"], answer["tag"])
 
         self.push_screen(OptionsScreen(f"run {command} with options", self._save_folder(),
-                                       self.last_options.get(("run", command)), takes), chosen)
+                                       self.last_options.get(("run", command)), takes, keeps=keeps), chosen)
+
+    def _pipeline_options(self):
+        """R on a pipeline: its tag and auto-archive, then Run or Dry run."""
+        name = self.query_one("#pipelines", Panel).current()
+        if name is None:
+            self.notify("no pipeline to run", severity="warning")
+            return
+
+        def chosen(answer):
+            if answer is not None:
+                self.last_options["pipeline", name] = answer["fields"]
+                self._run_pipeline(answer["how"] == "dry", answer["tag"], answer["auto_archive"])
+
+        self.push_screen(PipelineOptionsScreen(f"run pipeline {name} with options",
+                                               self.last_options.get(("pipeline", name))), chosen)
 
     def _monitored(self):
         """(board, port, what it is called) of the highlighted row: a board, with the port set for its monitor (port
