@@ -6,13 +6,15 @@ import pytest
 
 pytest.importorskip("textual")
 
+from textual.content import Content  # noqa: E402
 from textual.widgets import Checkbox, OptionList, TabbedContent  # noqa: E402
 
-from familiar.archive import store  # noqa: E402
+from familiar.archive import store, transfer  # noqa: E402
 from familiar.boards import inventory, ports, usb  # noqa: E402
 from familiar.cli.main import main  # noqa: E402
 from familiar.config import profiles  # noqa: E402
-from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen  # noqa: E402
+from familiar.history import board_history  # noqa: E402
+from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen, RemoveScreen  # noqa: E402
 from familiar.tui.panels import BoardsPanel, Panel  # noqa: E402
 from familiar.tui.ui import ChooseScreen  # noqa: E402
 
@@ -109,7 +111,7 @@ def test_b_shows_the_builds_and_the_runs_of_current_and_of_the_archive(open_ctx,
         assert found[0].startswith("nexus/small (3, ") and len(found) == 4  # a heading, then the newest first
         assert [line.split()[0] for line in found[1:]] == [of_run, broken, build]
         assert found[1].endswith(f"run {run}") and " v1 " in found[3] and "archived" in found[3]
-        assert rows(app, "current-runs")[1].startswith(f"{run}  ok  2 step(s)  1 build(s)  -  ")
+        assert rows(app, "current-runs")[1].startswith(f"  {run}  ok  2 step(s)  1 build(s)  -  ")  # not marked
         assert rows(app, "archive-runs") == [
             "no runs in the archive (familiar archive add run.ID copies one of current there)"]
         await pilot.press("escape")
@@ -203,6 +205,11 @@ def test_b_without_a_project_says_so(open_ctx, home):
     drive(open_ctx(), scenario)
 
 
+def title(panel):
+    """The title of a panel as text, without its markup."""
+    return Content.from_markup(panel.border_title).plain
+
+
 def ids(app, tab):
     return [cells[0] for cells in app.query_one(f"#builds-{tab}", Panel).rows()]
 
@@ -213,7 +220,7 @@ def test_the_panel_builds_shows_the_builds_of_current_in_its_tabs_and_b_goes_to_
     async def scenario(app, pilot):
         await until(pilot, lambda: ids(app, "all"))
         every = app.query_one("#builds-all", Panel)
-        assert every.headings() == ["── nexus/small (3) ──"] and str(every.border_title).endswith("Pipelines[/]")
+        assert every.headings() == ["── nexus/small (3) ──"] and title(every) == "All | Single | Pipelines"
         assert ids(app, "all") == [of_run, broken, build]  # the newest first
         [first, second, third] = every.rows()
         assert first[1:] == ["build", "ok", "-", "0.0 MiB", run] and second[1:4] == ["broken", "failed", "-"]
@@ -224,7 +231,7 @@ def test_the_panel_builds_shows_the_builds_of_current_in_its_tabs_and_b_goes_to_
         await pilot.press("B")
         await pilot.pause()
         assert [app.query_one(f"#builds-{t}").display for t in ("all", "single", "pipelines")] == [False, True, False]
-        assert "bold reverse @click=app.show_builds('single')" in str(every.border_title)
+        assert app.builds_side == "single"
         await pilot.press("B", "B")
         await pilot.pause()
         assert app.query_one("#builds-all").display and app.builds_side == "all"
@@ -243,29 +250,176 @@ def test_enter_on_a_build_of_the_panel_shows_what_it_holds(open_ctx, kept):
     drive(open_ctx(), scenario)
 
 
-def test_the_panel_builds_shows_the_builds_of_the_role_of_the_highlighted_board(open_ctx, kept, monkeypatch):
+def test_single_and_pipelines_show_the_builds_of_the_highlighted_board_not_of_its_role(open_ctx, kept, monkeypatch):
+    build, broken, of_run = (kept[key].name for key in ("build", "broken", "of_run"))
     monkeypatch.setattr(usb, "scan", lambda: [])
     monkeypatch.setattr(ports, "holders", lambda device: [])
     inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", "AA:BB:CC:00:00:01"),
                     "shelf": inventory.Board("shelf", "esp32c6-usb", "AA:BB:CC:00:00:02"),
                     "spare": inventory.Board("spare", "esp32c6-usb", "AA:BB:CC:00:00:03")})
-    profiles.set_role("default", "shelf", "node")
+    profiles.set_role("default", "spare", "nexus")  # the role of desk too: it does not choose the builds
+    board_history.add("run", "desk", command="broken", variant="small", kept=broken)  # kept by a run on desk
+    board_history.add("run", "desk", command="build", variant="small", build=build)  # flashed on desk
+    board_history.add("run", "shelf", command="build", variant="small", pipeline="check", kept=of_run)
 
     async def scenario(app, pilot):
         boards = app.query_one(BoardsPanel)
         every, single, runs = (app.query_one(f"#builds-{tab}", Panel) for tab in ("all", "single", "pipelines"))
-        await until(pilot, lambda: ids(app, "single"))
-        boards.choose("shelf")
-        await until(pilot, lambda: not ids(app, "single"))
-        assert single.note == "no builds of the role node in current outside the pipelines"
-        assert not ids(app, "pipelines")
-        assert str(single.border_title).endswith(" ── node") and str(runs.border_title).endswith(" ── node")
-        assert len(ids(app, "all")) == 3 and "node" not in str(every.border_title)  # All: every role
+        await until(pilot, lambda: boards.read)
         boards.choose("desk")
-        await until(pilot, lambda: len(ids(app, "single")) == 2)
-        assert str(single.border_title).endswith(" ── nexus") and ids(app, "pipelines")
-        boards.choose("spare")  # no role: every build, no role in the title
-        await until(pilot, lambda: str(single.border_title).endswith("Pipelines[/]"))
-        assert len(ids(app, "single")) == 2 and len(ids(app, "all")) == 3
+        await until(pilot, lambda: title(single).endswith(" ── desk"))
+        assert ids(app, "single") == [broken, build] and not ids(app, "pipelines")
+        assert runs.note == "no builds of desk (kept by a run on it, or flashed on it) of runs of pipelines in current"
+        assert len(ids(app, "all")) == 3 and title(every) == "All | Single | Pipelines"  # All: every build
+        boards.choose("shelf")
+        await until(pilot, lambda: ids(app, "pipelines") == [of_run])
+        assert not ids(app, "single") and title(runs).endswith(" ── shelf")
+        boards.choose("spare")
+        await until(pilot, lambda: title(single).endswith(" ── spare"))
+        assert not ids(app, "single") and not ids(app, "pipelines") and len(ids(app, "all")) == 3
+
+    drive(open_ctx(), scenario)
+
+
+def test_r_on_a_command_that_keeps_its_build_keeps_it_for_the_highlighted_board(open_ctx, kept, monkeypatch):
+    monkeypatch.setattr(usb, "scan", lambda: [])
+    monkeypatch.setattr(ports, "holders", lambda device: [])
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", "AA:BB:CC:00:00:01")})
+
+    async def scenario(app, pilot):
+        boards, single = app.query_one(BoardsPanel), app.query_one("#builds-single", Panel)
+        await until(pilot, lambda: boards.read)
+        boards.choose("desk")
+        app.query_one("#commands", Panel).choose("build")
+        await until(pilot, lambda: title(single).endswith(" ── desk")
+                    and app.query_one("#variants", Panel).current() == "small")
+        assert not ids(app, "single")
+        await pilot.press("r")
+        await until(pilot, lambda: len(ids(app, "single")) == 1)
+        [event] = [e for e in board_history.read()[0] if e["event"] == "built"]
+        assert (event["board"], event["command"], event["variant"], event["result"]) == ("desk", "build", "small", "ok")
+        assert ids(app, "single") == [event["kept"]] and len(ids(app, "all")) == 4
+
+    drive(open_ctx(), scenario)
+
+
+def archived(kept, key):
+    """Where the archive keeps the build kept[key]."""
+    return store.builds_dir(store.default_folder(), "Lab", "nexus", "small", store.ARCHIVE) / kept[key].name
+
+
+async def on_panel(app, pilot, *keys):
+    """The focus on the tab All of the panel Builds (the newest build highlighted: the one of the run), then keys."""
+    await until(pilot, lambda: ids(app, "all"))
+    app.query_one("#builds-all", Panel).query_one("DataTable").focus()
+    await pilot.press(*keys)
+
+
+def test_a_in_the_panel_copies_the_highlighted_build_and_not_a_build_of_a_run(open_ctx, kept):
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "a")
+        await until(pilot, lambda: any("is a build of the run" in text for text in app.notified))
+        await pilot.press("down", "a")  # broken
+        await until(pilot, lambda: "copied 1 build(s) to the archive, 0.0 MiB" in app.notified)
+        assert archived(kept, "broken").is_dir()
+        assert app.query_one("#builds-all", Panel).rows()[1][5] == "archived"
+
+    drive(open_ctx(), scenario)
+
+
+def test_space_marks_builds_and_delete_removes_them_after_a_yes(open_ctx, kept):
+    build, broken = kept["build"].name, kept["broken"].name
+
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "down", "space", "down", "space")
+        await until(pilot, lambda: ids(app, "all")[1:] == [f"● {broken}", f"● {build}"])
+        assert ids(app, "single") == [f"● {broken}", f"● {build}"]  # the same marks in every tab
+        await pilot.press("delete")
+        await until(pilot, lambda: isinstance(app.screen, RemoveScreen))
+        assert app.screen.question == "Remove these 2 build(s) from current (0.0 MiB)? This cannot be undone."
+        assert any(line.startswith(f"WARNING: {broken} is not in the archive: it goes for good")
+                   for line in app.screen.details) and app.screen.query("#copy")
+        await pilot.press("y")
+        await until(pilot, lambda: "removed 2 build(s) from current, 0.0 MiB" in app.notified)
+        assert not kept["build"].exists() and not kept["broken"].exists() and archived(kept, "build").is_dir()
+        await until(pilot, lambda: ids(app, "all") == [kept["of_run"].name])
+
+    drive(open_ctx(), scenario)
+
+
+def test_cancel_has_the_focus_and_removes_nothing(open_ctx, kept):
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "delete")
+        await until(pilot, lambda: isinstance(app.screen, RemoveScreen))
+        await pilot.press("enter")  # Cancel
+        await until(pilot, lambda: not isinstance(app.screen, RemoveScreen))
+        await pilot.pause()
+        assert kept["of_run"].is_dir() and not any(text.startswith("removed") for text in app.notified)
+
+    drive(open_ctx(), scenario)
+
+
+def test_copy_to_the_archive_first_copies_the_whole_run_then_removes_its_build(open_ctx, kept):
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "delete")  # the build of the run
+        await until(pilot, lambda: isinstance(app.screen, RemoveScreen))
+        app.screen.query_one("#copy").press()
+        await until(pilot, lambda: any(text.startswith("copied to the archive, then removed 1 build(s)")
+                                       for text in app.notified))
+        run = store.pipelines_dir(store.default_folder(), "Lab", "check", store.ARCHIVE) / kept["run"].name
+        assert (run / "builds" / "nexus" / "small" / kept["of_run"].name).is_dir() and not kept["of_run"].exists()
+
+    drive(open_ctx(), scenario)
+
+
+def test_when_the_copy_first_fails_nothing_is_removed(open_ctx, kept, monkeypatch):
+    def fails(*args):
+        raise store.ArchiveError("no space left")
+
+    monkeypatch.setattr(transfer, "copy", fails)
+
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "down", "delete")  # broken
+        await until(pilot, lambda: isinstance(app.screen, RemoveScreen))
+        app.screen.query_one("#copy").press()
+        await until(pilot, lambda: any("nothing was removed" in text for text in app.notified))
+        assert kept["broken"].is_dir() and not archived(kept, "broken").exists()
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_window_removes_the_last_copy_from_the_archive_with_a_warning(open_ctx, kept):
+    assert main(["archive", "remove", kept["build"].name, "--yes"]) == 0  # the copy in the archive is the last one
+
+    async def scenario(app, pilot):
+        await open_builds(app, pilot)
+        await pilot.press("right", "right")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "archive-builds")
+        await pilot.press("a")
+        await until(pilot, lambda: "in the archive already: a copies from current to the archive" in app.notified)
+        await pilot.press("delete")
+        await until(pilot, lambda: isinstance(app.screen, RemoveScreen))
+        assert not app.screen.query("#copy")
+        assert f"WARNING: {kept['build'].name} is the last copy (it is not in current): it goes for good" in \
+            app.screen.details
+        await pilot.press("y")
+        await until(pilot, lambda: "removed 1 build(s) from the archive, 0.0 MiB" in app.notified)
+        await until(pilot, lambda: tab_labels(app)[2] == "Archive builds (0)")
+        assert not archived(kept, "build").exists() and isinstance(app.screen, BuildsScreen)
+
+    drive(open_ctx(), scenario)
+
+
+def test_space_in_the_window_marks_a_run_and_a_copies_it(open_ctx, kept):
+    async def scenario(app, pilot):
+        await open_builds(app, pilot)
+        await pilot.press("right")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "current-runs")
+        await pilot.press("space")
+        await until(pilot, lambda: rows(app, "current-runs")[1].startswith(f"● {kept['run'].name}"))
+        await pilot.press("a")
+        await until(pilot, lambda: any(text.startswith("copied 1 run(s) to the archive") for text in app.notified))
+        await until(pilot, lambda: tab_labels(app)[3] == "Archive runs (1)")
+        assert rows(app, "current-runs")[1].startswith(f"  {kept['run'].name}")  # the marks go
 
     drive(open_ctx(), scenario)

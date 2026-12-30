@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
 """The builds and the runs of the pipelines kept in the archive (actions.act_archive): the rows of the panel Builds,
-their window, with current and the archive in tabs and one search for all, what one build or run holds, and the end
-of a log."""
+their window, with current and the archive in tabs and one search for all, what one build or run holds, the end of
+a log, and the question before they are removed. In the panel and in the window Space marks a row; a copies the
+marked ones (none: the highlighted one) to the archive, Delete removes them: the app does it."""
 
+from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
 from textual.widgets import Button, Checkbox, Input, OptionList, Static, TabbedContent, TabPane
@@ -11,20 +13,21 @@ from textual.widgets.option_list import Option
 from ... import actions
 from ...project import fill, pipeline
 from ..info import Drawing, InfoScreen, Row, Section
-from ..panels import SECTION
+from ..panels import SECTION, Panel
+from ..ui import ConfirmScreen
 
 # the tabs of the panel Builds (B: the next one): every build of current, those of their own, those of runs
 PANEL_TABS = ("all", "single", "pipelines")
 PANEL_COLUMNS = {"all": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
                  "single": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
                  "pipelines": ("Build", "Command", "Result", "Tag", "Size", "Run", "Copy")}
+MARK = "● "  # before the ID of a marked row (Space)
 
 
-
-def panel_rows(rows, tab):
+def panel_rows(rows, tab, marked=()):
     """The rows of a tab of the panel Builds: (the folder of the build, cells), under a heading for each role and
     variant. rows: of actions.act_archive.list_all, the newest first in each; Copy: archived when the archive has a
-    copy (in All: the run, for a build of a run)."""
+    copy (in All: the run, for a build of a run); marked: the folders of the marked ones."""
     chosen = [r for r in rows if tab == "all" or (r["run"] is None) == (tab == "single")]
     groups = {}
     for row in chosen:
@@ -36,7 +39,8 @@ def panel_rows(rows, tab):
         for r in entries:
             copy = "archived" if r["in_archive"] else "-"
             result = "build.json unreadable" if r["time"] is None else r["result"] or "-"
-            cells = [r["id"], r["command"] or "-", result, r["tag"] or "-", actions.act_output.mib(r["size"])]
+            ident = MARK + r["id"] if str(r["path"]) in marked else r["id"]
+            cells = [ident, r["command"] or "-", result, r["tag"] or "-", actions.act_output.mib(r["size"])]
             if tab == "pipelines":
                 cells += [r["run"], copy]
             else:
@@ -45,15 +49,45 @@ def panel_rows(rows, tab):
     return found
 
 
-def panel_note(tab, role):
-    """What a tab of the panel Builds says when it has no build (role: of the highlighted board, None: all; All
-    shows every role)."""
-    of = f" of the role {role}" if role else ""
+def panel_note(tab, board):
+    """What a tab of the panel Builds says when it has no build (board: the one highlighted, None: every build; All
+    shows every build)."""
+    of = f" of {board} (kept by a run on it, or flashed on it)" if board else ""
     if tab == "single":
         return f"no builds{of} in current outside the pipelines"
     if tab == "pipelines":
         return f"no builds{of} of runs of pipelines in current"
     return "no builds in current (a command keeps its build with archive_flash or archive_info)"
+
+
+class BuildsPanel(Panel):
+    """A tab of the panel Builds. Its keys work while its table has the focus; elsewhere a and Delete are of the
+    boards."""
+
+    BINDINGS = [Binding("space", "app.mark_build", "Mark", show=False),
+                Binding("a", "app.copy_builds", "Copy to the archive", show=False),
+                Binding("delete", "app.remove_builds", "Remove", show=False)]
+
+
+class RemoveScreen(ConfirmScreen):
+    """The question before builds or runs are removed: dismissed with "remove" (Remove, y), "copy" (Copy to the
+    archive first: only when copy is true) or None (Cancel, n, Esc; Cancel has the focus)."""
+
+    def __init__(self, question, details, source, copy):
+        super().__init__(question, details, source)
+        self.copy = copy
+
+    def buttons(self):
+        found = [Button("Cancel", id="no")]
+        if self.copy:
+            found.append(Button("Copy to the archive first", id="copy", variant="primary"))
+        return found + [Button("Remove", id="yes", variant="error")]
+
+    def on_button_pressed(self, event):
+        self.dismiss({"yes": "remove", "copy": "copy"}.get(event.button.id))
+
+    def action_answer(self, answer):
+        self.dismiss("remove" if answer else None)
 
 
 # the tabs of the window: the builds and the runs, of current and of the archive
@@ -177,9 +211,12 @@ class BuildsScreen(InfoScreen):
     """The builds and the runs of current and of the archive, a tab each, as archive list shows them. / goes to the
     search: it leaves the rows with that text (an ID, a role, the name of a board of the role, a variant, a tag, a
     pipeline) in every tab; only failed: the ones that did not end ok. Up and Down choose a row, Left and Right the
-    tab; Enter or a click calls opened(kind, row). data: {kind: rows}; boards: {role: [the boards that have it]}."""
+    tab; Enter or a click calls opened(kind, row). Space marks a row of a tab; a and Delete call act("copy" or
+    "remove", kind, rows): the marked rows of the tab shown, none: the highlighted one. data: {kind: rows}; boards:
+    {role: [the boards that have it]}."""
 
-    BINDINGS = [("slash", "search", "Search")]
+    BINDINGS = [("slash", "search", "Search"), Binding("space", "mark", "Mark"), ("a", "copy", "Copy to the archive"),
+                ("delete", "remove", "Remove")]
     DEFAULT_CSS = """
     BuildsScreen > Vertical { width: 130; }
     BuildsScreen OptionList { border: none; padding: 0; background: $surface; }
@@ -189,11 +226,12 @@ class BuildsScreen(InfoScreen):
     FRAME = InfoScreen.FRAME + 3  # the search
     FIRST = "#current-builds-list"
 
-    def __init__(self, title, data, boards, opened):
+    def __init__(self, title, data, boards, opened, act):
         super().__init__(title, ())
         self.tabs = True
-        self.data, self.boards, self.opened = data, boards, opened
+        self.data, self.boards, self.opened, self.act = data, boards, opened, act
         self.shown = {kind: list(data[kind]) for kind, _ in KINDS}
+        self.marked = {kind: set() for kind, _ in KINDS}  # the folders of the marked rows of each tab
 
     def compose(self):
         with Vertical():
@@ -210,8 +248,9 @@ class BuildsScreen(InfoScreen):
     def on_mount(self):  # the one of InfoScreen is called too: the focus
         self.show()
 
-    def show(self):
-        """The rows that the search and only failed leave; the titles of the tabs say how many."""
+    def show(self, keep=False):
+        """The rows that the search and only failed leave; the titles of the tabs say how many. keep: the highlighted
+        row stays where it is (a mark, the data read again)."""
         text = self.query_one("#search", Input).value.strip().casefold()
         failed = self.query_one("#failed", Checkbox).value
         for kind, label in KINDS:
@@ -219,11 +258,52 @@ class BuildsScreen(InfoScreen):
             self.shown[kind] = rows
             found = lines(kind, rows) if rows or not self.data[kind] else [("nothing found", None)]
             shown = self.query_one(f"#{kind}-list", OptionList)
+            before = shown.highlighted
             shown.clear_options()
-            shown.add_options([Option(Content(line), id=None if i is None else str(i), disabled=i is None)
-                               for line, i in found])  # Content: a tag may hold [ ]
-            shown.highlighted = next((n for n, (_, i) in enumerate(found) if i is not None), None)
+            shown.add_options([Option(Content(self._line(kind, rows, line, i)), id=None if i is None else str(i),
+                                      disabled=i is None) for line, i in found])  # Content: a tag may hold [ ]
+            if keep and before is not None and before < len(found) and found[before][1] is not None:
+                shown.highlighted = before
+            else:
+                shown.highlighted = next((n for n, (_, i) in enumerate(found) if i is not None), None)
             self.query_one(TabbedContent).get_tab(kind).label = f"{label} ({len(rows)})"
+
+    def _line(self, kind, rows, line, index):
+        if index is None:  # a heading
+            return line
+        return (MARK if str(rows[index]["path"]) in self.marked[kind] else "  ") + line
+
+    def reload(self, data):
+        """The data read again, after a copy or a removal: the marks go."""
+        self.data = data
+        self.marked = {kind: set() for kind, _ in KINDS}
+        self.show(keep=True)
+
+    def _highlighted(self):
+        """(the tab shown, its highlighted row or None)."""
+        kind, shown = self.query_one(TabbedContent).active, self._list()
+        if shown.highlighted is None:
+            return kind, None
+        option = shown.get_option_at_index(shown.highlighted)
+        return kind, None if option.id is None else self.shown[kind][int(option.id)]
+
+    def action_mark(self):
+        kind, row = self._highlighted()
+        if row is not None:
+            self.marked[kind] ^= {str(row["path"])}
+            self.show(keep=True)
+
+    def _chosen(self, what):
+        kind, row = self._highlighted()
+        marked = [r for r in self.data[kind] if str(r["path"]) in self.marked[kind]]
+        if marked or row is not None:
+            self.act(what, kind, marked or [row])
+
+    def action_copy(self):
+        self._chosen("copy")
+
+    def action_remove(self):
+        self._chosen("remove")
 
     def on_input_changed(self, event):
         self.show()

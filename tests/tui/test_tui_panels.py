@@ -289,8 +289,8 @@ def test_the_keys_are_in_tabs(open_ctx):
     async def scenario(app, pilot):
         await pilot.press("f1")
         await pilot.pause()
-        assert [s.title for s in app.screen.sections] == ["General", "Run", "Boards", "View", "Windows"]
-        assert len(app.screen.query("TabPane")) == 5
+        assert [s.title for s in app.screen.sections] == ["General", "Run", "Boards", "Builds", "View", "Windows"]
+        assert len(app.screen.query("TabPane")) == 6
 
     drive(open_ctx(), scenario)
 

@@ -34,16 +34,33 @@ def use(ctx, event, target, **values):
     """Around what works with the board of a pick.Target: written down when it ends, with how long it took. What is
     put in the dictionary given (result, exit_code) goes with it; an error is a failed one. A board that is not in the
     collection has no name, so no history."""
-    outcome = {"result": "failed"}
     if target is None or target.board is None:
-        yield outcome
+        yield {"result": "failed"}
         return
+    with _timed(ctx, event, target.board.name, role=target.role, **values) as outcome:
+        yield outcome
+
+
+@contextmanager
+def built(ctx, board, **values):
+    """Around a run that keeps a build for the board of the collection called board (--for, in the TUI the board
+    highlighted) and does not work on it: written down as built, as use does. board None: nothing."""
+    if board is None:
+        yield {"result": "failed"}
+        return
+    with _timed(ctx, "built", board, **values) as outcome:
+        yield outcome
+
+
+@contextmanager
+def _timed(ctx, event, board, **values):
+    """An event of board written down when what it is around ends, with how long it took and its outcome."""
+    outcome = {"result": "failed"}
     began, clock = journal.now(), time.monotonic()
     try:
         yield outcome
     finally:
-        add(ctx, event, target.board.name, time=began, role=target.role, seconds=round(time.monotonic() - clock),
-            **values, **outcome)
+        add(ctx, event, board, time=began, seconds=round(time.monotonic() - clock), **values, **outcome)
 
 
 def _read(ctx):
@@ -89,6 +106,17 @@ def latest(ctx, names):
     return found
 
 
+def builds_of(ctx, name):
+    """The IDs of the builds the board name has to do with: kept by a run on it or for it (built), or flashed on it
+    from the archive. For the panel Builds: a history that cannot be read is an empty one there."""
+    try:
+        events, _ = board_history.read(ctx.history_folder)
+    except OSError:
+        events = []
+    return {e[key] for e in board_history.of_board(events, name) if e["event"] in ("run", "built")
+            for key in ("build", "kept") if e[key]}
+
+
 def time_text(text):
     """The time of an event in the time of this computer."""
     return datetime.fromisoformat(text).astimezone().strftime("%Y-%m-%d %H:%M")
@@ -107,9 +135,11 @@ def run_text(run):
 
 def what(event):
     """What was done, in a few words."""
-    if event["event"] == "run":
+    if event["event"] in ("run", "built"):
         text = " ".join(part for part in (event["command"], event["variant"]) if part)
-        return f"{text}, build {event['build']}" if event["build"] else text
+        text += " for the board" if event["event"] == "built" else ""
+        text += f", build {event['build']}" if event["build"] else ""
+        return text + (f", kept {event['kept']}" if event["kept"] else "")
     if event["event"] == "renamed":
         return f"renamed from {event['old_name']}"
     if event["event"] == "role":

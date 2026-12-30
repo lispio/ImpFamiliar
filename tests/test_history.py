@@ -65,6 +65,13 @@ variant = "app"
 board = true
 needs = "image.bin"
 run = ["test", "-f", "{file}"]
+
+[[commands]]
+name = "make-on"
+variant = "app"
+board = true
+run = ["sh", "-c", "echo image > image.bin"]
+archive_flash = ["image.bin"]
 """
 
 
@@ -125,6 +132,57 @@ def test_archive_flash_on_a_board_writes_down_the_build(capfd, lab):
     assert kept["build"] == row["id"]
     code, out, err = cli(capfd, "board", "history", "desk")
     assert code == EXIT_OK and f"flash-file small, build {row['id']}" in out.splitlines()[0]  # the newest first
+
+
+def test_a_build_kept_by_a_run_on_a_board_is_written_down_and_is_a_build_of_the_board(open_ctx, capfd, lab):
+    assert cli(capfd, "run", "make", "small", "--yes")[0] == EXIT_OK  # not on a board: not of desk
+    assert cli(capfd, "run", "make-on", "small", "--yes")[0] == EXIT_OK
+    assert cli(capfd, "archive", "flash", "latest", "flash-file", "--yes")[0] == EXIT_OK
+    rows = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    on_board, made = (r["id"] for r in rows)  # the newest first
+    keeps, flashes = events()
+    assert (keeps["command"], keeps["kept"], keeps["build"]) == ("make-on", on_board, None)
+    assert (flashes["command"], flashes["kept"], flashes["build"]) == ("flash-file", None, on_board)
+    assert actions.act_history.what(keeps) == f"make-on small, kept {on_board}"
+    assert actions.act_history.builds_of(open_ctx(), "desk") == {on_board} and made != on_board
+    assert actions.act_history.builds_of(open_ctx(), "nobody") == set()
+
+
+def test_a_build_kept_for_a_board_is_written_down_as_built_and_is_a_build_of_the_board(open_ctx, capfd, lab):
+    assert cli(capfd, "run", "make", "small", "--for", "desk", "--yes")[0] == EXIT_OK
+    [row] = json.loads(cli(capfd, "--json", "archive", "list")[1])
+    [built] = events()
+    assert (built["event"], built["board"], built["command"], built["variant"]) == ("built", "desk", "make", "small")
+    assert (built["kept"], built["build"], built["result"], built["exit_code"]) == (row["id"], None, "ok", 0)
+    assert actions.act_history.what(built) == f"make small for the board, kept {row['id']}"
+    assert actions.act_history.builds_of(open_ctx(), "desk") == {row["id"]}
+    data = json.loads(cli(capfd, "--json", "run", "make", "small", "--for", "desk", "--dry-run")[1])
+    assert (data["for"], data["warnings"]) == ("desk", [])
+    assert len(events()) == 1  # a dry run writes nothing down
+
+
+@pytest.mark.parametrize("argv, message", [
+    (("make", "small", "--for", "nobody"), "no board 'nobody' in the collection"),
+    (("build", "--for", "desk"), "--for is for a command that keeps its build"),
+    (("make-on", "small", "--for", "desk"), "command 'make-on' works on a board"),
+])
+def test_for_is_only_for_a_board_of_the_collection_and_a_build_kept_without_a_board(capfd, lab, argv, message):
+    code, out, err = cli(capfd, "run", *argv, "--yes")
+    assert code == EXIT_USAGE and message in err and events() == []
+
+
+def test_a_build_for_a_board_without_its_role_is_a_warning(capfd, lab, home):
+    (home / "work" / "familiar.toml").write_text(LAB.replace('name = "small"\n', 'name = "small"\nrole = "nexus"\n', 1))
+    code, out, err = cli(capfd, "--json", "run", "make", "small", "--for", "desk", "--dry-run")
+    assert code == EXIT_OK, err
+    data = json.loads(out)
+    assert data["warnings"] == ["The build small is for nexus, the board desk has no role."]
+    profiles.ensure_default()
+    profiles.set_role("default", "desk", "hub")
+    data = json.loads(cli(capfd, "--json", "run", "make", "small", "--for", "desk", "--dry-run")[1])
+    assert data["warnings"] == ["The build small is for nexus, the board desk is hub."]
+    profiles.set_extra_roles("default", "desk", ["nexus"])  # an extra role only beside a role of the board
+    assert json.loads(cli(capfd, "--json", "run", "make", "small", "--for", "desk", "--dry-run")[1])["warnings"] == []
 
 
 def test_a_line_written_before_the_build_field_is_read_with_it_null(capfd, lab):

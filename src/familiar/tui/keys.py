@@ -21,7 +21,8 @@ KEYS = (  # a tab for each
                 "menu Project)"),
           ("B", "the next tab of the panel Builds (Shift+b; a click on its title too): All (every build in "
                 "current), Single (the builds of their own), Pipelines (the builds of runs); Single and Pipelines "
-                "show those of the role of the highlighted board, of every role for a board without one"),
+                "show those of the highlighted board of your collection: kept by a run on it, or flashed on it "
+                "from the archive (its history); every build when no such board is highlighted"),
           ("Up, Down", "the row before, the next row in a panel"),
           ("Tab", "the next item (Shift+Tab: the one before)"),
           ("Enter", "open a menu, choose an item; on a board, a command, a script, a pipeline or a build: its details "
@@ -57,6 +58,15 @@ KEYS = (  # a tab for each
           ("h", "the history of the highlighted board (also in its details): in this project, and full; of all the "
                 "boards, and of the pipelines: the menu Boards"),
           ("Delete", "remove the highlighted board from your collection (asks first)")),
+    _keys("Builds",
+          ("Space", "in the panel Builds (while it has the focus) and in the window Builds (b): mark the highlighted "
+                    "build or run, again Space: take the mark away (●); a and Delete work on the marked ones, none: "
+                    "on the highlighted one"),
+          ("a", "copy to the archive, each copy checked; one in the archive already is left out, a build of a run "
+                "goes with its run (familiar archive add RUN)"),
+          ("Delete", "remove from current, or from the archive (its tabs in the window); asks first, Cancel has the "
+                     "focus. In current, when one is not in the archive: Copy to the archive first, then it is "
+                     "removed; when a copy fails, nothing is removed")),
     _keys("View",
           ("0 to 9", "show a tab (a click on its name at the top too): 0 is Main, with the panels; a pipeline has a "
                      "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "

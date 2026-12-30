@@ -164,12 +164,13 @@ def run(ctx, args):
         _list(ctx, args.name, args.built)
         return
     planned = actions.act_run.plan(ctx, args.name, args.variant, args.board, args.role, args.port, args.rest,
-                                   args.extra, tag=args.tag)
+                                   args.extra, tag=args.tag, for_board=getattr(args, "for"))  # for: a word of Python
     if args.dry_run:
         data = actions.act_run.dry_run(ctx, planned)
         for warning in data["warnings"]:
             ctx.ui.notice(warning)
         board = f" (board: {data['board']})" if data["board"] else ""
+        board += f" (for: {data['for']})" if data["for"] else ""
         ctx.emit(data, "\n".join([f"in {data['workdir']}{board}:"] + [f"  {fill.show(s)}" for s in data["steps"]]))
         return
     duration = runner.parse_duration(args.duration) if args.duration is not None else None
@@ -630,6 +631,9 @@ COMMANDS = (
         Param("--dry-run", "show what would run, run nothing", type=bool),
         Param("--tag", "the tag of the build it keeps (a command with archive_flash or archive_info), e.g. v0.1.0; "
               "without it the build has none", metavar="TAG"),
+        Param("--for", "the board of the collection the build it keeps is for (a command with archive_flash or "
+              "archive_info that works on no board): in the history of the board, and in the panel Builds of the "
+              "TUI", metavar="BOARD"),
         *_OUTPUT_PARAMS,
         *_BOARD_PARAMS,
         Param("--yes", "answer yes: trust a new or changed configuration, and what the command does to a board "

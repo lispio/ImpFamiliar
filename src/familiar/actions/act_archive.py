@@ -516,15 +516,19 @@ def remove_warnings(rows, archived=False):
                       f"archive add {r['run'] or r['id']}" for r in rows if r["last_copy"]]
 
 
+def remove_question(rows, archived=False):
+    """The question before the builds and runs of plan_remove are removed."""
+    total = act_output.mib(sum(r["size"] for r in rows))
+    return f"Remove these {count_text(rows)} from {part_text(archived)} ({total})? This cannot be undone."
+
+
 def remove(ctx, rows, archived=False, yes=False):
     """Remove the builds of plan_remove from their part, after a yes (the list, its size and the warnings of the
     ones that go for good); a copy in the other part stays. A build that cannot be removed is said at the end, after
     the others; then FamiliarError."""
     where = part_text(archived)
-    total = act_output.mib(sum(r["size"] for r in rows))
     warnings = remove_warnings(rows, archived)
-    question = f"Remove these {count_text(rows)} from {where} ({total})? This cannot be undone."
-    if not ctx.ui.confirm(question, build_lines(rows) + warnings, yes):
+    if not ctx.ui.confirm(remove_question(rows, archived), build_lines(rows) + warnings, yes):
         ctx.log.info("not done: archive remove (the user said no)")
         raise FamiliarError("nothing was removed")
     failed = []
@@ -540,6 +544,24 @@ def remove(ctx, rows, archived=False, yes=False):
         raise FamiliarError(f"not removed from {where}: {'; '.join(failed)}; "
                             f"removed: {len(rows) - len(failed)} of {len(rows)}")
     return rows
+
+
+def copy_and_remove(ctx, rows):
+    """Remove the builds and runs of plan_remove from current, the user has said yes: those that are not in the
+    archive are copied there first (a build of a run: its whole run), each checked. When a copy fails, or is still
+    not there, nothing is removed (FamiliarError). The rows removed, as plan_remove gives them again."""
+    kept = list(dict.fromkeys(r["run"] or r["id"] for r in rows if r["last_copy"]))
+    try:
+        copies = plan_add(ctx, kept) if kept else []
+        if copies:
+            add(ctx, copies)
+    except FamiliarError as e:
+        raise FamiliarError(f"{e}; nothing was removed") from e
+    again = plan_remove(ctx, [r["id"] for r in rows])
+    missing = [r["id"] for r in again if r["last_copy"]]
+    if missing:
+        raise FamiliarError(f"not in the archive after the copy: {', '.join(missing)}; nothing was removed")
+    return remove(ctx, again, yes=True)
 
 
 def plan_tag(ctx, ident, tag):

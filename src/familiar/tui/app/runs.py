@@ -88,16 +88,21 @@ class Runs:
     # --- runs of a command, the monitor ------------------------------------------------------------------------------
 
     def _highlighted(self):
-        """(command, variant, board, port) as highlighted; the board only for a command that works on one."""
+        """(command, variant, board, port, for_board) as highlighted; the board only for a command that works on
+        one; for_board: for one that keeps its build and works on no board, the highlighted board of the collection
+        the build is for (familiar run --for), or None."""
         command = self.query_one("#commands", Panel).current()
         if command is None:
             return None
         variant = self.query_one("#variants", Panel).current()
-        board = port = None
-        if self.ctx.project.commands[command].board:
-            key = self.query_one(BoardsPanel).board()
+        board = port = for_board = None
+        found, boards = self.ctx.project.commands[command], self.query_one(BoardsPanel)
+        key = boards.board()
+        if found.board:
             board, port = (None, key) if is_port(key) else (key, None)
-        return command, variant, board, port
+        elif actions.act_archive.keeps(found):
+            for_board = next((r["board"] for r in boards.read if r["board"] and r["board"] == key), None)
+        return command, variant, board, port, for_board
 
     def _start(self, dry, extra=None, save=None, duration=None, duration_text=None):
         """Run (or dry run) what is highlighted; extra: the arguments after -- (None: there was no --); save,
@@ -106,18 +111,24 @@ class Runs:
         if found is None:
             self.notify("no command to run", severity="warning")
             return
-        command, variant, board, port = found
+        command, variant, board, port, for_board = found
         name = " ".join(x for x in ("dry run" if dry else "run", command, variant) if x)
         if board or port:
             name += f" on {board or port}"
+        if for_board:
+            name += f" for {for_board}"
 
         def action(ctx):
-            planned = actions.act_run.plan(ctx, command, variant, board, None, port, extra)
+            planned = actions.act_run.plan(ctx, command, variant, board, None, port, extra, for_board=for_board)
             title = planned.label + (f" -- {shlex.join(extra)}".rstrip() if extra is not None else "")
             title += f" · {planned.target.describe()}" if planned.target else ""
+            title += f" · for {for_board}" if for_board else ""
             if dry:
                 data = actions.act_run.dry_run(ctx, planned)
+                for warning in data["warnings"]:
+                    ctx.ui.notice(warning)
                 where = f" (board: {data['board']})" if data["board"] else ""
+                where += f" (for: {data['for']})" if data["for"] else ""
                 return self._dry_output(ctx, title, data["workdir"] + where, data["steps"])
             return self._run_output(ctx, title, planned.label,
                                  lambda: actions.act_run.run(ctx, planned, save, duration, duration_text))

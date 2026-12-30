@@ -5,6 +5,8 @@ import os
 from dataclasses import dataclass
 
 from ..archive import tags
+from ..boards import inventory
+from ..config import profiles
 from ..project import fill, model
 from ..common import paths, runner
 from ..common.errors import ConfigError, FamiliarError, UsageError
@@ -92,6 +94,8 @@ class Planned:
     build: object = None  # act_archive.Kept: the build of the archive it flashes ({file} is its copy), or None
     tag: str | None = None  # the tag of the build it keeps (--tag), or None
     tag_warnings: tuple = ()  # the tag is not a name git takes
+    for_board: str | None = None  # the board of the collection the build it keeps is for (--for), or None
+    for_warnings: tuple = ()  # the build is for a role the board does not have
 
 
 def _variant_for(ctx, proj, command, name):
@@ -116,11 +120,12 @@ def check_args(proj, command):
 
 
 def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=None, also_extra=False, build=None,
-         tag=None):
+         tag=None, for_board=None):
     """What a run of the command would run: the variant (asked for when several are ready), the board, every value
     filled in; extra: the arguments after -- (None: there was no --); also_extra: --extra; build: the build of the
     archive to flash (act_archive.Kept), whose variant it runs in, with its copy as {file}; tag: the tag of the build
-    it keeps (only a command that keeps one; "": none). Nothing runs yet."""
+    it keeps (only a command that keeps one; "": none); for_board: the board of the collection the build it keeps is
+    for (only a command that keeps one and works on no board). Nothing runs yet."""
     proj = act_config.need_project(ctx)
     command = act_output.command_of(proj, name)
     tag = tag or None
@@ -128,6 +133,16 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
         raise UsageError(f"--tag is for a command that keeps its build (archive_flash or archive_info); "
                          f"'{command.name}' keeps none")
     tag_warnings = tuple(tags.check(tag)) if tag else ()
+    for_board = for_board or None
+    if for_board is not None:
+        if build is not None or not act_archive.keeps(command):
+            raise UsageError(f"--for is for a command that keeps its build (archive_flash or archive_info); "
+                             f"'{command.name}' keeps none")
+        if command.board:
+            raise UsageError(f"command '{command.name}' works on a board: its build is of the board it runs on; "
+                             "give that one with --board")
+        if for_board not in inventory.load():
+            raise UsageError(f"no board '{for_board}' in the collection; see: familiar board list")
     if build is not None:
         variant = build.record.get("variant")
     chosen = _variant_for(ctx, proj, command, variant)
@@ -141,7 +156,19 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
     label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
     if build is not None:
         label += f" (build {build.id})"
-    return Planned(command, chosen, on_board, steps, label, shown, build, tag, tag_warnings)
+    for_warnings = _for_warnings(ctx, chosen, for_board) if for_board else ()
+    return Planned(command, chosen, on_board, steps, label, shown, build, tag, tag_warnings, for_board, for_warnings)
+
+
+def _for_warnings(ctx, variant, board):
+    """The build is for a role the board of --for does not have: said, as on a flash."""
+    build_role = variant.values.get("role") if variant else None
+    main, extra = profiles.roles(ctx.profile).get(board), profiles.extra_roles(ctx.profile).get(board, [])
+    if not build_role or build_role in (main, *extra):
+        return ()
+    has = f"is {main}" if main else "has no role"
+    return (f"The build {variant.name} is for {build_role}, the board {board} {has}"
+            f"{''.join(f' +{r}' for r in extra)}.",)
 
 
 def dry_run(ctx, planned):
@@ -151,8 +178,9 @@ def dry_run(ctx, planned):
     return {"command": planned.command.name, "variant": planned.variant.name if planned.variant else None,
             "workdir": str(ctx.project.workdir), "shell": planned.command.shell, "steps": planned.shown,
             "board": on_board.describe() if on_board else None, "build": kept.id if kept else None,
-            "file": str(kept.file) if kept else None, "tag": planned.tag,
-            "warnings": (list(kept.warnings) if kept else []) + list(planned.tag_warnings)}
+            "file": str(kept.file) if kept else None, "tag": planned.tag, "for": planned.for_board,
+            "warnings": (list(kept.warnings) if kept else []) + list(planned.tag_warnings)
+            + list(planned.for_warnings)}
 
 
 def _maker_hint(proj, path):
@@ -199,7 +227,7 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
     from_archive = list(kept.warnings) if kept else []
     for warning in from_archive:
         ctx.log.warning("archive: %s", warning)
-    for warning in planned.tag_warnings:  # a name only: said, not asked about
+    for warning in planned.tag_warnings + planned.for_warnings:  # said, not asked about: nothing touches a board
         ctx.ui.notice(warning)
         ctx.log.warning("archive: %s", warning)
     keep = kept is None and act_archive.keeps(command) and (
@@ -231,13 +259,15 @@ def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, p
                      ", from the archive" if kept else "")
         if kept:
             ctx.log.debug("archive: %s", kept.file)
-        with act_history.use(ctx, "run", on_board, command=command.name,
-                             variant=variant.name if variant else None, build=kept.id if kept else None,
-                             pipeline=pipeline) as outcome:
+        what = {"command": command.name, "variant": variant.name if variant else None,
+                "kept": build.name if build else None, "pipeline": pipeline}
+        with act_history.use(ctx, "run", on_board, build=kept.id if kept else None, **what) as outcome, \
+                act_history.built(ctx, planned.for_board if build else None, **what) as made:
             result = runner.run(steps, proj.workdir, command.shell, command.low_priority,
                                 act_archive.output(save_file, build, log), duration, ctx.ui.output, ctx.ui.stop,
                                 ctx.ui.direct)
             outcome.update(result=result.status, exit_code=result.code)
+            made.update(result=result.status, exit_code=result.code)
     finally:
         if save_file is not None:
             save_file.close()

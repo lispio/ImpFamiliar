@@ -15,7 +15,7 @@ from textual.widgets import Footer, Static
 
 from ... import actions
 from ...common.errors import FamiliarError
-from ..dialogs.builds import PANEL_COLUMNS, PANEL_TABS
+from ..dialogs.builds import PANEL_COLUMNS, PANEL_TABS, BuildsPanel
 from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS
@@ -33,7 +33,8 @@ from .tabs import Tabs
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (a zoom, another tab)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
-                 "remove_board", "next_panel", "board_history", "next_builds")
+                 "remove_board", "next_panel", "board_history", "next_builds", "mark_build", "copy_builds",
+                 "remove_builds")
 SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
 
 TAKE_WAIT_S = 5  # how long an action waits for a monitor to give its port up
@@ -105,6 +106,8 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
         self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
         self.kept_builds, self.builds_error = [], None  # the builds of current (actions.act_archive.list_all)
+        self.marked_builds = set()  # the folders of the builds marked in the panel Builds (Space)
+        self.board_builds = {}  # board -> the IDs of its builds (actions.act_history.builds_of), while the same
         self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
                                 # its options the last time, in this TUI only, never saved
 
@@ -119,7 +122,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
             with Vertical(id="left"):
                 yield BoardsPanel(id="boards")
                 for tab in PANEL_TABS:
-                    yield Panel("Builds", PANEL_COLUMNS[tab], id=f"builds-{tab}")
+                    yield BuildsPanel("Builds", PANEL_COLUMNS[tab], id=f"builds-{tab}")
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """The builds and the runs of the pipelines kept in the archive, for FamiliarApp: the panel Builds under the boards
-(All | Single | Pipelines, B), their window (b, the menu Project), what one of them holds, the end of its logs."""
+(All | Single | Pipelines, B), their window (b, the menu Project), what one of them holds, the end of its logs; a
+copy to the archive (a) and a removal (Delete) of the marked ones (Space), from the panel and from the window."""
 
 from textual.markup import escape
 
@@ -19,34 +20,39 @@ class Builds:
 
     def read_builds(self):
         """Read the builds of current again (F5, the end of a run); fill_builds shows them."""
+        self.board_builds = {}  # board -> the IDs of its builds, from its history: read again too
         try:
             self.kept_builds, self.builds_error = actions.act_archive.list_all(self.ctx), None
         except FamiliarError as e:  # no project: the panel of the commands has told it to the log
             self.kept_builds, self.builds_error = [], str(e)
 
     def fill_builds(self):
-        """The panel Builds: All, every build of current; Single and Pipelines, those of the role of the highlighted
-        board, of every role when it has none or no board is highlighted. Read once, filtered here: the cursor goes
-        over the boards quickly."""
+        """The panel Builds: All, every build of current; Single and Pipelines, those of the highlighted board of
+        the collection (kept by a run on it, or flashed on it: its history), every build when none is highlighted.
+        Read once, filtered here: the cursor goes over the boards quickly."""
         if not self.is_running:  # the app closes
             return
         boards = self.query_one(BoardsPanel)
         key = boards.board()
-        role = next((r["role"] for r in boards.read if (r["board"] or r["port"]) == key), None)
-        self._title_builds(role)
-        of_role = [r for r in self.kept_builds if role is None or r["role"] == role]
+        board = next((r["board"] for r in boards.read if r["board"] and r["board"] == key), None)
+        self._title_builds(board)
+        own = self.kept_builds
+        if board is not None:
+            if board not in self.board_builds:
+                self.board_builds[board] = actions.act_history.builds_of(self.ctx, board)
+            own = [r for r in self.kept_builds if r["id"] in self.board_builds[board]]
         for tab in builds.PANEL_TABS:
             panel = self.query_one(f"#builds-{tab}", Panel)
-            found = builds.panel_rows(self.kept_builds if tab == "all" else of_role, tab)
-            panel.show(found, self.builds_error or ("" if found else builds.panel_note(tab, role)))
+            found = builds.panel_rows(self.kept_builds if tab == "all" else own, tab, self.marked_builds)
+            panel.show(found, self.builds_error or ("" if found else builds.panel_note(tab, board)))
 
-    def _title_builds(self, role):
+    def _title_builds(self, board):
         """All | Single | Pipelines as the title of each, the one shown marked; Single and Pipelines end with the
-        role they show (nothing when they show every role)."""
+        board they show (nothing when they show every build)."""
         words = " | ".join(f"[{'bold reverse ' if which == self.builds_side else ''}@click=app.show_builds('{which}')]"
                            f"{which.title()}[/]" for which in builds.PANEL_TABS)
         for tab in builds.PANEL_TABS:
-            end = f" ── {escape(role)}" if role and tab != "all" else ""
+            end = f" ── {escape(board)}" if board and tab != "all" else ""
             self.query_one(f"#builds-{tab}", Panel).border_title = words + end
 
     def action_show_builds(self, tab):
@@ -67,16 +73,110 @@ class Builds:
         if row is not None:
             self._build_opened("current-builds", row)
 
+    def action_mark_build(self):
+        """Space in the panel Builds: mark the highlighted build, or take its mark away (in every tab)."""
+        key = self.query_one(f"#builds-{self.builds_side}", Panel).current()
+        if key is not None:
+            self.marked_builds ^= {key}
+            self.fill_builds()
+
+    def _panel_chosen(self):
+        """The marked builds of the panel; none: the highlighted one."""
+        marked = [r for r in self.kept_builds if str(r["path"]) in self.marked_builds]
+        key = self.query_one(f"#builds-{self.builds_side}", Panel).current()
+        return marked or [r for r in self.kept_builds if str(r["path"]) == key]
+
+    def action_copy_builds(self):
+        self._act_on_builds("copy", "current-builds", self._panel_chosen())
+
+    def action_remove_builds(self):
+        self._act_on_builds("remove", "current-builds", self._panel_chosen())
+
+    # --- a copy and a removal, from the panel and from the window ----------------------------------------------------
+
+    def _act_on_builds(self, what, kind, rows):
+        """a ("copy") or Delete ("remove") on rows of a tab of the window (kind), or of the panel (current-builds)."""
+        if not rows:
+            self.notify("no build is highlighted", severity="warning")
+            return
+        idents = [r["id"] for r in rows]
+        archived = kind.startswith("archive")
+        if what == "remove":
+            self._remove_builds(idents, archived)
+        elif archived:
+            self.notify("in the archive already: a copies from current to the archive", severity="warning")
+        else:
+            self._copy_builds(idents)
+
+    def _copy_builds(self, idents):
+        """familiar archive add: those in the archive already are said and left out; a copy that is not the file
+        kept asks first."""
+        def action(ctx):
+            rows = actions.act_archive.plan_add(ctx, idents)
+            return actions.act_archive.add(ctx, rows) if rows else []
+
+        def done(rows):
+            self._builds_changed(self._said(rows, "copied {} to the archive") if rows else "nothing to copy")
+
+        self.work("archive add", action, done)
+
+    def _remove_builds(self, idents, archived):
+        """familiar archive remove, after the question with the list, its size and the warnings; in current, when one
+        is not in the archive, Copy to the archive first: then nothing is removed if a copy fails."""
+        where = actions.act_archive.part_text(archived)
+
+        def asked(rows):
+            details = actions.act_archive.build_lines(rows) + actions.act_archive.remove_warnings(rows, archived)
+            copy = not archived and any(r["last_copy"] for r in rows)
+            screen = builds.RemoveScreen(actions.act_archive.remove_question(rows, archived), details,
+                                         "archive remove", copy)
+            self.push_screen(screen, lambda answer: answered(rows, answer))
+
+        def answered(rows, answer):
+            if answer == "copy":
+                self.work("archive remove", lambda ctx: actions.act_archive.copy_and_remove(ctx, rows),
+                          lambda done: self._builds_changed(
+                              self._said(done, "copied to the archive, then removed {} from current")))
+            elif answer == "remove":
+                self.work("archive remove", lambda ctx: actions.act_archive.remove(ctx, rows, archived, yes=True),
+                          lambda done: self._builds_changed(self._said(done, "removed {} from " + where)))
+            else:
+                self.ctx.log.info("not done: archive remove (the user said no)")
+
+        self.work("archive remove", lambda ctx: actions.act_archive.plan_remove(ctx, idents, archived), asked)
+
+    def _said(self, rows, text):
+        """text, {} in it: how many, then their size, as the command line says it: "copied 2 build(s) to the archive,
+        0.4 MiB"."""
+        total = actions.act_output.mib(sum(r["size"] for r in rows))
+        return f"{text.format(actions.act_archive.count_text(rows))}, {total}"
+
+    def _builds_changed(self, text):
+        """After a copy or a removal: the marks go, the panel and the window are read again."""
+        self.marked_builds = set()
+        self.notify(text)
+        self.refresh_panels()
+        screen = next((s for s in self.screen_stack if isinstance(s, builds.BuildsScreen)), None)
+        if screen is not None:
+            try:
+                screen.reload(self._builds_data(self.ctx))
+            except FamiliarError as e:
+                self._tell("builds", e)
+
     # --- the window Builds -------------------------------------------------------------------------------------------
 
+    def _builds_data(self, ctx):
+        """familiar archive list, and with --runs, of current and of the archive: {kind: rows}."""
+        return {"current-builds": actions.act_archive.list_all(ctx),
+                "current-runs": actions.act_archive.list_runs(ctx),
+                "archive-builds": actions.act_archive.list_all(ctx, archived=True),
+                "archive-runs": actions.act_archive.list_runs(ctx, archived=True)}
+
     def action_builds(self):
-        """familiar archive list, and with --runs, of current and of the archive, a tab each."""
+        """The builds and the runs of current and of the archive, a tab each."""
         ctx = self.ctx
         try:
-            data = {"current-builds": actions.act_archive.list_all(ctx),
-                    "current-runs": actions.act_archive.list_runs(ctx),
-                    "archive-builds": actions.act_archive.list_all(ctx, archived=True),
-                    "archive-runs": actions.act_archive.list_runs(ctx, archived=True)}
+            data = self._builds_data(ctx)
         except FamiliarError as e:
             self._tell("builds", e)
             return
@@ -84,7 +184,7 @@ class Builds:
         for board, role in profiles.roles(ctx.profile).items():
             boards.setdefault(role, []).append(board)
         title = f"builds of {actions.act_history.project_name(ctx)}"
-        self.push_screen(builds.BuildsScreen(title, data, boards, self._build_opened))
+        self.push_screen(builds.BuildsScreen(title, data, boards, self._build_opened, self._act_on_builds))
 
     def _build_opened(self, kind, row):
         """What a build or a run holds, in a window over the list; its button shows a log."""
