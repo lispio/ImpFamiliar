@@ -22,6 +22,7 @@ class PlannedStep:
     by_board: dict = None
     problem: str | None = None  # why it cannot run
     inner: object = None  # Planned, of a step that runs a pipeline
+    warnings: dict = None  # by board: {name: [warnings]}, the tools of the board and of the variant (not problems)
 
     @property
     def boards(self):
@@ -162,7 +163,9 @@ def _plan_on_boards(ctx, proj, step, collection, connected, roles, extra):
         except UsageError as e:
             problem = str(e)
     commands = {t.board.name: _commands(ctx, proj, step, t, shown=not ctx.debug) for t in targets}
-    return PlannedStep(step, [], targets, missing, commands, problem)
+    warnings = {t.board.name: act_board.tool_warnings(*_command(proj, step), t.board) if command else []
+                for t in targets}
+    return PlannedStep(step, [], targets, missing, commands, problem, warnings=warnings)
 
 
 def _step_data(step):
@@ -229,8 +232,8 @@ def dry_run(ctx, planned):
 
 def _planned_rows(planned):
     return [{**_step_data(p.step), "steps": p.commands,
-             "boards": [{"board": t.board.name, "port": t.port.device, "steps": p.by_board[t.board.name]}
-                        for t in p.targets],
+             "boards": [{"board": t.board.name, "port": t.port.device, "steps": p.by_board[t.board.name],
+                         "warnings": (p.warnings or {}).get(t.board.name, [])} for t in p.targets],
              "not_connected": list(p.missing), "problem": p.problem,
              "inner": _planned_rows(p.inner) if p.inner else None} for p in planned.steps]
 
@@ -261,6 +264,7 @@ def lines(data):
         for row in step["boards"]:
             found.append(f"{indent}     {row['board']}  {row['port']}")
             found += [f"{indent}       {fill.show(command)}" for command in row["steps"]]
+            found += [f"{indent}       warning: {warning}" for warning in row["warnings"]]
         found += [f"{indent}     {name}  not connected: skipped" for name in step["not_connected"]]
         if step["problem"] and not any(row["problem"] for row in step["inner"] or []):  # else it is under that one
             found.append(f"{indent}     problem: {step['problem']}")

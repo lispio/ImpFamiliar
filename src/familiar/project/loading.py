@@ -11,13 +11,15 @@ from ..boards import catalog
 from ..common.template import expand, placeholders
 from ..config import reading
 from ..config.schema import NAME
-from ..config.validate import fail, known, named
+from ..config.validate import fail, known, named, tool_names
 from . import card, pipeline
 from .fill import output_path, templates, variants_of
 from .model import BOARD_VALUES, BUILDS, BUILTINS, FILE, KEY, RESERVED, CommandDef, Project, Variant
 
 _COMMAND_KEYS = ("name", "help", "variant", "run", "steps", "shell", "low_priority", "endless", "output", "needs",
-                 "board", "interrupts", "args", "default_args", "group", "archive_flash", "archive_info", "role")
+                 "board", "interrupts", "args", "default_args", "group", "archive_flash", "archive_info", "role",
+                 "tools")
+PROGRAMMER = "programmer"  # of a variant: for familiar, not a value of the steps
 _PROJECT_KEYS = ("workdir", "name", "help", "notes", "pipelines")  # all of them strings
 
 
@@ -33,12 +35,14 @@ def _variants(path, data):
             fail(path, table, f"must be a list of entries: [[{table}]]")
         variants = {}
         for name, where, entry in named(path, table, entries, table):
+            entry = dict(entry)
+            programmer = tool_names(path, where, PROGRAMMER, entry.pop(PROGRAMMER, []), one=True)
             for key, value in entry.items():
                 if not KEY.fullmatch(key):
                     fail(path, where, f"invalid key '{key}': use lowercase letters, digits and _")
                 if not isinstance(value, str):
                     fail(path, where, f"{key} must be a string")
-            variants[name] = Variant(name, entry.get("help", ""), dict(entry))
+            variants[name] = Variant(name, entry.get("help", ""), entry, programmer)
         sets[set_name] = variants
     return sets
 
@@ -78,8 +82,10 @@ def read_commands(path, data, sets, names):
         variant = entry.get("variant")
         if variant is not None and variant not in sets:
             fail(path, where, f"no set of variants '{variant}' (see [[variants.{variant}]])")
-        if "interrupts" in entry and not entry.get("board"):
-            fail(path, where, "interrupts is for a command with board = true")
+        for key in ("interrupts", "tools"):
+            if key in entry and not entry.get("board"):
+                fail(path, where, f"{key} is for a command with board = true")
+        tools = tool_names(path, where, "tools", entry.get("tools", []))
         default_args = entry.get("default_args", [])
         if "default_args" in entry and not entry.get("args"):
             fail(path, where, "default_args is for a command with args = true")
@@ -95,7 +101,7 @@ def read_commands(path, data, sets, names):
                              entry.get("needs"), entry.get("board", False), entry.get("interrupts"),
                              entry.get("args", False), tuple(default_args), entry.get("group"),
                              tuple(entry.get("archive_flash", [])), tuple(entry.get("archive_info", [])),
-                             entry.get("role"))
+                             entry.get("role"), tools)
         for template in (command.output, command.needs, *command.archive_flash, *command.archive_info):
             if template and FILE in placeholders(template):
                 fail(path, where, "{file} is for the steps: not in output, needs, archive_flash or archive_info")
@@ -112,6 +118,8 @@ def read_commands(path, data, sets, names):
                     if board_values:
                         continue
                     fail(path, where, f"{{{key}}} is for the steps of a command with board = true")
+                if field == PROGRAMMER and set_name == variant:
+                    fail(path, where, f"{{{key}}}: programmer of a variant is for familiar, not a value of the steps")
                 if field and set_name == variant:
                     missing = [v.name for v in sets[variant].values() if field not in v.values]
                     if missing:

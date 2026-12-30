@@ -141,19 +141,25 @@ def _list(ctx, name, built_only=False):
         ctx.emit(rows, "\n".join(lines))
         return
     command, kind, rows = actions.act_run.variants(ctx, name, built_only)
+
+    def about(row):
+        """Its help, and when its build is flashed with none of the tools of the command: with what it is."""
+        unfit = "" if row["fits"] else f"({', '.join(row['programmer'])}: not with {', '.join(command.tools)})"
+        return " ".join(part for part in (row["help"], unfit) if part)
+
     if kind == "none":
         ctx.emit(rows, f"command '{name}' takes no variant")
     elif kind == "built":
         states = {r["name"]: f"built {r['built']}  {actions.act_output.mib(r['size'])}" if r["built"] else "-"
                   for r in rows}
         state_width = max((len(s) for s in states.values()), default=0)
-        text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", lambda r: r["help"])
+        text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", about)
         ctx.emit(rows, text or f"nothing built for '{command.name}'")
     elif kind == "ready":
-        text = _columns(rows, lambda r: f"made {r['made']}", lambda r: r["help"])
+        text = _columns(rows, lambda r: f"made {r['made']}", about)
         ctx.emit(rows, text or f"nothing ready for '{name}': it needs {command.needs}")
     else:
-        ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False))
+        ctx.emit(rows, _columns(rows, about, strip=False))
 
 
 def run(ctx, args):
@@ -401,10 +407,12 @@ def _note(row):
 
 
 def _role(row):
-    """", role node +nexus": the role, then the extra roles, each with a +."""
+    """", role node +nexus, tools west, jlink": the role, then the extra roles, each with a +; the tools of the
+    board, when it has them."""
+    tools = f", tools {', '.join(row['tools'])}" if row.get("tools") else ""
     if not row["role"]:
-        return ""
-    return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
+        return tools
+    return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"]) + tools
 
 
 def _last_run(row):
@@ -474,7 +482,7 @@ def board_types(ctx, args):
 
 
 def board_add(ctx, args):
-    data = actions.act_board.add(ctx, args.name, args.port, args.type, args.id)
+    data = actions.act_board.add(ctx, args.name, args.port, args.type, args.id, args.tools or ())
     ctx.emit(data, f"board '{data['name']}' added ({data['type']}); its role in this project: familiar board role "
                    f"{data['name']} ROLE")
 
@@ -531,6 +539,12 @@ def role_remove(ctx, args):
 def board_note(ctx, args):
     data = actions.act_board.set_note(ctx, args.name, args.note, args.clear)
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
+
+
+def board_tools(ctx, args):
+    data = actions.act_board.set_tools(ctx, args.name, args.tools or (), args.clear)
+    tools = f"tools {', '.join(data['tools'])}" if data["tools"] else "no tools: any command fits it"
+    ctx.emit(data, f"board '{data['name']}': {tools}")
 
 
 def board_port(ctx, args):
@@ -818,6 +832,8 @@ COMMANDS = (
         Param("--port", "its port (default: the only unknown board that presents itself)", metavar="PORT"),
         Param("--type", "its board type (default: the one that fits its USB IDs)", metavar="TYPE"),
         Param("--id", "its identifier, for a board that does not present itself", metavar="ID"),
+        Param("--tools", "a tool it is flashed and debugged with, e.g. jlink (repeat it for each)", many=True,
+              metavar="TOOL"),
     )),
     Command("board rename", "give a board of the collection a new name (its roles follow it)", board_rename, (
         Param("old", "the board", metavar="NAME"),
@@ -853,6 +869,12 @@ COMMANDS = (
         Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,
               metavar="NOTE"),
         Param("--clear", "take the note away", type=bool),
+    )),
+    Command("board tools", "the tools a board of the collection is flashed and debugged with (commands with tools "
+            "fit it only when it has them all)", board_tools, (
+        Param("name", "the board", metavar="NAME"),
+        Param("tools", "the tools, e.g. west jlink (they replace those it has)", many=True, metavar="TOOL"),
+        Param("--clear", "take its tools away: any command fits it", type=bool),
     )),
     Command("board port", "a port of a board with several: the one the monitor opens, your name for it", board_port, (
         Param("board", "the board", metavar="BOARD"),

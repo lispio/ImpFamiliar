@@ -378,7 +378,7 @@ def test_the_details_of_a_board_hide_its_id_without_debug(open_ctx, connected):
 def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connected):
     connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
     ctx = open_ctx()
-    assert actions.act_board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb"}
+    assert actions.act_board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb", "tools": []}
     assert inventory.load()["desk"].id == ESP_ID
     assert "board added: desk (esp32c6-usb)" in _log(ctx) and ESP_ID not in _log(ctx)  # no identifier without --debug
 

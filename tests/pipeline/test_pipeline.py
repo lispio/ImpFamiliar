@@ -68,8 +68,21 @@ def test_a_dry_run_as_json(capfd, lab):
     data = json.loads(cli(capfd, "--json", "pipeline", "run", "check", "--dry-run")[1])
     assert data["problems"] == [] and [s["kind"] for s in data["steps"]] == ["run", "run", "run", "monitor", "script"]
     assert data["steps"][2]["boards"] == [
-        {"board": "desk", "port": "/dev/ttyACM0", "steps": [["echo", "flash", "small", "/dev/ttyACM0"]]}]
+        {"board": "desk", "port": "/dev/ttyACM0", "steps": [["echo", "flash", "small", "/dev/ttyACM0"]],
+         "warnings": []}]
     assert data["steps"][2]["role"] == "node" and data["steps"][2]["not_connected"] == ["shelf"]
+
+
+def test_a_board_without_the_tools_of_a_step_is_a_warning_of_the_dry_run_not_a_problem(capfd, lab, home):
+    (home / "work" / "familiar.toml").write_text(LAB.replace("board = true\n", 'board = true\ntools = ["esptool"]\n'))
+    collection = inventory.load()
+    collection["desk"] = replace(collection["desk"], tools=("jlink",))
+    inventory.save(collection)
+    data = json.loads(cli(capfd, "--json", "pipeline", "run", "check", "--dry-run")[1])
+    assert data["problems"] == []
+    assert data["steps"][2]["boards"][0]["warnings"] == ["This board uses jlink; flash needs esptool."]
+    out = cli(capfd, "pipeline", "run", "check", "--dry-run")[1]
+    assert "       warning: This board uses jlink; flash needs esptool." in out.splitlines()
 
 
 def test_the_details_need_no_board(open_ctx, lab):

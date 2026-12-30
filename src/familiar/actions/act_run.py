@@ -18,7 +18,7 @@ OTHER = "other"  # the group of the commands without one, when others have one
 
 def _row(proj, command):
     return {"name": command.name, "help": command.help, "variant": command.variant, "group": command.group,
-            "board": command.board, "role": command.role, "args": command.args,
+            "board": command.board, "role": command.role, "tools": list(command.tools), "args": command.args,
             "paths": [{"name": name, "path": str(proj.paths[name]), "from": proj.paths_from[name],
                        "exists": proj.paths[name].is_dir()} for name in fill.paths_used(proj, command)]}
 
@@ -60,13 +60,19 @@ def _built_rows(proj, command, built_only):
             continue
         rows.append({"name": variant.name, "help": variant.help,
                      "built": act_output.time_text(path.lstat().st_mtime) if built else None,
-                     "size": paths.size(path) if built else None})
+                     "size": paths.size(path) if built else None, **_tools(command, variant)})
     return rows
+
+
+def _tools(command, variant):
+    """programmer: the tools the build of the variant is flashed with; fits: one of them is a tool of the command."""
+    return {"programmer": list(variant.programmer), "fits": fill.fits_variant(command, variant)}
 
 
 def variants(ctx, name, built_only=False):
     """The variants of a command, as (command, kind, rows). kind: "none" (it takes no variant), "built" (it makes
-    an output: built time and size, or None), "ready" (it needs a file: the variants where it is there) or "all"."""
+    an output: built time and size, or None), "ready" (it needs a file: the variants where it is there) or "all".
+    Every row has programmer and fits (_tools)."""
     proj = act_config.need_project(ctx)
     command = act_output.command_of(proj, name)
     if built_only and command.output is None:
@@ -76,9 +82,10 @@ def variants(ctx, name, built_only=False):
     if command.output is not None and command.needs is None:
         return command, "built", _built_rows(proj, command, built_only)
     if command.needs is not None:
-        return command, "ready", [{"name": v.name, "help": v.help, "made": act_output.time_text(made)}
-                                  for v, made in fill.ready(proj, command)]
-    return command, "all", [{"name": v.name, "help": v.help} for v in proj.variants[command.variant].values()]
+        return command, "ready", [{"name": v.name, "help": v.help, "made": act_output.time_text(made),
+                                   **_tools(command, v)} for v, made in fill.ready(proj, command)]
+    return command, "all", [{"name": v.name, "help": v.help, **_tools(command, v)}
+                            for v in proj.variants[command.variant].values()]
 
 
 @dataclass(frozen=True)
@@ -207,7 +214,7 @@ def warnings_of(ctx, command, variant, on_board):
         extra = "".join(f" +{r}" for r in on_board.extra_roles)
         has = f"is {on_board.main}" if on_board.main else "has no role"
         warnings.append(f"{_built(command, variant)} is for {build_role}, this board {has}{extra}.")
-    return warnings
+    return warnings + act_board.tool_warnings(command, variant, on_board.board)
 
 
 def run(ctx, planned, save=None, duration=None, duration_text=None, yes=False, pipeline=None, run_folder=None,
