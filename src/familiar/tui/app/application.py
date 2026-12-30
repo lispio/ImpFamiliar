@@ -34,7 +34,7 @@ from .tabs import Tabs
 # the actions on the highlighted rows of the panels: not while the panels are hidden (a zoom, another tab)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
                  "remove_board", "next_panel", "board_history", "next_builds", "mark_build", "copy_builds",
-                 "remove_builds")
+                 "remove_builds", "tag_build", "flash_build")
 SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
 
 TAKE_WAIT_S = 5  # how long an action waits for a monitor to give its port up

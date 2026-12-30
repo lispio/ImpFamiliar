@@ -2,23 +2,25 @@
 """The TUI: the builds and the runs of the pipelines kept in the archive, in the panel Builds and in their window,
 what one of them holds, its log. Needs [tui]."""
 
+import json
+
 import pytest
 
 pytest.importorskip("textual")
 
 from textual.content import Content  # noqa: E402
-from textual.widgets import Checkbox, OptionList, TabbedContent  # noqa: E402
+from textual.widgets import Checkbox, Input, OptionList, TabbedContent  # noqa: E402
 
 from familiar.archive import store, transfer  # noqa: E402
 from familiar.boards import inventory, ports, usb  # noqa: E402
 from familiar.cli.main import main  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.history import board_history  # noqa: E402
-from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen, RemoveScreen  # noqa: E402
+from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen, RemoveScreen, TagScreen  # noqa: E402
 from familiar.tui.panels import BoardsPanel, Panel  # noqa: E402
 from familiar.tui.ui import ChooseScreen  # noqa: E402
 
-from tui_helpers import drive, from_menu, until  # noqa: E402
+from tui_helpers import drive, ended, from_menu, until  # noqa: E402
 
 PROJECT = """\
 [familiar]
@@ -47,6 +49,18 @@ archive_flash = ["out/image.bin"]
 [[commands]]
 name = "test"
 run = ["echo", "tested"]
+
+[[commands]]
+name = "install"
+variant = "app"
+needs = "out/image.bin"
+run = ["cat", "{file}"]
+
+[[commands]]
+name = "verify"
+variant = "app"
+needs = "out/image.bin"
+run = ["test", "-f", "{file}"]
 """
 
 PIPELINES = """\
@@ -421,5 +435,99 @@ def test_space_in_the_window_marks_a_run_and_a_copies_it(open_ctx, kept):
         await until(pilot, lambda: any(text.startswith("copied 1 run(s) to the archive") for text in app.notified))
         await until(pilot, lambda: tab_labels(app)[3] == "Archive runs (1)")
         assert rows(app, "current-runs")[1].startswith(f"  {kept['run'].name}")  # the marks go
+
+    drive(open_ctx(), scenario)
+
+
+def test_t_tags_the_highlighted_build_and_an_empty_tag_takes_it_away(open_ctx, kept):
+    of_run, build = kept["of_run"].name, kept["build"].name
+
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "t")  # the build of the run
+        await until(pilot, lambda: isinstance(app.screen, TagScreen))
+        assert app.screen.query_one(Input).value == ""
+        await pilot.press(*"v2", "enter")
+        await until(pilot, lambda: f"tagged {of_run} v2 (was none) in current" in app.notified)
+        await until(pilot, lambda: app.query_one("#builds-all", Panel).rows()[0][3] == "v2")
+        await pilot.press("down", "down", "t")  # build: v1, in current and in the archive
+        await until(pilot, lambda: isinstance(app.screen, TagScreen))
+        assert app.screen.query_one(Input).value == "v1"
+        app.screen.query_one(Input).value = ""
+        await pilot.press("enter")
+        await until(pilot, lambda: f"took the tag away from {build} (was v1) in current and the archive"
+                    in app.notified)
+        assert json.loads((archived(kept, "build") / "build.json").read_text())["tag"] is None
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_tag_with_a_control_character_is_refused_and_changes_nothing(open_ctx, kept):
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "t")
+        await until(pilot, lambda: isinstance(app.screen, TagScreen))
+        app.screen.query_one(Input).value = "v\x072"
+        await pilot.press("enter")
+        await until(pilot, lambda: any("a tag cannot hold a control character" in text for text in app.notified))
+        assert json.loads((kept["of_run"] / "build.json").read_text())["tag"] is None
+
+    drive(open_ctx(), scenario)
+
+
+def test_t_and_f_on_a_run_say_what_they_are_for_and_work_on_the_highlighted_build_only(open_ctx, kept):
+    async def scenario(app, pilot):
+        await open_builds(app, pilot)
+        await pilot.press("right")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "current-runs")
+        await pilot.press("t")
+        await until(pilot, lambda: any("is a run of a pipeline: archive tag is for a build" in text
+                                       for text in app.notified))
+        await pilot.press("f")
+        await until(pilot, lambda: "f flashes a build: choose one of the builds of the run" in app.notified)
+        await pilot.press("left")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "current-builds")
+        await pilot.press("space", "t")
+        await until(pilot, lambda: isinstance(app.screen, TagScreen))
+        assert "t tags the highlighted build, not the marked ones" in app.notified
+
+    drive(open_ctx(), scenario)
+
+
+def test_f_flashes_the_highlighted_build_with_the_command_chosen(open_ctx, kept):
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "f")  # the build of the run
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        assert app.screen.options == ["install", "verify"]  # the commands with needs and {file}
+        await pilot.press("enter")
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and tab.lines()[0] == "image"  # the copy kept, as {file}
+        assert f"build {kept['of_run'].name}" in tab.title_text
+
+    drive(open_ctx(), scenario)
+
+
+def test_f_in_the_window_flashes_a_build_of_the_archive_and_closes_the_window(open_ctx, kept):
+    async def scenario(app, pilot):
+        await open_builds(app, pilot)
+        await pilot.press("right", "right")
+        await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "archive-builds")
+        await pilot.press("f")
+        await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
+        await pilot.press("down", "enter")  # verify
+        tab = await ended(pilot, app)
+        assert tab.state == "ok" and not isinstance(app.screen, BuildsScreen)
+        assert f"build {kept['build'].name}" in tab.title_text
+
+    drive(open_ctx(), scenario)
+
+
+def test_f_says_when_no_command_can_flash_the_build(open_ctx, kept):
+    record = json.loads((kept["broken"] / "build.json").read_text())
+    (kept["broken"] / "build.json").write_text(json.dumps(dict(record, flash=[])))  # no copy of image.bin
+
+    async def scenario(app, pilot):
+        await on_panel(app, pilot, "down", "f")  # broken
+        await until(pilot, lambda: any(text.startswith(f"no command can flash build {kept['broken'].name}")
+                                       for text in app.notified))
+        assert not isinstance(app.screen, ChooseScreen)
 
     drive(open_ctx(), scenario)

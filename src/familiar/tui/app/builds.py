@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The builds and the runs of the pipelines kept in the archive, for FamiliarApp: the panel Builds under the boards
 (All | Single | Pipelines, B), their window (b, the menu Project), what one of them holds, the end of its logs; a
-copy to the archive (a) and a removal (Delete) of the marked ones (Space), from the panel and from the window."""
+copy to the archive (a) and a removal (Delete) of the marked ones (Space), the tag (t) of a build and its flash (f),
+from the panel and from the window."""
 
 from textual.markup import escape
 
@@ -9,7 +10,7 @@ from ... import actions
 from ...common.errors import FamiliarError
 from ...config import profiles
 from ..dialogs import builds
-from ..panels import BoardsPanel, Panel
+from ..panels import BoardsPanel, Panel, is_port
 from ..ui import ChooseScreen
 
 
@@ -92,12 +93,32 @@ class Builds:
     def action_remove_builds(self):
         self._act_on_builds("remove", "current-builds", self._panel_chosen())
 
-    # --- a copy and a removal, from the panel and from the window ----------------------------------------------------
+    def _panel_one(self, what):
+        """t or f in the panel Builds: the highlighted build only, as in the window."""
+        key = self.query_one(f"#builds-{self.builds_side}", Panel).current()
+        if self.marked_builds:
+            self.notify(builds.ONE_ONLY[what])
+        self._act_on_builds(what, "current-builds", [r for r in self.kept_builds if str(r["path"]) == key])
+
+    def action_tag_build(self):
+        self._panel_one("tag")
+
+    def action_flash_build(self):
+        self._panel_one("flash")
+
+    # --- a copy, a removal, a tag and a flash, from the panel and from the window ------------------------------------
 
     def _act_on_builds(self, what, kind, rows):
-        """a ("copy") or Delete ("remove") on rows of a tab of the window (kind), or of the panel (current-builds)."""
+        """a ("copy") or Delete ("remove") on rows of a tab of the window (kind), or of the panel (current-builds); t
+        ("tag") and f ("flash") on the one row given."""
         if not rows:
             self.notify("no build is highlighted", severity="warning")
+            return
+        if what == "tag":
+            self._tag_build(kind, rows[0])
+            return
+        if what == "flash":
+            self._flash_build(kind, rows[0])
             return
         idents = [r["id"] for r in rows]
         archived = kind.startswith("archive")
@@ -144,6 +165,65 @@ class Builds:
                 self.ctx.log.info("not done: archive remove (the user said no)")
 
         self.work("archive remove", lambda ctx: actions.act_archive.plan_remove(ctx, idents, archived), asked)
+
+    def _tag_build(self, kind, row):
+        """familiar archive tag: the tag asked for in a dialog, with the one the build has; its warnings said, not
+        asked about. A run gets its tag when it runs: plan_tag says so, before any dialog."""
+        def action(ctx, tag):
+            rows, warnings = actions.act_archive.plan_tag(ctx, row["id"], tag)
+            for warning in warnings:
+                ctx.ui.notice(warning)
+            if rows:
+                actions.act_archive.tag(ctx, rows, tag)
+            return rows
+
+        def answered(tag):
+            if tag is not None:
+                self.work("archive tag", lambda ctx: action(ctx, tag),
+                          lambda rows: rows and self._builds_changed(actions.act_archive.tag_text(rows, tag, True)))
+
+        if kind.endswith("runs"):
+            self.work("archive tag", lambda ctx: actions.act_archive.plan_tag(ctx, row["id"], None), lambda _: None)
+            return
+        self.push_screen(builds.TagScreen(row["id"], row["tag"] or ""), answered)
+
+    def _flash_build(self, kind, row):
+        """familiar archive flash ID COMMAND: the command of those that can flash the build (asked when several can),
+        on the highlighted board, as r runs one; the window Builds closes, the output is in a tile of Main."""
+        if kind.endswith("runs"):
+            self.notify("f flashes a build: choose one of the builds of the run", severity="warning")
+            return
+
+        def found(names):
+            if not names:
+                self.notify(f"no command can flash build {row['id']}: it needs needs = \"...\" and {{file}} in its "
+                            "steps, and the build a copy of that file (familiar archive info)", severity="warning")
+            elif len(names) == 1:
+                self._flash_with(row, names[0])
+            else:
+                self.push_screen(ChooseScreen(f"Flash {row['id']} with", names),
+                                 lambda index: None if index is None else self._flash_with(row, names[index]))
+
+        self.work("archive flash", lambda ctx: actions.act_archive.flash_commands(ctx, row["path"]), found)
+
+    def _flash_with(self, row, command):
+        """The build flashed with the command: the same questions first as with archive flash."""
+        while isinstance(self.screen, builds.BuildsScreen):
+            self.pop_screen()
+        board = port = None
+        if self.ctx.project.commands[command].board:
+            key = self.query_one(BoardsPanel).board()
+            board, port = (None, key) if is_port(key) else (key, None)
+        name = f"flash {row['id']} with {command}" + (f" on {board or port}" if board or port else "")
+
+        def action(ctx):
+            kept = actions.act_archive.choose(ctx, row["id"], command, row["variant"])
+            planned = actions.act_run.plan(ctx, command, board_name=board, port=port, build=kept)
+            title = f"{planned.label} · build {kept.id}"
+            title += f" · {planned.target.describe()}" if planned.target else ""
+            return self._run_output(ctx, title, planned.label, lambda: actions.act_run.run(ctx, planned))
+
+        self.work(name, action, self._run_ended, here=command)
 
     def _said(self, rows, text):
         """text, {} in it: how many, then their size, as the command line says it: "copied 2 build(s) to the archive,

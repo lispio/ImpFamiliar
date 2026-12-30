@@ -430,6 +430,21 @@ def test_a_build_that_does_not_fit_the_command_is_refused(capfd, lab, open_ctx):
         choose(ctx, small.name, "install")
 
 
+def test_the_commands_that_can_flash_a_build_are_those_choose_takes(capfd, lab, open_ctx):
+    for argv in (("build", "small"), ("broken",)):
+        cli(capfd, "run", *argv)
+    [small], [broken] = kept("sensor", "small"), kept(None, None)
+    ctx = open_ctx()
+    flash_commands = actions.act_archive.flash_commands
+    assert flash_commands(ctx, small) == ["install"]  # needs and {file}; plain and build cannot flash
+    assert flash_commands(ctx, broken) == []  # no variant: not a build of install
+    _edit_record(small, flash=[])  # no copy of image.bin
+    assert flash_commands(ctx, small) == []
+    (small / "build.json").write_text("{")
+    with pytest.raises(UsageError, match=f"build {small.name}: its build.json cannot be read"):
+        flash_commands(ctx, small)
+
+
 def test_a_failed_build_or_a_changed_copy_is_a_warning_and_the_user_decides(capfd, lab, home, open_ctx):
     cli(capfd, "run", "build", "small")
     [build] = kept("sensor", "small")

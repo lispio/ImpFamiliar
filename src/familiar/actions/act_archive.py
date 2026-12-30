@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """familiar archive: the builds of the commands with archive_flash or archive_info, kept after every run
 (familiar.archive), what is kept where (familiar archive info), the builds kept (familiar archive list), a build
-flashed (familiar archive flash), builds copied to the archive (familiar archive add) and removed (familiar archive
-remove), the tag of a build changed (familiar archive tag)."""
+flashed (familiar archive flash; the commands that can flash one), builds copied to the archive (familiar archive
+add) and removed (familiar archive remove), the tag of a build changed (familiar archive tag)."""
 
 import fnmatch
 import os
@@ -562,6 +562,19 @@ def copy_and_remove(ctx, rows):
     if missing:
         raise FamiliarError(f"not in the archive after the copy: {', '.join(missing)}; nothing was removed")
     return remove(ctx, again, yes=True)
+
+
+def flash_commands(ctx, path):
+    """The names of the commands that can flash the build in this folder (choose): they have needs and use {file},
+    the build is of a variant of theirs and holds the copy of the file they need; in the order of the project. A
+    build.json that cannot be read is an error."""
+    proj = act_config.need_project(ctx)
+    record = store.record(path)
+    if record is None:
+        raise UsageError(f"build {path.name}: its build.json cannot be read")
+    return [command.name for command in proj.commands.values()
+            if flashes(command) and _fits(proj, command, record)
+            and _copy_of(record, _needed_name(proj, command, record))]
 
 
 def plan_tag(ctx, ident, tag):

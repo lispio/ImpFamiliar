@@ -66,7 +66,12 @@ KEYS = (  # a tab for each
                 "goes with its run (familiar archive add RUN)"),
           ("Delete", "remove from current, or from the archive (its tabs in the window); asks first, Cancel has the "
                      "focus. In current, when one is not in the archive: Copy to the archive first, then it is "
-                     "removed; when a copy fails, nothing is removed")),
+                     "removed; when a copy fails, nothing is removed"),
+          ("t", "the tag of the highlighted build, in current and in the archive (empty: the tag is taken away); a "
+                "tag of [archive] keep copies the build to the archive. A run gets its tag when it runs"),
+          ("f", "flash the highlighted build, from current or the archive, on the highlighted board, with a command "
+                "that can (needs and {file}; asked when several can); the questions before are those of familiar "
+                "archive flash, the output is in a tile of Main")),
     _keys("View",
           ("0 to 9", "show a tab (a click on its name at the top too): 0 is Main, with the panels; a pipeline has a "
                      "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "

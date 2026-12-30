@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """The builds and the runs of the pipelines kept in the archive (actions.act_archive): the rows of the panel Builds,
 their window, with current and the archive in tabs and one search for all, what one build or run holds, the end of
-a log, and the question before they are removed. In the panel and in the window Space marks a row; a copies the
-marked ones (none: the highlighted one) to the archive, Delete removes them: the app does it."""
+a log, the question before they are removed and the tag of a build. In the panel and in the window Space marks a
+row; a copies the marked ones (none: the highlighted one) to the archive, Delete removes them, t tags the
+highlighted build, f flashes it: the app does it."""
 
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -15,6 +16,7 @@ from ...project import fill, pipeline
 from ..info import Drawing, InfoScreen, Row, Section
 from ..panels import SECTION, Panel
 from ..ui import ConfirmScreen
+from .common import Dialog
 
 # the tabs of the panel Builds (B: the next one): every build of current, those of their own, those of runs
 PANEL_TABS = ("all", "single", "pipelines")
@@ -62,11 +64,45 @@ def panel_note(tab, board):
 
 class BuildsPanel(Panel):
     """A tab of the panel Builds. Its keys work while its table has the focus; elsewhere a and Delete are of the
-    boards."""
+    boards, t of the tiles."""
 
     BINDINGS = [Binding("space", "app.mark_build", "Mark", show=False),
                 Binding("a", "app.copy_builds", "Copy to the archive", show=False),
-                Binding("delete", "app.remove_builds", "Remove", show=False)]
+                Binding("delete", "app.remove_builds", "Remove", show=False),
+                Binding("t", "app.tag_build", "Tag", show=False),
+                Binding("f", "app.flash_build", "Flash", show=False)]
+
+
+# t and f work on one build, as archive tag and archive flash do: said when some are marked
+ONE_ONLY = {"tag": "t tags the highlighted build, not the marked ones",
+            "flash": "f flashes the highlighted build, not the marked ones"}
+
+
+class TagScreen(Dialog):
+    """The tag of a build: dismissed with it (Enter, Save; "": the tag taken away), or None (Esc, Cancel). The tag
+    is checked by actions.act_archive.plan_tag, as familiar archive tag checks it."""
+
+    def __init__(self, ident, tag):
+        super().__init__()
+        self.ident, self.old = ident, tag
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"Tag of {self.ident}", classes="title", markup=False)
+            yield Input(self.old, placeholder="e.g. v1.2")
+            yield Static("empty: the tag is taken away", classes="hint", markup=False)
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self.dismiss(self.query_one(Input).value.strip())
+
+    def on_button_pressed(self, event):
+        self.dismiss(self.query_one(Input).value.strip() if event.button.id == "save" else None)
 
 
 class RemoveScreen(ConfirmScreen):
@@ -212,11 +248,11 @@ class BuildsScreen(InfoScreen):
     search: it leaves the rows with that text (an ID, a role, the name of a board of the role, a variant, a tag, a
     pipeline) in every tab; only failed: the ones that did not end ok. Up and Down choose a row, Left and Right the
     tab; Enter or a click calls opened(kind, row). Space marks a row of a tab; a and Delete call act("copy" or
-    "remove", kind, rows): the marked rows of the tab shown, none: the highlighted one. data: {kind: rows}; boards:
-    {role: [the boards that have it]}."""
+    "remove", kind, rows): the marked rows of the tab shown, none: the highlighted one; t and f call act("tag" or
+    "flash", kind, [the highlighted row]). data: {kind: rows}; boards: {role: [the boards that have it]}."""
 
     BINDINGS = [("slash", "search", "Search"), Binding("space", "mark", "Mark"), ("a", "copy", "Copy to the archive"),
-                ("delete", "remove", "Remove")]
+                ("delete", "remove", "Remove"), ("t", "tag", "Tag"), ("f", "flash", "Flash")]
     DEFAULT_CSS = """
     BuildsScreen > Vertical { width: 130; }
     BuildsScreen OptionList { border: none; padding: 0; background: $surface; }
@@ -304,6 +340,18 @@ class BuildsScreen(InfoScreen):
 
     def action_remove(self):
         self._chosen("remove")
+
+    def _one(self, what):
+        kind, row = self._highlighted()
+        if self.marked[kind]:
+            self.app.notify(ONE_ONLY[what])
+        self.act(what, kind, [row] if row is not None else [])
+
+    def action_tag(self):
+        self._one("tag")
+
+    def action_flash(self):
+        self._one("flash")
 
     def on_input_changed(self, event):
         self.show()
