@@ -91,8 +91,10 @@ The same boards, commands and pipelines are in the TUI (`familiar tui`), where s
 
 - **Many boards at once:** monitors, builds and flashing next to each other, in tiles and tabs of the TUI.
 - **Pipelines:** steps one after another or at once, with a history of how each run ended.
-- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports, two
-  cables or no serial port is still one board.
+- **Builds kept:** the files to flash and what a build was made from, with a tag if you like; the last ones in
+  current, those you keep for good in the archive, and one of them flashed again later, also from the TUI.
+- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports,
+  two cables or no serial port is still one board.
 - **A monitor that waits:** it can go on when the board is back, in the same file.
 - **What is what:** the card of the project, the library of boards and modules, the history of each board.
 - **Nothing interrupts a board without your yes:** a flash, a restart, reading the identifier.
@@ -129,6 +131,7 @@ An example configuration, for the Zephyr samples on a Seeed XIAO ESP32-C6:
 | add a board, give it a role | [Boards](doc/getting-started.md#9-boards) |
 | watch a board and save what it writes | [The monitor](doc/getting-started.md#the-monitor) |
 | test, build and flash with one command | [Pipelines](doc/getting-started.md#pipelines) |
+| keep a build and flash it again later | [Keeping the builds](doc/getting-started.md#keeping-the-builds-the-archive) |
 | work in a window, learn the keys | [The TUI](doc/getting-started.md#10-the-tui) |
 | use familiar in my own scripts | [Exit codes and JSON output](doc/getting-started.md#12-exit-codes-and-json-output) |
 | solve a problem | [Common problems](doc/getting-started.md#13-common-problems) |

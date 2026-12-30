@@ -8,9 +8,9 @@ pytest.importorskip("textual")
 
 from textual.widgets import DataTable, Input, Static  # noqa: E402
 
-from familiar import boards  # noqa: E402
+from familiar.boards import inventory, usb  # noqa: E402
 from familiar.config import profiles, trust  # noqa: E402
-from familiar.tui.dialogs.common import OptionsScreen  # noqa: E402
+from familiar.tui.dialogs.common import OptionsScreen, PipelineOptionsScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, tilde  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.panels import script_rows  # noqa: E402
@@ -93,7 +93,7 @@ def test_r_and_big_r_run_the_highlighted_script_and_d_shows_what_would_run(open_
 
 
 def test_square_brackets_are_shown_as_they_are_in_the_panels_and_the_titles(open_ctx, scripts):
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID, "[old] [/] cable")})
 
     async def scenario(app, pilot):
         assert panel(app, "boards").rows()[0][4] == "[old] [/] cable"
@@ -321,8 +321,8 @@ def two_boards(pipelines, lab):
     """desk and shelf connected, both with the role nexus, and pipelines that work on them at once: "both" (a command,
     then another one), "lanes" (two other pipelines side by side) and "wait" (it lasts)."""
     lab.append(ESP2)
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
-                 "shelf": boards.Board("shelf", "esp32c6-usb", ESP2.serial)})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID),
+                    "shelf": inventory.Board("shelf", "esp32c6-usb", ESP2.serial)})
     profiles.set_role("default", "shelf", "nexus")
     path = pipelines / "familiar.toml"
     path.write_text(path.read_text() + """
@@ -423,7 +423,7 @@ def test_d_shows_what_a_pipeline_would_run_and_its_problems(open_ctx, pipelines,
         tab = await ended(pilot, app)
         assert tab.title_text == "dry run: pipeline watch" and tab.state == "ok"
         assert any("desk  /dev/ttyACM0" in line for line in tab.lines())
-        monkeypatch.setattr(boards, "scan", lambda: [])
+        monkeypatch.setattr(usb, "scan", lambda: [])
         await pilot.press("d")
         await until(pilot, lambda: shown_tab(app) is not tab)
         tab = await ended(pilot, app)
@@ -446,12 +446,15 @@ def test_a_pipeline_on_a_board_asks_once_and_a_no_runs_nothing(open_ctx, pipelin
     drive(open_ctx(), scenario)
 
 
-def test_big_r_says_that_the_options_are_in_the_file(open_ctx, pipelines):
+def test_big_r_on_a_pipeline_asks_for_its_tag_and_auto_archive_and_esc_runs_nothing(open_ctx, pipelines):
     async def scenario(app, pilot):
         await to_pipelines(app, pilot, "good")
         await pilot.press("R")
-        await pilot.pause()
-        assert any("they are in its file" in m for m in app.notified) and len(app.screen_stack) == 1
+        await until(pilot, lambda: isinstance(app.screen, PipelineOptionsScreen))
+        assert app.screen.query("#tag") and app.screen.query("#auto_archive")
+        await pilot.press("escape")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        assert not app.outputs
 
     drive(open_ctx(), scenario)
 

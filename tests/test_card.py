@@ -7,9 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from familiar import project
-from familiar.project import card
-from familiar.cli import main
+from familiar.project import card, loading
+from familiar.cli.main import main
 from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE, ConfigError
 
 HEAD = '[familiar]\nformat = "v1"\n'
@@ -65,7 +64,7 @@ def error_of(home, text):
     path = home / "work" / "familiar.toml"
     path.write_text(HEAD + text)
     with pytest.raises(ConfigError) as e:
-        project.load(path)
+        loading.load(path)
     return str(e.value)
 
 
@@ -208,5 +207,5 @@ def test_the_files_may_change_without_a_new_question_about_trust(capfd, lab):
 @pytest.mark.parametrize("folder, name", [("zephyr-samples", "Zephyr samples"), ("zephyr-boards", "Zephyr boards")])
 def test_the_examples_are_valid_and_their_cards_complete(folder, name):
     path = Path(__file__).parent.parent / "examples" / folder / "familiar.toml"
-    proj = project.load(path)  # its pipelines too
+    proj = loading.load(path)  # its pipelines too
     assert proj.card.name == name and card.problems(proj) == []

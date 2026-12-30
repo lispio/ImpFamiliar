@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The tabs and their tiles, for FamiliarApp: a new output, what is shown, the zoom, what the keys do with a tile and
-a tab (close, move, rename)."""
+"""The tabs and their tiles, for FamiliarApp: a new output (in Main, or with [tui] outputs = "tabs" in a tab for each
+command), a view in its window or in a tab ([tui] views_in_tab), what is shown, the zoom, what the keys do with a tile
+and a tab (close, move, rename)."""
 
+from ... import actions
+from ...common.errors import FamiliarError
 from ..dialogs.common import TabNameScreen
 from ..menu import TopBar
 from ..output import Output, TabOutput, Tile
@@ -24,19 +27,27 @@ class Tabs:
         """The Output of the tile chosen in the tab shown, or None."""
         return self.tab.selected
 
-    async def _new_output(self, ui, title, tab_name=None):
+    async def _new_output(self, ui, title, tab_name=None, group=None):
         """A new Output of the action of ui, chosen in its tab: the one made for tab_name (a new one if there is none),
-        or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile."""
+        or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile. With
+        the outputs in tabs, one without tab_name goes to the tab of its group (the command and its variant; None:
+        the title), and the user stays where they are: its dot says what happens there."""
         self.outputs_made += 1
         output = Output(self.outputs_made, title, ui)
         tab = self.tabs[0]
-        if tab_name is not None:
-            tab = (next((t for t in self.tabs if t.made_for == tab_name), None) or self._new_tab(tab_name, tab_name)
-                   or tab)  # no number left: Main
+        own = tab_name is None and self.outputs_in_tabs
+        name = tab_name if tab_name is not None else (group or title) if own else None
+        if name is not None:
+            found = (next((t for t in self.tabs if t.made_for == name and t.view is None), None)
+                     or self._new_tab(name, name))
+            if found is None and own:
+                self.notify("no tab is left (0 to 9): the output is in Main", severity="warning")
+            tab = found or tab  # no number left: Main
         tab.outputs.append(output)
         tab.selected = output
         ui.output = TabOutput(self, output)
-        if self.tab in (tab, self.tabs[0]):
+        away = own and tab is not self.tabs[0]
+        if self.tab is tab or (self.tab is self.tabs[0] and not away):
             await self._show_tab(tab)
         self._show_tabs()
         return ui.output
@@ -72,9 +83,13 @@ class Tabs:
         if tab is not self.tab:
             self.zoomed = False
         self.tab, tab.alert = tab, False
-        if not tab.tiles.is_attached:
-            await self.query_one("#outputs").mount(tab.tiles)
-        await tab.tiles.fill(tab.outputs)
+        if tab.view is not None:
+            if not tab.view.is_attached:
+                await self.query_one("#outputs").mount(tab.view)
+        else:
+            if not tab.tiles.is_attached:
+                await self.query_one("#outputs").mount(tab.tiles)
+            await tab.tiles.fill(tab.outputs)
         self._arrange()
         self._show_tabs()
 
@@ -86,9 +101,11 @@ class Tabs:
             self.before_hide = self.focused
         back = panels.display is False and not hide
         panels.display = not hide
-        self.query_one("#outputs").display = bool(self.tab.outputs)
+        self.query_one("#outputs").display = bool(self.tab.outputs) or self.tab.view is not None
         for tab in self.tabs:
             tab.tiles.display = tab is self.tab
+            if tab.view is not None:
+                tab.view.display = tab is self.tab
         self.tab.tiles.alone = self.selected if self.zoomed else None
         self.tab.tiles.place()
         if self.selected is not None:
@@ -96,9 +113,76 @@ class Tabs:
             tile = self.tab.tiles.tile(self.selected)
             if hide and tile is not None:
                 tile.focus_log()  # the arrows and Page Up scroll it
+        if hide and self.tab.view is not None:
+            self.tab.view.focus_first()
         if back and self.before_hide is not None and self.before_hide.is_attached:
             self.before_hide.focus()
         self.refresh_bindings()
+
+    # --- a view in its window or in a tab ----------------------------------------------------------------------------
+
+    async def open_view(self, name, view, window):
+        """A view (familiar.tui.view) of this name: in a tab of its own when [tui] views_in_tab has it and no window
+        is open (a tab would be under it), else window() over the panels. A tab of this view that is open already
+        shows it instead of the one of before (its data read again); with no number left: the window."""
+        if name not in self.views_in_tab or len(self.screen_stack) > 1:
+            self.push_screen(window())
+            return
+        made_for = f"view {name}"
+        tab = next((t for t in self.tabs if t.made_for == made_for), None)
+        if tab is None:
+            tab = self._new_tab(view.title_text, made_for)
+            if tab is None:
+                self.notify("no tab is left (0 to 9): it opens in a window", severity="warning")
+                self.push_screen(window())
+                return
+        elif tab.view is not None:
+            await tab.view.remove()
+        tab.name, tab.view = view.title_text, view
+        view.add_class("in-tab")
+        await self._show_tab(tab)
+
+    async def close_view(self, view):
+        """Close: the window of the view, or its tab (then Main is shown, if it was shown)."""
+        tab = next((t for t in self.tabs if t.view is view), None)
+        if tab is None:
+            view.screen.dismiss(None)
+            return
+        shown = tab is self.tab
+        self.tabs.remove(tab)
+        await view.remove()
+        if shown:
+            await self._show_tab(self.tabs[0])
+        else:
+            self._show_tabs()
+
+    def keep_view_in_tab(self, name, on):
+        """The box "always open in a new tab" of a view: kept in the user configuration ([tui] views_in_tab)."""
+        try:
+            self.views_in_tab = actions.act_config.set_view_in_tab(self.ctx, name, on, self.views_in_tab)
+        except FamiliarError as e:
+            self._tell("settings", e)
+            return
+        self.notify(f"{name}: from now on it opens in a tab of its own (config.toml: [tui] views_in_tab)" if on else
+                    f"{name}: from now on it opens in a window")
+
+    def views_open(self):
+        """The tabs that show a view."""
+        return [tab for tab in self.tabs if tab.view is not None]
+
+    def action_outputs_in_tabs(self):
+        """The menu View: a new output in a tab of its own (one for each command), or in Main again; kept in the user
+        configuration ([tui] outputs) for the next time too."""
+        where = "main" if self.outputs_in_tabs else "tabs"
+        try:
+            actions.act_config.set_outputs(self.ctx, where)
+        except FamiliarError as e:
+            self._tell("settings", e)
+            return
+        self.outputs_in_tabs = where == "tabs"
+        self.notify("a new output opens in a tab of its own, one for each command (config.toml: [tui] outputs = "
+                    '"tabs")' if self.outputs_in_tabs else "a new output opens in Main again (config.toml: [tui] "
+                    "outputs taken away)")
 
     def _show_tabs(self):
         if not self.is_running:  # the end of an action while the app closes: the bar may be gone
@@ -144,6 +228,9 @@ class Tabs:
     # --- what the keys do with a tile and a tab ----------------------------------------------------------------------
 
     async def action_close_output(self):
+        if self.tab.view is not None:  # x on a tab with a view: the view goes, and its tab
+            await self.close_view(self.tab.view)
+            return
         output = self.selected
         if output is None:
             return
@@ -181,7 +268,7 @@ class Tabs:
         if output is None:
             self.notify("no output to move", severity="warning")
             return
-        others = [tab for tab in self.tabs if tab is not source]
+        others = [tab for tab in self.tabs if tab is not source and tab.view is None]  # a view has no tiles
 
         async def move(target):
             target.outputs.append(output)

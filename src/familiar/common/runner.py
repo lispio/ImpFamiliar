@@ -50,6 +50,28 @@ def parse_duration(text):
     return int(m[1]) * _UNITS[m[2]]
 
 
+class Both:
+    """Several save files as one (the file of --save, build.log, the log of a step): what is written goes to each;
+    their owners close them."""
+
+    def __init__(self, *files):
+        self.files = files
+
+    def write(self, data):
+        for f in self.files:
+            f.write(data)
+
+    def flush(self):
+        for f in self.files:
+            f.flush()
+
+
+def both(*files):
+    """The save file the output goes to: None when none is given, the one given, or Both of them."""
+    given = [f for f in files if f is not None]
+    return None if not given else given[0] if len(given) == 1 else Both(*given)
+
+
 def open_save_file(path):
     """A new file readable only by the user; an existing file is never overwritten."""
     try:

@@ -6,110 +6,128 @@ The package `familiar.actions`.
 .. automodule:: familiar.actions
 ```
 
-## actions.board
+## actions.act_archive
 
 ```{eval-rst}
-.. automodule:: familiar.actions.board
+.. automodule:: familiar.actions.act_archive
 ```
 
-## actions.command
+## actions.act_board
 
 ```{eval-rst}
-.. automodule:: familiar.actions.command
+.. automodule:: familiar.actions.act_board
 ```
 
-## actions.config
+## actions.act_command
 
 ```{eval-rst}
-.. automodule:: familiar.actions.config
+.. automodule:: familiar.actions.act_command
 ```
 
-## actions.doctor
+## actions.act_config
 
 ```{eval-rst}
-.. automodule:: familiar.actions.doctor
+.. automodule:: familiar.actions.act_config
 ```
 
-## actions.history
+## actions.act_doctor
 
 ```{eval-rst}
-.. automodule:: familiar.actions.history
+.. automodule:: familiar.actions.act_doctor
 ```
 
-## actions.library
+## actions.act_history
 
 ```{eval-rst}
-.. automodule:: familiar.actions.library
+.. automodule:: familiar.actions.act_history
 ```
 
-## actions.monitor
+## actions.act_library
 
 ```{eval-rst}
-.. automodule:: familiar.actions.monitor
+.. automodule:: familiar.actions.act_library
 ```
 
-## actions.output
+## actions.act_monitor
 
 ```{eval-rst}
-.. automodule:: familiar.actions.output
+.. automodule:: familiar.actions.act_monitor
 ```
 
-## actions.pipeline
+## actions.act_output
 
 ```{eval-rst}
-.. automodule:: familiar.actions.pipeline
+.. automodule:: familiar.actions.act_output
 ```
 
-### actions.pipeline.planning
+## actions.act_pipeline
 
 ```{eval-rst}
-.. automodule:: familiar.actions.pipeline.planning
+.. automodule:: familiar.actions.act_pipeline
 ```
 
-### actions.pipeline.execution
+### actions.act_pipeline.listing
 
 ```{eval-rst}
-.. automodule:: familiar.actions.pipeline.execution
+.. automodule:: familiar.actions.act_pipeline.listing
 ```
 
-## actions.pipeline_history
+### actions.act_pipeline.planning
 
 ```{eval-rst}
-.. automodule:: familiar.actions.pipeline_history
+.. automodule:: familiar.actions.act_pipeline.planning
 ```
 
-## actions.profile
+### actions.act_pipeline.execution
 
 ```{eval-rst}
-.. automodule:: familiar.actions.profile
+.. automodule:: familiar.actions.act_pipeline.execution
 ```
 
-## actions.project
+## actions.act_pipeline_archive
 
 ```{eval-rst}
-.. automodule:: familiar.actions.project
+.. automodule:: familiar.actions.act_pipeline_archive
 ```
 
-## actions.role
+## actions.act_pipeline_history
 
 ```{eval-rst}
-.. automodule:: familiar.actions.role
+.. automodule:: familiar.actions.act_pipeline_history
 ```
 
-## actions.run
+## actions.act_profile
 
 ```{eval-rst}
-.. automodule:: familiar.actions.run
+.. automodule:: familiar.actions.act_profile
 ```
 
-## actions.running
+## actions.act_project
 
 ```{eval-rst}
-.. automodule:: familiar.actions.running
+.. automodule:: familiar.actions.act_project
 ```
 
-## actions.script
+## actions.act_role
 
 ```{eval-rst}
-.. automodule:: familiar.actions.script
+.. automodule:: familiar.actions.act_role
+```
+
+## actions.act_run
+
+```{eval-rst}
+.. automodule:: familiar.actions.act_run
+```
+
+## actions.act_running
+
+```{eval-rst}
+.. automodule:: familiar.actions.act_running
+```
+
+## actions.act_script
+
+```{eval-rst}
+.. automodule:: familiar.actions.act_script
 ```

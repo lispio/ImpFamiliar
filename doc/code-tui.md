@@ -6,10 +6,22 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 .. automodule:: familiar.tui
 ```
 
+## tui.start
+
+```{eval-rst}
+.. automodule:: familiar.tui.start
+```
+
 ## tui.app
 
 ```{eval-rst}
 .. automodule:: familiar.tui.app
+```
+
+### tui.app.application
+
+```{eval-rst}
+.. automodule:: familiar.tui.app.application
 ```
 
 ### tui.app.details
@@ -22,6 +34,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 
 ```{eval-rst}
 .. automodule:: familiar.tui.app.boards
+```
+
+### tui.app.builds
+
+```{eval-rst}
+.. automodule:: familiar.tui.app.builds
 ```
 
 ### tui.app.project
@@ -70,6 +88,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 
 ```{eval-rst}
 .. automodule:: familiar.tui.dialogs.library
+```
+
+### tui.dialogs.builds
+
+```{eval-rst}
+.. automodule:: familiar.tui.dialogs.builds
 ```
 
 ### tui.dialogs.paths
@@ -136,6 +160,12 @@ The package `familiar.tui`: the view in a window, `familiar tui`.
 
 ```{eval-rst}
 .. automodule:: familiar.tui.ui
+```
+
+## tui.view
+
+```{eval-rst}
+.. automodule:: familiar.tui.view
 ```
 
 ## tui.window

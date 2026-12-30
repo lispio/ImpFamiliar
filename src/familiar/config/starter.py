@@ -6,7 +6,7 @@ A comment starts with "# ", an example with "#" alone: without that "#" the exam
 (the tests check both).
 """
 
-from .. import config
+from ..config import writing
 
 TEXT = '''\
 # The project configuration of ImpFamiliar: what this project can do, the same for everyone who works on it. Keep it in
@@ -129,4 +129,4 @@ def text(name):
     """The file for a project of this name."""
     if not name.strip() or not name.isprintable():  # the name of the folder "/", or one that cannot be shown
         name = "my project"
-    return TEXT.replace("@NAME@", config.toml_string(name))
+    return TEXT.replace("@NAME@", writing.toml_string(name))

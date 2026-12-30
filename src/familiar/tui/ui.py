@@ -51,8 +51,11 @@ class ConfirmScreen(Window):
                     yield Static("\n".join(self.details), markup=False)
             yield Static(self.question, classes="question", markup=False)
             with Horizontal():
-                yield Button("No", id="no")
-                yield Button("Yes", id="yes", variant="warning")
+                yield from self.buttons()
+
+    def buttons(self):
+        """The buttons of the answers; the one of no (#no) has the focus."""
+        return [Button("No", id="no"), Button("Yes", id="yes", variant="warning")]
 
     def on_mount(self):
         self.query_one("#no").focus()

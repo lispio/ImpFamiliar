@@ -8,7 +8,7 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, DataTable, Input, SelectionList  # noqa: E402
 
-from familiar import boards  # noqa: E402
+from familiar.boards import inventory  # noqa: E402
 from familiar.common import log  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.board import (AddBoardScreen, BoardScreen, ExtraRolesScreen, LinkScreen,  # noqa: E402
@@ -40,7 +40,7 @@ def test_a_adds_the_new_board_with_a_role_chosen_with_what_it_means(open_ctx, la
         await pilot.press(*"bench")
         await pilot.press("tab", "down", "down", "enter")  # to the roles: node
         await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
-        assert boards.load()["bench"].id == "AA:BB:CC:00:00:02"
+        assert inventory.load()["bench"].id == "AA:BB:CC:00:00:02"
         assert profiles.roles("default")["bench"] == "node"
         assert "board 'bench' added (esp32c6-usb), role node" in app.notified
         assert ["bench", "node", "ttyACM1", "", "", "esp32c6-usb"] in panel(app, "boards").rows()
@@ -52,7 +52,7 @@ def test_enter_in_the_name_adds_it_without_a_role(open_ctx, lab):
     async def scenario(app, pilot):
         await add_dialog(app, pilot, lab)
         await pilot.press(*"bench", "enter")
-        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        await until(pilot, lambda: not app.busy and "bench" in inventory.load())
         assert "bench" not in profiles.roles("default")
 
     drive(open_ctx(), scenario)
@@ -68,7 +68,7 @@ def test_a_wrong_name_adds_nothing_and_says_why_and_esc_adds_nothing(open_ctx, l
         await until(pilot, lambda: isinstance(app.screen, AddBoardScreen))
         await pilot.press(*"bench", "escape")
         await pilot.pause()
-        assert set(boards.load()) == {"desk", "old"}
+        assert set(inventory.load()) == {"desk", "old"}
 
     drive(open_ctx(), scenario)
 
@@ -77,7 +77,7 @@ def test_a_name_that_looks_like_a_mac_is_added_with_a_warning(open_ctx, lab):
     async def scenario(app, pilot):
         await add_dialog(app, pilot, lab)
         await pilot.press(*"aabbcc000002", "enter")
-        await until(pilot, lambda: not app.busy and "aabbcc000002" in boards.load())
+        await until(pilot, lambda: not app.busy and "aabbcc000002" in inventory.load())
         assert any("looks like an identifier" in m for m in app.notified)
 
     drive(open_ctx(), scenario)
@@ -128,8 +128,8 @@ def test_a_board_that_does_not_present_itself_is_added_with_the_identifier_given
         await add_ch340(app, pilot)
         await pilot.press(*"bench", "enter")  # to the identifier, nothing is added yet
         await pilot.press(*CH_ID, "enter")
-        await until(pilot, lambda: not app.busy and "bench" in boards.load())
-        assert (boards.load()["bench"].type, boards.load()["bench"].id) == ("ch340", CH_ID)
+        await until(pilot, lambda: not app.busy and "bench" in inventory.load())
+        assert (inventory.load()["bench"].type, inventory.load()["bench"].id) == ("ch340", CH_ID)
         assert not any(CH_ID in m for m in app.notified) and CH_ID not in log.path_of("default").read_text()
 
     drive(open_ctx(), scenario)
@@ -140,7 +140,7 @@ def test_without_an_identifier_it_is_not_added(open_ctx, ch340):
         await add_ch340(app, pilot)
         await pilot.press(*"bench", "enter", "enter")
         await until(pilot, lambda: not app.busy and len(app.screen_stack) == 1)
-        assert any("does not present itself" in m for m in app.notified) and "bench" not in boards.load()
+        assert any("does not present itself" in m for m in app.notified) and "bench" not in inventory.load()
 
     drive(open_ctx(), scenario)
 
@@ -156,7 +156,7 @@ def test_read_id_asks_then_shows_what_it_gave_in_the_dialog_with_the_name_kept(o
         await until(pilot, lambda: not app.busy and isinstance(app.screen, AddBoardScreen))
         assert app.screen.said == [f"MAC: {CH_ID}"] and app.screen.query_one("#name", Input).value == "bench"
         await pilot.press(*CH_ID, "enter")  # the identifier has the focus
-        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        await until(pilot, lambda: not app.busy and "bench" in inventory.load())
         assert CH_ID not in log.path_of("default").read_text()
 
     drive(open_ctx(), scenario)
@@ -170,8 +170,8 @@ def test_the_type_is_chosen_when_several_fit(open_ctx, ch340, home):
         await add_ch340(app, pilot)
         await pilot.press(*"bench", "enter", "down", "enter")  # the types: the second one
         await pilot.press(*CH_ID, "enter")
-        await until(pilot, lambda: not app.busy and "bench" in boards.load())
-        assert boards.load()["bench"].type == "wroom"
+        await until(pilot, lambda: not app.busy and "bench" in inventory.load())
+        assert inventory.load()["bench"].type == "wroom"
 
     drive(open_ctx(), scenario)
 
@@ -187,7 +187,7 @@ def test_an_unknown_device_is_linked_with_a_board_in_its_details(open_ctx, lab):
         await pilot.press("enter", *"uart", "enter")  # desk
         await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
         assert app.screen.title_text == "board desk" and ("ports", "Ports") in app.screen.buttons
-        assert boards.load()["desk"].links == (boards.Link("uart", "1a86", "7523"),)
+        assert inventory.load()["desk"].links == (inventory.Link("uart", "1a86", "7523"),)
         assert any("'uart' is linked with board 'desk' (port uart/00)" in m for m in app.notified)
 
     drive(open_ctx(), scenario)
@@ -213,7 +213,7 @@ def test_a_port_is_named_set_for_the_monitor_and_cleared(open_ctx, linked):
             await until(pilot, lambda: not app.busy and isinstance(app.screen, BoardScreen))
             await pilot.press("escape")
             await pilot.pause()
-            return boards.load()["desk"]
+            return inventory.load()["desk"]
 
         assert (await change("end", "2", "enter")).port_names == {"usb/00": "logs2"}
         assert (await change(button="#monitor")).monitor_port == "usb/00"
@@ -231,7 +231,7 @@ def test_unlink_asks_first(open_ctx, linked):
             await pilot.press(answer)
             await until(pilot, lambda: not app.busy)
             await pilot.pause()
-            assert len(boards.load()["desk"].links) == links
+            assert len(inventory.load()["desk"].links) == links
             while len(app.screen_stack) > 1:
                 await pilot.press("escape")
                 await pilot.pause()
@@ -349,7 +349,7 @@ def test_a_new_role_when_a_board_is_added(open_ctx, lab):
         await pilot.press(*"bench", "tab", "down", "down", "down", "enter")  # + new role
         await until(pilot, lambda: isinstance(app.screen, RoleDefScreen))
         await pilot.press(*"spare", "enter")
-        await until(pilot, lambda: not app.busy and "bench" in boards.load())
+        await until(pilot, lambda: not app.busy and "bench" in inventory.load())
         assert profiles.defined_roles("default") == {"spare": ""} and profiles.roles("default")["bench"] == "spare"
 
     drive(open_ctx(), scenario)
@@ -400,7 +400,7 @@ def test_remove_in_the_details_asks_first_and_a_yes_removes_it_with_its_roles(op
         await pilot.press("y")
         await until(pilot, lambda: not app.busy)
         await pilot.pause()
-        assert "desk" not in boards.load() and "desk" not in profiles.roles("default")
+        assert "desk" not in inventory.load() and "desk" not in profiles.roles("default")
         assert "board 'desk' removed" in app.notified
         assert "desk" not in [r[0] for r in panel(app, "boards").rows()]
 
@@ -414,7 +414,7 @@ def test_delete_asks_too_and_no_keeps_the_board(open_ctx, lab):
         await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
         await pilot.press("enter")  # No has the focus
         await until(pilot, lambda: not app.busy)
-        assert "desk" in boards.load() and "board 'desk' was not removed" in app.notified
+        assert "desk" in inventory.load() and "board 'desk' was not removed" in app.notified
 
     drive(open_ctx(), scenario)
 

@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """The tabs of the TUI: each one a group of outputs, shown as tiles. The first, 0: Main, has the panels above its
 outputs and is always there; the others have the whole window and go with their last output. There are no tabs in a tab.
+A tab may show a view instead (familiar.tui.view, [tui] views_in_tab): then it has no outputs, and goes when the view
+is closed.
 
 A tab is named in the top bar (familiar.tui.menu) with a dot: something runs in it, or something failed.
 """
@@ -52,10 +54,12 @@ class Tiles(Grid):
 
 class Tab:
     """A tab: its number (the key that shows it), its name, its outputs in the order they came, and their Tiles.
-    made_for: the pipeline it was opened for, whose runs come to it also under another name; None: the user made it."""
+    made_for: the pipeline it was opened for, whose runs come to it also under another name; None: the user made it.
+    view: the view it shows instead of outputs, or None."""
 
     def __init__(self, number, name, made_for=None):
         self.number, self.name, self.made_for = number, name, made_for
+        self.view = None
         self.outputs = []
         self.selected = None  # the Output of the tile chosen
         self.alert = False  # something failed in it while another tab was shown

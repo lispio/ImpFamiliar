@@ -6,10 +6,12 @@ import dataclasses
 import re
 from pathlib import Path
 
-from ... import __version__, actions, config, context, project
+from ... import __version__, actions
+from ...project import loading
 from ...common import log
 from ...common.errors import FamiliarError
-from ...config import profiles
+from ...config import profiles, reading
+from ...utils import context
 from ..dialogs import library
 from ..dialogs.common import OutputsScreen, ProfileScreen
 from ..dialogs.new_command import CommandScreen
@@ -29,24 +31,25 @@ class Project:
     def action_project(self):
         """familiar project: the card of the project, a tab for each part of it."""
         def opened(name):
-            self.push_screen(InfoScreen(f"device {name}", device_sections(actions.project.device(self.ctx, name))))
+            self.push_screen(InfoScreen(f"device {name}", device_sections(actions.act_project.device(self.ctx, name))))
 
         try:
-            data = actions.project.show(self.ctx)
+            data = actions.act_project.show(self.ctx)
         except FamiliarError as e:
             self._tell("project", e)
             return
         notes = None
         if data["notes"]:
             try:
-                notes = "\n".join(actions.project.text_lines(actions.project.notes(self.ctx)))
+                notes = "\n".join(actions.act_project.text_lines(actions.act_project.notes(self.ctx)))
             except FamiliarError:  # the card has the warning
                 pass
         self.push_screen(ProjectScreen(f"project {data['name']}",
                                        project_sections(data, self._role_rows(data["roles"]), notes), opened))
 
-    def action_library(self):
-        """familiar library: the boards and the modules of every project, a tab each."""
+    async def action_library(self):
+        """familiar library: the boards and the modules of every project, a tab each; in a window, or in a tab of its
+        own ([tui] views_in_tab)."""
         def opened(kind, row):
             if kind == "boards":
                 self.push_screen(InfoScreen(f"board {row['name']}", library.board_sections(row)))
@@ -54,11 +57,12 @@ class Project:
                 self.push_screen(InfoScreen(f"module {row['name']}", library.module_sections(row)))
 
         try:
-            data = actions.library.show(self.ctx)
+            data = actions.act_library.show(self.ctx)
         except FamiliarError as e:
             self._tell("library", e)
             return
-        self.push_screen(library.LibraryScreen(data, opened))
+        await self.open_view("library", library.LibraryView(data, opened),
+                             lambda: library.LibraryScreen(library.LibraryView(data, opened)))
 
     def action_project_create(self):
         """familiar config init; then this TUI uses the new file, or, when it works with another one, the question
@@ -71,14 +75,14 @@ class Project:
                 return
             self.ctx.log.info("tui: config init")
             try:
-                data = actions.config.init(self.ctx, folder)
+                data = actions.act_config.init(self.ctx, folder)
             except FamiliarError as e:
                 self._tell("config init", e)
                 self._ask_new_project(folder)  # what was typed is there to correct
                 return
             path = Path(data["file"])
             self.notify(f"created: {tilde(path)}")
-            if self.ctx.project is None and config.find_project_file(self.ctx.cwd) == path:
+            if self.ctx.project is None and reading.find_project_file(self.ctx.cwd) == path:
                 self._read_again("use the new configuration")
                 return
             using = f"works with {tilde(self.ctx.project_path)}" if self.ctx.project_path else "was started elsewhere"
@@ -94,7 +98,7 @@ class Project:
     def action_command_create(self, kind="build"):
         """familiar command create: the command pasted in a window, then what would be written, then a yes."""
         try:
-            proj = actions.config.need_project(self.ctx)
+            proj = actions.act_config.need_project(self.ctx)
         except FamiliarError as e:
             self._tell("command create", e)
             return
@@ -104,7 +108,7 @@ class Project:
                 if not yes:
                     return
                 try:
-                    data = actions.command.create(self.ctx, **fields)
+                    data = actions.act_command.create(self.ctx, **fields)
                 except FamiliarError as e:
                     self._failed("command create", e)
                     screen.error(str(e))
@@ -116,12 +120,12 @@ class Project:
                 self.query_one("#commands", Panel).choose(data["name"])
 
             try:
-                fields["run"] = actions.command.read(fields.pop("text"))
-                data = actions.command.create(self.ctx, **fields, dry_run=True)
+                fields["run"] = actions.act_command.read(fields.pop("text"))
+                data = actions.act_command.create(self.ctx, **fields, dry_run=True)
             except FamiliarError as e:
                 screen.error(str(e))
                 return
-            first, *entry = actions.command.create_lines(data)
+            first, *entry = actions.act_command.create_lines(data)
             self.push_screen(ConfirmScreen(f"Write it to {Path(data['file']).name}?",
                                            [*(f"warning: {text}" for text in data["warnings"]), tilde(first), *entry]),
                              create)
@@ -132,7 +136,7 @@ class Project:
     def action_pipeline_create(self):
         """familiar pipeline create: the steps chosen in a window, then what would be written, then a yes."""
         try:
-            choices = actions.pipeline.choices(self.ctx)
+            choices = actions.act_pipeline.listing.choices(self.ctx)
         except FamiliarError as e:
             self._tell("pipeline create", e)
             return
@@ -142,7 +146,7 @@ class Project:
                 if not yes:
                     return
                 try:
-                    data = actions.pipeline.create(self.ctx, name, steps, about, yes=True)
+                    data = actions.act_pipeline.listing.create(self.ctx, name, steps, about, yes=True)
                 except FamiliarError as e:
                     self._failed("pipeline create", e)
                     screen.error(str(e))
@@ -154,14 +158,15 @@ class Project:
                 self.query_one("#pipelines", Panel).choose(name)
 
             try:
-                data = actions.pipeline.create(self.ctx, name, steps, about, dry_run=True)
+                data = actions.act_pipeline.listing.create(self.ctx, name, steps, about, dry_run=True)
             except FamiliarError as e:
                 screen.error(str(e))
                 return
             question = f"Write it to {Path(data['file']).name}?"
             if data["new_file"]:
                 question = f"Make {Path(data['file']).name} with it, and name the file in {self.ctx.project.path.name}?"
-            self.push_screen(ConfirmScreen(question, map(tilde, actions.pipeline.create_lines(data))), create)
+            lines = map(tilde, actions.act_pipeline.listing.create_lines(data))
+            self.push_screen(ConfirmScreen(question, lines), create)
 
         screen = PipelineScreen(choices, save)
         self.push_screen(screen)
@@ -179,7 +184,7 @@ class Project:
     def action_profile(self):
         ctx = self.ctx
         try:
-            data = actions.profile.show(ctx)
+            data = actions.act_profile.show(ctx)
         except FamiliarError as e:
             self._tell("profile", e)
             return
@@ -194,7 +199,7 @@ class Project:
 
     def action_paths(self, chosen=None):
         """Every folder familiar works with and where it is set; Enter changes one (chosen: the one highlighted)."""
-        folders = path_rows(actions.config.check(self.ctx), self.ctx.profile_data.get("paths", {}), self.ctx.user)
+        folders = path_rows(actions.act_config.check(self.ctx), self.ctx.profile_data.get("paths", {}), self.ctx.user)
 
         def answered(index):
             if index is not None:
@@ -217,12 +222,12 @@ class Project:
             name, path = found
             try:
                 if folder and folder.shared:
-                    data = actions.config.set_path(self.ctx, name, path or None, clear=not path)
-                    text = "\n".join(actions.config.path_lines(data))
+                    data = actions.act_config.set_path(self.ctx, name, path or None, clear=not path)
+                    text = "\n".join(actions.act_config.path_lines(data))
                     if not self._read_again("use the new folder"):
                         return
                 else:
-                    data = actions.profile.set_path(self.ctx, name, path or None, clear=not path)
+                    data = actions.act_profile.set_path(self.ctx, name, path or None, clear=not path)
                     text = f"profile {data['profile']}: " + (f"{name} = {data['path']}" if path else f"no path {name}")
                     self._reload_project()
             except FamiliarError as e:
@@ -240,7 +245,7 @@ class Project:
         ctx = self.ctx
         try:
             data = profiles.load(ctx.profile)
-            proj = (project.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
+            proj = (loading.load(ctx.project_path, data.get("paths"), ctx.flag_paths, ctx.cwd) if ctx.project_path
                     else None)
         except FamiliarError as e:
             self._tell("project reload", e)
@@ -274,7 +279,7 @@ class Project:
             name, folder, file = found
             self.ctx.log.info("tui: profile create")
             try:
-                actions.profile.create(self.ctx, name, folder or None, file or None)
+                actions.act_profile.create(self.ctx, name, folder or None, file or None)
             except FamiliarError as e:
                 self._tell("profile create", e)
                 self._ask_profile(found)  # what was typed is there to correct
@@ -328,7 +333,7 @@ class Project:
     def action_config_check(self):
         """familiar config check: the files read again, then what they give."""
         if self._read_again("check the configuration"):
-            data = actions.config.check(self.ctx)
+            data = actions.act_config.check(self.ctx)
             files = [Row("profile", data["profile"], f"chosen by {data['chosen_by']}"),
                      Row("profile file", data["profile_file"]),
                      Row("user config", data["user_config"] or "none, defaults used"),
@@ -355,9 +360,9 @@ class Project:
             def done(found):
                 rows = [Row(f.status, f.message, f.hint if f.status != "ok" else None, f.status) for f in found]
                 worst = next((s for s in ("problem", "warning") if any(f.status == s for f in found)), "ok")
-                self.push_screen(InfoScreen("doctor", rows, end=(actions.doctor.summary(found), worst)))
+                self.push_screen(InfoScreen("doctor", rows, end=(actions.act_doctor.summary(found), worst)))
 
-            self.work("doctor", actions.doctor.check, done)
+            self.work("doctor", actions.act_doctor.check, done)
 
     def _switch_to(self, name):
         old = self.ctx
@@ -386,11 +391,11 @@ class Project:
             if not rows:
                 self.notify("no outputs")
                 return
-            lines = [actions.output.line(self.ctx.project, row) for row in rows]
+            lines = [actions.act_output.line(self.ctx.project, row) for row in rows]
             self.push_screen(OutputsScreen(lines),
                              lambda chosen: self._remove_outputs([rows[i] for i in chosen or ()]))
 
-        self.work("output list", actions.output.list_all, listed)  # in the background: it adds up the sizes
+        self.work("output list", actions.act_output.list_all, listed)  # in the background: it adds up the sizes
 
     def _remove_outputs(self, rows):
         if not rows:  # Esc, Close
@@ -398,11 +403,11 @@ class Project:
 
         def action(ctx):
             try:
-                return actions.output.remove(ctx, rows)
+                return actions.act_output.remove(ctx, rows)
             finally:
                 self.from_thread(self.refresh_panels)  # what is built now, also when only some could be removed
 
         def done(removed):
-            self.notify(f"removed {len(removed)} folder(s), {actions.output.mib(sum(r['size'] for r in removed))}")
+            self.notify(f"removed {len(removed)} folder(s), {actions.act_output.mib(sum(r['size'] for r in removed))}")
 
         self.work("output remove", action, done)

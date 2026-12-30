@@ -8,11 +8,13 @@ pytest.importorskip("textual")
 
 from textual.widgets import Button, DataTable  # noqa: E402
 
-from familiar import boards, history  # noqa: E402
-from familiar.boards import ports  # noqa: E402
+from familiar.history import board_history  # noqa: E402
+from familiar.boards import inventory, ports, usb  # noqa: E402
+from familiar import actions  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.board import BoardScreen, NoteScreen, RenameScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402
+from familiar.tui.view import InfoView  # noqa: E402
 
 from data import CH, ESP, ESP2, ESP_ID, ROLES_PROJECT, USB  # noqa: E402
 from tui_helpers import drive, ended, from_menu, highlight, open_board, panel, shown_tab, until  # noqa: E402
@@ -63,7 +65,7 @@ def test_a_command_highlighted_shows_its_variants(open_ctx, lab):
 
 
 def test_without_a_project_the_commands_panel_says_why_and_the_boards_are_there(open_ctx, monkeypatch):
-    monkeypatch.setattr(boards, "scan", lambda: [])
+    monkeypatch.setattr(usb, "scan", lambda: [])
 
     async def scenario(app, pilot):
         assert panel(app, "boards").note == "no USB serial port connected"
@@ -108,7 +110,7 @@ def test_a_board_in_use_is_busy_with_what_uses_it(open_ctx, lab, monkeypatch):
 
 
 def test_a_board_with_several_ports_is_one_row_with_their_number(open_ctx, lab):
-    lab[:] = [boards.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
+    lab[:] = [usb.Port(f"/dev/ttyACM{n}", "1366", "1065", "000960000001", "SEGGER", f"0{n * 2}", "3-6.2")
               for n in range(3)]
 
     async def scenario(app, pilot):
@@ -210,7 +212,7 @@ id = "usb-serial"
 serial_port = false
 ''')
     stlink()
-    boards.save(boards.load() | {"disco": boards.Board("disco", "stm", "PROBE-1")})
+    inventory.save(inventory.load() | {"disco": inventory.Board("disco", "stm", "PROBE-1")})
 
     async def scenario(app, pilot):
         assert ["disco", "-", "no port", "", "", "stm"] in panel(app, "boards").rows()
@@ -249,7 +251,7 @@ def test_the_same_boards_again_do_not_redraw_the_table(open_ctx, lab):
 # --- the details of a board, its note -------------------------------------------------------------------------------
 
 def test_a_long_note_is_cut_in_the_panel(open_ctx, lab):
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "the USB socket is loose, hold the cable")})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID, "the USB socket is loose, hold the cable")})
 
     async def scenario(app, pilot):
         assert panel(app, "boards").rows()[0][4] == "the USB socket is l…"  # 19 characters and …
@@ -289,8 +291,8 @@ def test_the_keys_are_in_tabs(open_ctx):
     async def scenario(app, pilot):
         await pilot.press("f1")
         await pilot.pause()
-        assert [s.title for s in app.screen.sections] == ["General", "Run", "Boards", "View", "Windows"]
-        assert len(app.screen.query("TabPane")) == 5
+        assert [s.title for s in app.screen.sections] == ["General", "Run", "Boards", "Builds", "View", "Windows"]
+        assert len(app.screen.query("TabPane")) == 6
 
     drive(open_ctx(), scenario)
 
@@ -350,7 +352,7 @@ async def edit_note(app, pilot, text):
 def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab):
     async def scenario(app, pilot):
         await edit_note(app, pilot, "loose")
-        assert boards.load()["desk"].note == "loose"
+        assert inventory.load()["desk"].note == "loose"
         assert "note: loose" in app.screen.lines
         assert panel(app, "boards").rows()[0][4] == "loose"
         assert "board 'desk' has a new note" in app.notified
@@ -359,7 +361,7 @@ def test_edit_note_saves_it_and_the_details_and_the_panel_show_it(open_ctx, lab)
 
 
 def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, "old note")})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID, "old note")})
 
     async def scenario(app, pilot):
         await open_board(app, pilot, "desk")
@@ -368,9 +370,9 @@ def test_an_empty_note_takes_it_away_and_esc_changes_nothing(open_ctx, lab):
         assert app.screen.query_one("Input").value == "old note"
         await pilot.press("escape")
         await pilot.pause()
-        assert boards.load()["desk"].note == "old note" and len(app.screen_stack) == 1
+        assert inventory.load()["desk"].note == "old note" and len(app.screen_stack) == 1
         await edit_note(app, pilot, "")
-        assert boards.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
+        assert inventory.load()["desk"].note == "" and "board 'desk' has no note" in app.notified
 
     drive(open_ctx(), scenario)
 
@@ -386,7 +388,7 @@ async def rename(app, pilot, name, new):
 
 def test_rename_takes_the_roles_along_and_the_board_stays_highlighted(open_ctx, lab):
     lab.insert(0, ESP2)
-    boards.save(dict(boards.load(), first=boards.Board("first", "esp32c6-usb", "AA:BB:CC:00:00:02")))
+    inventory.save(dict(inventory.load(), first=inventory.Board("first", "esp32c6-usb", "AA:BB:CC:00:00:02")))
     profiles.set_extra_roles("default", "desk", ["node"])
 
     async def scenario(app, pilot):
@@ -396,7 +398,7 @@ def test_rename_takes_the_roles_along_and_the_board_stays_highlighted(open_ctx, 
         await until(pilot, lambda: isinstance(app.screen, BoardScreen) and not app.busy)
         assert app.screen.title_text == "board bench"
         assert "board 'desk' is now 'bench' (its roles in every profile too)" in app.notified
-        assert set(boards.load()) == {"bench", "old", "first"}
+        assert set(inventory.load()) == {"bench", "old", "first"}
         assert profiles.roles("default") == {"bench": "nexus"}
         assert profiles.extra_roles("default") == {"bench": ["node"]}
         assert app.last_options == {("monitor", "bench"): {"duration": "15m"}}
@@ -414,7 +416,7 @@ def test_rename_to_a_taken_or_a_wrong_name_is_told_and_changes_nothing(open_ctx,
         await rename(app, pilot, "desk", new)
         await pilot.click("#save")
         await until(pilot, lambda: any(said in m for m in app.notified) and not app.busy)
-        assert set(boards.load()) == {"desk", "old"} and profiles.roles("default") == {"desk": "nexus"}
+        assert set(inventory.load()) == {"desk", "old"} and profiles.roles("default") == {"desk": "nexus"}
 
     drive(open_ctx(), scenario)
 
@@ -426,7 +428,7 @@ def test_rename_with_esc_or_the_same_name_changes_nothing(open_ctx, lab):
             await pilot.press(key)
             await pilot.pause()
             assert len(app.screen_stack) == 1 and not app.busy and app.notified == []
-        assert set(boards.load()) == {"desk", "old"}
+        assert set(inventory.load()) == {"desk", "old"}
 
     drive(open_ctx(), scenario)
 
@@ -450,8 +452,9 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
 @pytest.fixture
 def past(lab):
     """desk was used in this project (work) and in another one."""
-    history.add("run", "desk", command="flash", variant="nexus", profile="lab", project="Imp [x] Lab", result="failed")
-    history.add("run", "desk", command="flash", variant="small", profile="default", project="work", result="ok")
+    board_history.add("run", "desk", command="flash", variant="nexus", profile="lab", project="Imp [x] Lab",
+                      result="failed")
+    board_history.add("run", "desk", command="flash", variant="small", profile="default", project="work", result="ok")
 
 
 def test_the_last_run_is_in_the_panel_and_in_the_details(open_ctx, past):
@@ -482,6 +485,26 @@ def test_h_shows_the_history_in_this_project_and_the_full_one(open_ctx, past):
         assert [(r.value, r.hint, r.kind) for r in full.rows] == [
             ("flash small: ok", "work, profile default", "ok"),
             ("flash nexus: failed", "Imp [x] Lab, profile lab", "problem")]
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_history_opens_in_a_tab_but_from_the_window_of_a_board_in_a_window(open_ctx, past):
+    actions.act_config.set_view_in_tab(open_ctx(), "history", True, ())
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "history")
+        await until(pilot, lambda: isinstance(app.tab.view, InfoView))
+        assert app.tab.name == "history" and len(app.screen_stack) == 1
+        assert [section.title for section in app.tab.view.sections] == ["work", "Full history", "Pipelines"]
+        assert any(line.endswith(": desk  flash small: ok") for line in app.tab.view.lines)
+        await pilot.press("escape")  # Esc closes it, and its tab
+        await until(pilot, lambda: len(app.tabs) == 1)
+        screen = await open_board(app, pilot, "desk")
+        await pilot.press("h")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen) and app.screen is not screen)
+        assert app.screen.title_text == "history of board desk" and app.screen.query_one("#in-tab").value
+        assert len(app.tabs) == 1
 
     drive(open_ctx(), scenario)
 

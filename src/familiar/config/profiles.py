@@ -45,8 +45,8 @@ Names: letters, digits, - and _ only (a name is part of a file name, e.g. the pr
 
 from pathlib import Path
 
-from .. import config
-from ..config import NAME
+from ..config import reading, schema, writing
+from ..config.schema import NAME
 from ..common import paths
 from ..common.errors import ConfigError, UsageError
 
@@ -80,7 +80,7 @@ def exists(name):
 
 def load(name):
     """The tables of a profile, as in its file, all of them checked; ConfigError when it is damaged or not there."""
-    data = config.load(path_of(name), "profile")
+    data = reading.load(path_of(name), "profile")
     folders = data.get("paths", {})
     if not isinstance(folders, dict) or not all(isinstance(v, str) for v in folders.values()):
         raise ConfigError(f'{path_of(name)}: [paths]: name = "folder", e.g. builds = "/mnt/ssd/builds"')
@@ -111,12 +111,12 @@ def load(name):
 
 def _write(name, data):
     """The profile from its tables (profile, paths, defined_roles, roles, extra_roles); empty tables are left out."""
-    lines = ["[familiar]", f"format = {config.toml_string(config.FORMAT_TEXT)}", ""]
+    lines = ["[familiar]", f"format = {writing.toml_string(schema.FORMAT_TEXT)}", ""]
     for table in ("profile", "paths", "defined_roles", "roles", "extra_roles"):
         values = data.get(table)
         if values:
             lines.append(f"[{table}]")
-            lines += [f"{key} = {config.toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
+            lines += [f"{key} = {writing.toml_string(value)}" for key, value in values.items()]  # a list: a TOML array
             lines.append("")
     paths.write_private(path_of(name), "\n".join(lines))
 
@@ -134,7 +134,7 @@ def create(name, project=None, config_file=None):
         settings["project"] = str(project)
     if config_file is not None:
         config_file = Path(config_file).expanduser().resolve()
-        config.load(config_file, "project")  # refuse a file that is not a valid project configuration
+        reading.load(config_file, "project")  # refuse a file that is not a valid project configuration
         settings["config"] = str(config_file)
     _write(name, {"profile": settings})
     return path_of(name)

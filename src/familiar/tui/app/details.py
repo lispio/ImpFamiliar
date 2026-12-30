@@ -4,8 +4,9 @@
 from ... import actions
 from ...common.errors import FamiliarError
 from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
-                             history_screen)
+                             history_parts, history_screen)
 from ..info import InfoScreen
+from ..view import InfoView
 from ..panels import BoardsPanel, Panel, board_key, command_sections, is_port, script_details, script_path
 from ..pipeline import pipeline_sections
 
@@ -22,14 +23,16 @@ class Details:
             self.show_command(event.key)
         elif event.panel.id == "scripts":
             self.show_script(script_path(event.key))
+        elif event.panel.id.startswith("builds-"):
+            self.open_build(event.key)
         elif event.panel.id in ("pipelines", "steps"):  # a step: the pipeline it is of
             self.show_pipeline(self.query_one("#pipelines", Panel).current())
 
     def show_pipeline(self, name):
         """What the steps of the pipeline run, and its history in this project."""
         try:
-            data = actions.pipeline.details(self.ctx, name)
-            runs = actions.pipeline_history.show(self.ctx, name, last=None)
+            data = actions.act_pipeline.listing.details(self.ctx, name)
+            runs = actions.act_pipeline_history.show(self.ctx, name, last=None)
         except FamiliarError as e:
             self._tell("pipeline details", e)
             return
@@ -38,7 +41,7 @@ class Details:
     def show_script(self, path):
         row = self.scripts[path]
         try:
-            planned = actions.script.plan(self.ctx, f"{row['folder']}/{row['name']}")
+            planned = actions.act_script.plan(self.ctx, f"{row['folder']}/{row['name']}")
         except FamiliarError as e:  # e.g. not executable
             self._tell("script details", e)
             return
@@ -47,7 +50,7 @@ class Details:
     def show_command(self, name):
         """What the command runs and where the paths it uses are (its scripts, its builds)."""
         try:
-            data = actions.run.command(self.ctx, name)
+            data = actions.act_run.command(self.ctx, name)
         except FamiliarError as e:
             self._tell("command details", e)
             return
@@ -57,7 +60,7 @@ class Details:
         """The details of the board key (a name, or the port of an unknown board), with the buttons of what can be done
         with it: more for a board of the collection; Add board and Link with a board for an unknown one."""
         try:
-            data = actions.board.details(self.ctx, key)
+            data = actions.act_board.details(self.ctx, key)
         except FamiliarError as e:
             self._tell("board details", e)
             return
@@ -89,7 +92,7 @@ class Details:
 
         def reveal():
             try:
-                shown = actions.board.details(self.ctx, key, show_id=True)
+                shown = actions.act_board.details(self.ctx, key, show_id=True)
             except FamiliarError as e:
                 self._tell("board id", e)
                 return None
@@ -123,15 +126,20 @@ class Details:
         self._history(None)
 
     def _history(self, name):
+        """The history, in a window, or in a tab of its own ([tui] views_in_tab; from the window of a board: always a
+        window)."""
         try:
-            events = actions.history.show(self.ctx, name, last=None)
-            runs = (actions.pipeline_history.show(self.ctx, last=None) if name is None and self.ctx.project is not None
-                    else None)
+            events = actions.act_history.show(self.ctx, name, last=None)
+            runs = (actions.act_pipeline_history.show(self.ctx, last=None)
+                    if name is None and self.ctx.project is not None else None)
         except FamiliarError as e:
             self._tell("board history", e)
             return
-        self.push_screen(history_screen(events, actions.history.project_name(self.ctx), name, runs))
+        project = actions.act_history.project_name(self.ctx)
+        title, body, end = history_parts(events, project, name, runs)
+        self.call_later(self.open_view, "history", InfoView("history", title, body, end, tabs=True),
+                        lambda: history_screen(events, project, name, runs))
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
-        return actions.role.allowed_roles(self.ctx)
+        return actions.act_role.allowed_roles(self.ctx)

@@ -5,8 +5,7 @@ import dataclasses
 
 import pytest
 
-from familiar import boards
-from familiar.boards import monitor as serial_monitor, ports
+from familiar.boards import inventory, monitor as serial_monitor, ports, usb
 from familiar.config import profiles, trust
 
 from data import CH, ESP, ESP_ID, PIPELINES, ROLES_PROJECT, RUNS, USB
@@ -19,10 +18,10 @@ def lab(monkeypatch, home):
     is what is connected: a test adds to it and takes from it, as a person plugs and unplugs."""
     (home / "work" / "familiar.toml").write_text(ROLES_PROJECT)
     found = [ESP, CH]
-    monkeypatch.setattr(boards, "scan", lambda: list(found))
+    monkeypatch.setattr(usb, "scan", lambda: list(found))
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID),
-                 "old": boards.Board("old", "esp32c6-usb", "AA:BB:CC:00:00:09")})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID),
+                    "old": inventory.Board("old", "esp32c6-usb", "AA:BB:CC:00:00:09")})
     profiles.ensure_default()
     profiles.set_role("default", "desk", "nexus")
     (home / "work" / "build" / "small").mkdir(parents=True)
@@ -33,8 +32,8 @@ def lab(monkeypatch, home):
 @pytest.fixture
 def linked(lab):
     """desk with a linked device, both connected; the cursor is on the table."""
-    boards.save({"desk": boards.Board("desk", "esp32c6-usb", ESP_ID, port_names={"usb/00": "logs"},
-                                      links=(boards.Link("usb", "303a", "4001", "USB-1"),))})
+    inventory.save({"desk": inventory.Board("desk", "esp32c6-usb", ESP_ID, port_names={"usb/00": "logs"},
+                                            links=(inventory.Link("usb", "303a", "4001", "USB-1"),))})
     lab[:] = [dataclasses.replace(ESP, interface="00"), USB]
     return lab
 

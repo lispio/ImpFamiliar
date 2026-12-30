@@ -161,19 +161,21 @@ class OptionsScreen(Dialog):
     field is disabled for a command without args = true), --save [FILE], --duration TIME, a restart first (a monitor,
     as M). last: the fields of the last time (args, save, file, duration, reset). Dismissed with a dict: how (the
     button: run, dry or monitor), extra (None: no --; [] when the field is empty: no arguments, not default_args),
-    save (None, "" for a new file, or the file), duration and duration_text, reset, fields (to keep for the next
-    time); or with None (Esc, Cancel). A wrong value is told here and the dialog stays."""
+    save (None, "" for a new file, or the file), duration and duration_text, reset, tag (as --tag: None without
+    one; only a command that keeps its build has the field), fields (to keep for the next time); or with None (Esc,
+    Cancel). A wrong value is told here and the dialog stays."""
 
     DEFAULT_CSS = """
     OptionsScreen #error { color: $error; height: auto; }
     """
 
-    def __init__(self, title, folder, last=None, args=None, monitor=False, script=False):
+    def __init__(self, title, folder, last=None, args=None, monitor=False, script=False, keeps=None):
         """folder: where a save without a file goes, as shown; args: None for a monitor; True or False: the command
-        takes arguments after -- or not; script: a script, not a command (it has no default_args)."""
+        takes arguments after -- or not; script: a script, not a command (it has no default_args); keeps: the
+        command keeps its build (archive_flash or archive_info): only then the dialog has the field tag."""
         super().__init__()
         self.title_text, self.folder, self.last = title, folder, dict(last or {})
-        self.args, self.monitor, self.script = args, monitor, script
+        self.args, self.monitor, self.script, self.keeps = args, monitor, script, keeps
 
     def compose(self):
         last = self.last
@@ -190,6 +192,9 @@ class OptionsScreen(Dialog):
                 yield Static(label, classes="label", markup=False)
                 yield Input(last.get("args", "") if takes else "", placeholder=example, id="args",
                             disabled=not takes)
+            if self.keeps:
+                yield Static("the tag of the build it keeps (empty: none)", classes="label", markup=False)
+                yield Input(last.get("tag", ""), placeholder="e.g. v1.2", id="tag")
             yield Checkbox("save the output, each line with the time of the computer", last.get("save", False),
                            id="save", classes="label")
             yield Input(last.get("file", ""), placeholder=f"the file; empty: a new file in {self.folder}/",
@@ -247,6 +252,50 @@ class OptionsScreen(Dialog):
                 return
         if self.monitor:
             fields["reset"] = self.query_one("#reset", Checkbox).value
+        if self.keeps:
+            fields["tag"] = self.query_one("#tag", Input).value.strip()
         self.dismiss({"how": how, "extra": extra, "save": fields["file"] if fields["save"] else None,
                       "duration": duration, "duration_text": fields["duration"] or None,
-                      "reset": fields.get("reset", False), "fields": fields})
+                      "reset": fields.get("reset", False), "tag": fields.get("tag") or None, "fields": fields})
+
+
+class PipelineOptionsScreen(Dialog):
+    """The options of a run of a pipeline (R), as familiar pipeline run has them: --tag TAG (of the run and of every
+    build it keeps) and --auto-archive. last: the fields of the last time (tag, auto_archive). Dismissed with a dict:
+    how (run or dry), tag (None: none), auto_archive, fields (to keep for the next time); or with None (Esc,
+    Cancel). The tag is checked when it runs, as on the command line."""
+
+    def __init__(self, title, last=None):
+        super().__init__()
+        self.title_text, self.last = title, dict(last or {})
+
+    def compose(self):
+        with Vertical():
+            yield Static(self.title_text, classes="title", markup=False)
+            yield Static("the tag of the run and of every build it keeps (empty: none)", classes="label",
+                         markup=False)
+            yield Input(self.last.get("tag", ""), placeholder="e.g. v1.2", id="tag")
+            yield Checkbox("copy the run to the archive at its end, whatever the result (--auto-archive)",
+                           self.last.get("auto_archive", False), id="auto_archive", classes="label")
+            with Horizontal():
+                yield Button("Run", id="run")
+                yield Button("Dry run", id="dry")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self._done("run")
+
+    def on_button_pressed(self, event):
+        if event.button.id == "cancel":
+            self.dismiss(None)
+        else:
+            self._done(event.button.id)
+
+    def _done(self, how):
+        fields = {"tag": self.query_one("#tag", Input).value.strip(),
+                  "auto_archive": self.query_one("#auto_archive", Checkbox).value}
+        self.dismiss({"how": how, "tag": fields["tag"] or None, "auto_archive": fields["auto_archive"],
+                      "fields": fields})

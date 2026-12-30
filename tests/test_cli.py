@@ -5,9 +5,11 @@ import types
 
 import pytest
 
-from familiar import __version__, boards, history, tui
-from familiar.boards import ports
-from familiar.cli import main
+from familiar import __version__, actions
+from familiar.history import board_history
+from familiar.tui import start
+from familiar.boards import inventory, ports, usb
+from familiar.cli.main import main
 from familiar.common import log, paths
 from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
 
@@ -104,7 +106,7 @@ def opened(monkeypatch):
     """Textual is there (a module in its place) and the TUI is recorded instead of opened: the profiles it got."""
     monkeypatch.setitem(sys.modules, "textual", types.ModuleType("textual"))
     calls = []
-    monkeypatch.setattr(tui, "main", lambda ctx: calls.append(ctx.profile) or EXIT_OK)
+    monkeypatch.setattr(start, "main", lambda ctx: calls.append(ctx.profile) or EXIT_OK)
     return calls
 
 
@@ -165,7 +167,8 @@ def test_config_path_sets_the_folder_of_the_saves_and_clear_gives_the_default_ag
     assert f"save folder:    {logs} (from user config)" in run(capsys, "config", "check")[1]
     folders = json.loads(run(capsys, "--json", "config", "check")[1])["user_paths"]
     assert folders == {"save": {"path": str(logs), "from": "user config"},
-                       "history": {"path": str(paths.data_dir()), "from": "default"}}
+                       "history": {"path": str(paths.data_dir()), "from": "default"},
+                       "archive": {"path": str(paths.data_dir() / "archive"), "from": "default"}}
     code, out, err = run(capsys, "config", "path", "save", "--clear")
     assert code == EXIT_OK and out.strip() == f"save folder: {paths.data_dir()} (from default), for every profile"
 
@@ -174,10 +177,10 @@ def test_another_history_folder_says_where_the_history_until_now_stays(capsys, h
     logs = (home / "logs").resolve()
     logs.mkdir()
     assert "stays" not in run(capsys, "config", "path", "history", str(logs))[1]  # no history yet
-    history.add("added", "desk", logs)
+    board_history.add("added", "desk", logs)
     code, out, err = run(capsys, "config", "path", "history", "--clear")
-    assert code == EXIT_OK and f"stays where it was and is not shown any more: {logs / history.FILE}" in out
-    assert (logs / history.FILE).is_file()
+    assert code == EXIT_OK and f"stays where it was and is not shown any more: {logs / board_history.FILE}" in out
+    assert (logs / board_history.FILE).is_file()
 
 
 @pytest.mark.parametrize("argv, message", [
@@ -191,7 +194,7 @@ def test_config_path_is_checked(capsys, argv, message):
 
 
 def test_board_list_says_what_uses_a_port(capsys, monkeypatch):
-    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", None, "Espressif")])
+    monkeypatch.setattr(usb, "scan", lambda: [usb.Port("/dev/ttyACM0", "303a", "1001", None, "Espressif")])
     monkeypatch.setattr(ports, "holders", lambda device: [ports.Holder(123, "picocom", False)])
     code, out, err = run(capsys, "board", "list")
     assert code == EXIT_OK and out.strip().endswith(", in use by picocom")
@@ -211,6 +214,33 @@ def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
     assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
 
 
+def test_outputs_are_in_main_or_in_tabs_and_set_outputs_writes_only_that(open_ctx, capsys):
+    assert open_ctx().outputs == "main"
+    path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')
+    actions.act_config.set_outputs(open_ctx(), "tabs")
+    assert open_ctx().outputs == "tabs" and 'boards_refresh = "1m"  # mine' in path.read_text()
+    actions.act_config.set_outputs(open_ctx(), "main")  # the default: the key goes
+    assert open_ctx().outputs == "main" and "outputs" not in path.read_text()
+    user_config('[tui]\noutputs = "tiles"\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and '[tui] outputs must be "main"' in err
+
+
+def test_the_views_in_a_tab_are_kept_in_one_line_of_the_user_configuration(open_ctx, capsys):
+    assert open_ctx().views_in_tab == ()
+    path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "builds", True, ())
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "history", True, listed)  # the line changes
+    assert open_ctx().views_in_tab == ("builds", "history") and 'boards_refresh = "1m"  # mine' in path.read_text()
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "builds", False, listed)
+    assert open_ctx().views_in_tab == ("history",)
+    actions.act_config.set_view_in_tab(open_ctx(), "history", False, listed)  # none: the key goes
+    assert "views_in_tab" not in path.read_text()
+    user_config('[tui]\nviews_in_tab = ["builds", "keys"]\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[tui] views_in_tab is a list of the views that open in a tab" in err
+
+
 def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):
     assert open_ctx().reconnect == ""
     user_config('[monitor]\nreconnect = "10s"\n')
@@ -221,9 +251,9 @@ def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):
 
 
 def test_board_note_and_board_list_with_it(capsys, monkeypatch):
-    monkeypatch.setattr(boards, "scan", lambda: [boards.Port("/dev/ttyACM0", "303a", "1001", "AA:01", "Espressif")])
+    monkeypatch.setattr(usb, "scan", lambda: [usb.Port("/dev/ttyACM0", "303a", "1001", "AA:01", "Espressif")])
     monkeypatch.setattr(ports, "holders", lambda device: [])
-    boards.save({"desk": boards.Board("desk", "esp", "AA:01")})
+    inventory.save({"desk": inventory.Board("desk", "esp", "AA:01")})
     code, out, err = run(capsys, "board", "note", "desk", "loose USB socket")
     assert code == EXIT_OK and out.strip() == "board 'desk' has a new note"
     assert run(capsys, "board", "list")[1].strip() == "/dev/ttyACM0: desk (esp); note: loose USB socket"

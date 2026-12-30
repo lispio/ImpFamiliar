@@ -3,8 +3,9 @@
 
 import pytest
 
-from familiar import boards, context
+from familiar.boards import usb
 from familiar.common import log
+from familiar.utils import context
 
 from fakes import FakeUi
 
@@ -15,7 +16,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.delenv("FAMILIAR_PROFILE", raising=False)
-    monkeypatch.setattr(boards, "USB_DEVICES", tmp_path / "usb")  # never the devices of this computer
+    monkeypatch.setattr(usb, "USB_DEVICES", tmp_path / "usb")  # never the devices of this computer
     work = tmp_path / "work"
     work.mkdir()
     monkeypatch.chdir(work)

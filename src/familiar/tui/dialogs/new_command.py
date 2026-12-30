@@ -14,9 +14,10 @@ FLASH_STOPS = "The board restarts with the new firmware: what runs on it stops."
 
 
 class CommandScreen(Dialog):
-    """save(fields, written): the app checks the fields (text: the command; the rest: as actions.command.create takes
-    them) and shows what would be written; it calls written() when it is, and the window closes. An error is told here
-    (error): nothing typed is lost. workdir: where the command will run; kind: the one of KINDS chosen at the start."""
+    """save(fields, written): the app checks the fields (text: the command; the rest: as actions.act_command.create
+    takes them) and shows what would be written; it calls written() when it is, and the window closes. An error is
+    told here (error): nothing typed is lost. workdir: where the command will run; kind: the one of KINDS chosen at
+    the start."""
 
     BINDINGS = [("escape", "leave", "Cancel")]
     DEFAULT_CSS = """

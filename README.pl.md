@@ -93,6 +93,8 @@ Te same płytki, polecenia i pipeline'y są w TUI (`familiar tui`), gdzie kilka 
 
 - **Wiele płytek naraz:** monitory, buildy i wgrywanie obok siebie, w kaflach i kartach TUI.
 - **Pipeline'y:** kroki po kolei albo naraz, z historią, jak skończyło się każde uruchomienie.
+- **Zachowane buildy:** pliki do wgrania i to, z czego build powstał, z tagiem, jeśli chcesz; ostatnie w current,
+  te zachowane na stałe w archiwum, a każdy z nich można później wgrać ponownie, także z TUI.
 - **Znajome płytki:** nazwa, rola w każdym projekcie, role dodatkowe i twoja notatka; płytka z kilkoma portami, dwoma
   kablami albo bez portu szeregowego to nadal jedna płytka.
 - **Monitor, który czeka:** może działać dalej, gdy płytka wróci, w tym samym pliku.
@@ -131,6 +133,7 @@ Przykładowa konfiguracja, dla przykładów Zephyra na Seeed XIAO ESP32-C6:
 | dodać płytkę i nadać jej rolę | [Płytki](doc/getting-started.pl.md#9-płytki) |
 | podglądać płytkę i zapisać, co pisze | [Monitor](doc/getting-started.pl.md#monitor) |
 | testować, budować i wgrywać jednym poleceniem | [Pipeline'y](doc/getting-started.pl.md#pipeliney) |
+| zachować build i wgrać go później ponownie | [Zachowane buildy](doc/getting-started.pl.md#zachowane-buildy-archiwum) |
 | pracować w oknie, poznać klawisze | [TUI](doc/getting-started.pl.md#10-tui) |
 | używać familiar we własnych skryptach | [Kody wyjścia i wynik w JSON](doc/getting-started.pl.md#12-kody-wyjścia-i-wynik-w-json) |
 | rozwiązać problem | [Typowe problemy](doc/getting-started.pl.md#13-typowe-problemy) |

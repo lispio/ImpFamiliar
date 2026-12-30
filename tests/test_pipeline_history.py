@@ -7,7 +7,7 @@ import stat
 import pytest
 
 from familiar.history import pipelines as pipeline_history
-from familiar.cli import main
+from familiar.cli.main import main
 from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_USAGE
 
 PROJECT = """\
@@ -79,8 +79,8 @@ def test_the_newest_first_and_the_step_that_ended_it(capfd, lab):
     run(capfd, "bad")
     run(capfd, "good")
     lines = cli(capfd, "pipeline", "history")[1].splitlines()
-    assert lines[0].split()[2:] == ["good", "ok", "0s"]
-    assert lines[1].split()[2:5] == ["bad", "failed", "0s"] and lines[1].endswith("at step 2, build small")
+    assert lines[0].split()[2:5] == ["good", "ok", "0s"] and lines[0].split()[-1].startswith("run.good-")
+    assert lines[1].split()[2:5] == ["bad", "failed", "0s"] and "at step 2, build small  run.bad-" in lines[1]
     assert len(cli(capfd, "pipeline", "history", "--last", "1")[1].splitlines()) == 1
     assert cli(capfd, "pipeline", "history", "good")[1].split()[2] == "good"
 
@@ -114,7 +114,7 @@ def test_another_project_is_shown_only_with_all(capfd, lab):
         path.write_text(path.read_text().replace('"Lab"', '"Garden"'))
     assert cli(capfd, "pipeline", "history")[1].strip() == "no history yet"
     assert "last run" not in cli(capfd, "pipeline", "list")[1]
-    assert cli(capfd, "pipeline", "history", "--all")[1].strip().endswith("Lab, profile default")
+    assert "Lab, profile default  run.good-" in cli(capfd, "pipeline", "history", "--all")[1]
 
 
 def test_all_needs_no_project(capfd, home):

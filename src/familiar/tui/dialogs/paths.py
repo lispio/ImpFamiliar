@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """The paths familiar works with, in one window: the folders of [paths] (builds, scripts, ...), of the saved outputs
-and of the histories, where each one is set; and the dialog that changes one."""
+of the histories and of the archive, where each one is set; and the dialog that changes one."""
 
 from pathlib import Path
 from typing import NamedTuple
@@ -8,7 +8,7 @@ from typing import NamedTuple
 from textual.containers import Horizontal, Vertical
 from textual.widgets import Button, Input, OptionList, Static
 
-from ...actions.script import is_scripts
+from ...actions.act_script import is_scripts
 from ..info import tilde
 from .common import Dialog
 
@@ -20,7 +20,7 @@ class Folder(NamedTuple):
     path: str  # the folder used now
     source: str  # where it is set: default, project, profile, --path, user config
     value: str  # what is set in the file this window changes ("": nothing)
-    shared: bool  # save and history: in the user configuration, for every profile; the others: in the profile
+    shared: bool  # save, history, archive: in the user configuration, for every profile; the others: in the profile
 
     @property
     def about(self):
@@ -28,7 +28,9 @@ class Folder(NamedTuple):
         what = {"builds": "where the builds go, {builds} in the commands",
                 "wiring": "the drawings of the devices",
                 "save": "the saved outputs without a file name; each profile has a folder of its own in it",
-                "history": "the histories of the boards and of the pipelines"}.get(self.name)
+                "history": "the histories of the boards and of the pipelines",
+                "archive": "the builds kept after every run of a command with archive_flash or archive_info"
+                }.get(self.name)
         if not what:
             what = f"{{{self.name}}} in the commands" + (", and the panel Scripts" if is_scripts(self.name) else "")
         if self.source == "--path":
@@ -37,7 +39,7 @@ class Folder(NamedTuple):
 
 
 def path_rows(data, profile_paths, user):
-    """The rows of the window: data: the result of actions.config.check; profile_paths: [paths] of the profile;
+    """The rows of the window: data: the result of actions.act_config.check; profile_paths: [paths] of the profile;
     user: the user configuration."""
     used = data["paths"]
     if used is None:  # no project: only what the profile says

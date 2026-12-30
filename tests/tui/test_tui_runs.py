@@ -12,6 +12,7 @@ from familiar.tui.dialogs.common import TabNameScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402
 from familiar.tui.output import Tile  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
+from familiar.utils import context  # noqa: E402
 
 from data import RUNS  # noqa: E402
 from tui_helpers import (drive, ended, from_menu, highlight, options, runs_now, saved, shown_tab,  # noqa: E402
@@ -239,6 +240,26 @@ def test_q_while_a_run_goes_on_asks_and_no_keeps_it(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
+def test_q_with_a_tile_open_asks_first_and_no_has_the_focus(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        await ended(pilot, app)
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == ("1 tile(s) open in 1 tab(s): what they show goes when familiar closes (only a "
+                                       "save keeps it). Quit?")
+        await pilot.press("enter")  # No
+        await until(pilot, lambda: not isinstance(app.screen, ConfirmScreen))
+        assert app.return_code is None
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: app.return_code == 0)
+
+    drive(open_ctx(), scenario)
+
+
 def test_x_closes_a_tab_that_ended_but_not_one_that_runs(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "long")
@@ -457,5 +478,30 @@ def test_with_every_number_taken_there_is_no_new_tab(open_ctx, pipelines):
         await pilot.press("t")
         await until(pilot, lambda: isinstance(app.screen, ChooseScreen))
         assert app.screen.options == [f"{n}: tab {n}" for n in range(1, 10)]
+
+    drive(open_ctx(), scenario)
+
+
+def test_outputs_in_tabs_give_each_command_a_tab_of_its_own_and_the_user_stays_in_main(open_ctx, runs):
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "outputs_in_tabs")
+        await until(pilot, lambda: app.outputs_in_tabs)
+        assert 'outputs = "tabs"' in context.user_file().read_text()
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        await until(pilot, lambda: not app.busy and len(app.tabs) == 2)
+        assert app.tab.number == 0 and (tabs(app)[1][1], tabs(app)[1][3]) == ("talk", 1)  # Main stays shown
+        await pilot.press("d")  # a dry run of the same command: the same tab
+        await until(pilot, lambda: not app.busy and tabs(app)[1][3] == 2)
+        await highlight(app, pilot, "commands", "say")
+        await pilot.press("r")
+        await until(pilot, lambda: not app.busy and len(app.tabs) == 3)
+        assert tabs(app)[2][1] == "say" and not app.tabs[0].outputs
+        await from_menu(app, pilot, "outputs_in_tabs")  # back to Main
+        await until(pilot, lambda: not app.outputs_in_tabs)
+        assert "outputs" not in context.user_file().read_text()
+        await pilot.press("r")
+        await until(pilot, lambda: not app.busy and len(app.tabs[0].outputs) == 1)
+        assert len(app.tabs) == 3
 
     drive(open_ctx(), scenario)
