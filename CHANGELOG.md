@@ -74,6 +74,8 @@ command line does. Described in [getting started](doc/getting-started.md).
   `--auto-archive` (copied to the archive at its end, whatever the result). `familiar archive list --runs`;
   `archive add`, `remove` and `info` take runs; `archive list`, `flash` and `tag` find the builds of runs;
   `pipeline history` shows the ID of the run.
+- **The space of the archive:** `familiar archive info` says the free space on the disk of the archive (`free` in
+  JSON); a copy to the archive larger than it is a warning, and you decide.
 - **A build kept for a board:** `familiar run COMMAND VARIANT --for BOARD` keeps the build of a command that works on
   no board for a board of your collection; a role of the build the board does not have is a warning, and
   `--dry-run` names the board (`for`). The history of the board has the builds kept for it (`built`) and those kept by
@@ -96,7 +98,8 @@ In the TUI:
   their runs), `B` or a click on the title; Single and Pipelines show those of the highlighted board of your
   collection.
 - The window Builds (`b`, the menu Project): the builds and the runs of current and of the archive, a tab each, with a
-  search and only failed; Enter shows what one holds and the end of its log.
+  search and only failed; Enter shows what one holds and the end of its log. A line under the search says what
+  current and the archive take, how many builds and runs each has, and the free space on the disk.
 - In the panel and in the window: Space marks, `a` copies to the archive, `Delete` removes (in current, Copy to the
   archive first when one is not there), `t` changes the tag of a build, `f` flashes it on the highlighted board.
 - `r` on a command that keeps its build, with a board of your collection highlighted, keeps it for that board, as

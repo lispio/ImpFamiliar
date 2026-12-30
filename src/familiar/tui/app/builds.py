@@ -259,11 +259,13 @@ class Builds:
     # --- the window Builds -------------------------------------------------------------------------------------------
 
     def _builds_data(self, ctx):
-        """familiar archive list, and with --runs, of current and of the archive: {kind: rows}."""
+        """familiar archive list, and with --runs, of current and of the archive: {kind: rows}; space: what they take
+        and the free space of the disk (actions.act_archive.space)."""
         return {"current-builds": actions.act_archive.list_all(ctx),
                 "current-runs": actions.act_archive.list_runs(ctx),
                 "archive-builds": actions.act_archive.list_all(ctx, archived=True),
-                "archive-runs": actions.act_archive.list_runs(ctx, archived=True)}
+                "archive-runs": actions.act_archive.list_runs(ctx, archived=True),
+                "space": actions.act_archive.space(ctx)}
 
     async def action_builds(self):
         """The builds and the runs of current and of the archive, a tab each; in a window, or in a tab of its own

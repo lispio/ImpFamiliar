@@ -76,6 +76,8 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   (uruchomienie i jego buildy) i `--auto-archive` (kopia do archiwum na końcu, bez względu na wynik).
   `familiar archive list --runs`; `archive add`, `remove` i `info` przyjmują uruchomienia; `archive list`, `flash`
   i `tag` znajdują buildy z uruchomień; `pipeline history` pokazuje ID uruchomienia.
+- **Miejsce archiwum:** `familiar archive info` podaje wolne miejsce na dysku archiwum (`free` w JSON); kopia do
+  archiwum większa niż ono to ostrzeżenie, a decydujesz ty.
 - **Build zachowany dla płytki:** `familiar run POLECENIE WARIANT --for PŁYTKA` zachowuje build polecenia, które nie
   działa na żadnej płytce, dla płytki z twojej kolekcji; rola buildu, której płytka nie ma, to ostrzeżenie, a
   `--dry-run` podaje płytkę (`for`). Historia płytki ma buildy zachowane dla niej (`built`) i te zachowane przez
@@ -97,7 +99,8 @@ W TUI:
 - Panel Builds pod Boards, z buildami z current: All, Single (poza pipeline'ami) i Pipelines (z ich uruchomień),
   `B` albo kliknięcie w tytuł; Single i Pipelines pokazują te dla zaznaczonej płytki z twojej kolekcji.
 - Okno Builds (`b`, menu Project): buildy i uruchomienia z current i z archiwum, każde w swojej karcie, z
-  wyszukiwaniem i samymi nieudanymi; Enter pokazuje, co zawiera, i koniec jego logu.
+  wyszukiwaniem i samymi nieudanymi; Enter pokazuje, co zawiera, i koniec jego logu. Linia pod wyszukiwaniem mówi,
+  ile zajmują current i archiwum, ile każde ma buildów i uruchomień, i ile wolnego miejsca jest na dysku.
 - W panelu i w oknie: Spacja zaznacza, `a` kopiuje do archiwum, `Delete` usuwa (w current najpierw Copy to the
   archive, gdy kopii tam nie ma), `t` zmienia tag buildu, `f` wgrywa go na zaznaczoną płytkę.
 - `r` na poleceniu, które zachowuje swój build, przy zaznaczonej płytce z twojej kolekcji, zachowuje go dla tej

@@ -9,7 +9,7 @@ import pytest
 pytest.importorskip("textual")
 
 from textual.content import Content  # noqa: E402
-from textual.widgets import Checkbox, Input, OptionList, TabbedContent  # noqa: E402
+from textual.widgets import Checkbox, Input, OptionList, Static, TabbedContent  # noqa: E402
 
 from familiar import actions  # noqa: E402
 from familiar.archive import store, transfer  # noqa: E402
@@ -430,9 +430,15 @@ def test_the_window_removes_the_last_copy_from_the_archive_with_a_warning(open_c
     drive(open_ctx(), scenario)
 
 
+def space(app):
+    return str(app.screen.query_one("#space", Static).content)
+
+
 def test_space_in_the_window_marks_a_run_and_a_copies_it(open_ctx, kept):
     async def scenario(app, pilot):
         await open_builds(app, pilot)
+        assert space(app).startswith("current: ") and " MiB, 3 build(s), 1 run(s) · archive: " in space(app)
+        assert " MiB, 1 build(s), 0 run(s) · free: " in space(app) and space(app).endswith(" GiB")
         await pilot.press("right")
         await until(pilot, lambda: app.screen.query_one(TabbedContent).active == "current-runs")
         await pilot.press("space")
@@ -441,6 +447,7 @@ def test_space_in_the_window_marks_a_run_and_a_copies_it(open_ctx, kept):
         await until(pilot, lambda: any(text.startswith("copied 1 run(s) to the archive") for text in app.notified))
         await until(pilot, lambda: tab_labels(app)[3] == "Archive runs (1)")
         assert rows(app, "current-runs")[1].startswith(f"  {kept['run'].name}")  # the marks go
+        assert " MiB, 2 build(s), 1 run(s) · free: " in space(app)  # read again: the run with its build
 
     drive(open_ctx(), scenario)
 

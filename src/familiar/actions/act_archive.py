@@ -420,15 +420,36 @@ def plan_add(ctx, idents, tag=None):
     return rows
 
 
-def add_warnings(rows):
-    """What the user must know before the builds are copied: copies in current that are not the files kept."""
+def free(ctx):
+    """The free bytes on the disk of the folder of the archive (None: it cannot be read)."""
+    return paths.free(folder(ctx)[0])
+
+
+def space(ctx):
+    """The bytes current and the archive of this project take, and the free bytes on the disk of the archive (None:
+    they cannot be read): {current, archive, free}, for the window Builds of the TUI."""
+    proj = act_config.need_project(ctx)
+    where, _ = folder(ctx)
+    name = proj.card.name or proj.folder.name
+    return {"current": paths.size(store.current_dir(where, name)),
+            "archive": paths.size(store.archive_dir(where, name)), "free": paths.free(where)}
+
+
+def add_warnings(rows, free_now=None):
+    """What the user must know before the builds are copied: copies in current that are not the files kept, and a
+    copy that is larger than the free space of the disk of the archive (free_now, bytes; None: not known)."""
     def one(names):
         if len(names) == 1:
             return f"{names[0]} in current is not the file that was kept"
         return f"{', '.join(names)} in current are not the files that were kept"
 
-    return [f"WARNING: {r['id']}: {one(r['damaged'])}: the SHA-256 is not the one in build.json (damaged or changed)"
-            for r in rows if r["damaged"]]
+    found = [f"WARNING: {r['id']}: {one(r['damaged'])}: the SHA-256 is not the one in build.json (damaged or "
+             "changed)" for r in rows if r["damaged"]]
+    total = sum(r["size"] for r in rows)
+    if free_now is not None and total > free_now:
+        found.append(f"WARNING: the copy takes {act_output.mib(total)}, the disk of the archive has "
+                     f"{act_output.gib(free_now)} free: it may stop half way")
+    return found
 
 
 def build_lines(rows):
@@ -452,7 +473,7 @@ def add(ctx, rows, yes=False):
     problem_now = problem(ctx)
     if problem_now:
         raise FamiliarError(f"{problem_now}; nothing was copied")
-    warnings = add_warnings(rows)
+    warnings = add_warnings(rows, free(ctx))
     for warning in warnings:
         ctx.log.warning("archive: %s", warning)
     total = act_output.mib(sum(r["size"] for r in rows))
@@ -672,7 +693,7 @@ def info(ctx):
     """What is kept in the archive and where: the folder and where it comes from, the folders of the project, of its
     current and of its archive with their size (bytes), the limit of current, the commands that keep their build
     with their two lists of files (as written in the file), the builds in current and in the archive by role and
-    variant."""
+    variant; free: the free bytes on the disk of the folder (None: they cannot be read)."""
     proj = act_config.need_project(ctx)
     where, source = folder(ctx)
     name = proj.card.name or proj.folder.name
@@ -691,7 +712,7 @@ def info(ctx):
 
     return {
         "folder": str(where), "from": source, "source": folder_source, "problem": problem_now,
-        "size": paths.size(where),
+        "size": paths.size(where), "free": paths.free(where),
         "project": name, "project_folder": str(project_folder), "project_size": paths.size(project_folder),
         "current": {"folder": str(current), "limit": store.LIMIT, "size": paths.size(current),
                     "builds": store.count(where, name)},
@@ -736,7 +757,8 @@ def info_lines(data):
     """The result of info as lines to read (the command line)."""
     mib, current = act_output.mib, data["current"]
     shown_from = _source_text(data["source"]) if data["source"] else data["from"]
-    lines = [f"archive folder: {data['folder']} (from {shown_from}), {mib(data['size'])}"]
+    free_text = f"; free on its disk: {act_output.gib(data['free'])}" if data["free"] is not None else ""
+    lines = [f"archive folder: {data['folder']} (from {shown_from}), {mib(data['size'])}{free_text}"]
     if data["problem"]:
         lines.append(f"  it {data['problem']}: no build is kept until it is right (familiar config path archive)")
     lines.append(f"this project:   {data['project_folder']}, {mib(data['project_size'])}")

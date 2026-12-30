@@ -20,6 +20,11 @@ def mib(size_bytes):
     return f"{size_bytes / 2**20:.1f} MiB"
 
 
+def gib(size_bytes):
+    """The free space of a disk: in GiB, as it is large; every other size is in MiB."""
+    return f"{size_bytes / 2**30:.1f} GiB"
+
+
 def shown(proj, path):
     """A path for the user: relative to workdir when it is inside."""
     return str(path.relative_to(proj.workdir)) if proj.workdir in path.parents else str(path)

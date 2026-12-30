@@ -292,7 +292,7 @@ def archive_add(ctx, args):
     lines = actions.act_archive.build_lines(rows)
     count = actions.act_archive.count_text(rows)
     if args.dry_run:
-        for warning in actions.act_archive.add_warnings(rows):
+        for warning in actions.act_archive.add_warnings(rows, actions.act_archive.free(ctx)):
             ctx.ui.notice(warning)
         ctx.emit(_json_rows(rows), "\n".join(lines + [f"would copy {count} to the archive, {total}"]))
         return

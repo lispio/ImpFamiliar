@@ -380,7 +380,7 @@ Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` oraz uruc
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
+| `archive info` | Katalog archiwum i skąd się wziął, wolne miejsce na jego dysku (w GiB; w JSON `free`, w bajtach), katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
 | `archive list [--archived] [--tag TAG] [--runs]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar, to, czy druga część ma kopię, i uruchomienie przy buildzie z uruchomienia; `--tag`: tylko buildy z tym tagiem; `--runs`: uruchomienia pipeline'ów, według pipeline'u. |
 | `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Kopiuje buildy albo uruchomienia z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build i każde uruchomienie z current z tym tagiem; `--dry-run`: pokazuje, co by skopiował, niczego nie kopiuje; `--yes`: „tak” na ostrzeżenie o kopii w current, która nie jest zachowanym plikiem. |
 | `archive remove ID... [--archived] [--dry-run] [--yes]` | Usuwa buildy albo uruchomienia z current albo z archiwum; kopia w drugiej części zostaje. Najpierw pyta; `--yes`: bez pytania, ostrzeżenia i tak są pokazywane; `--dry-run`: pokazuje, co by usunął, niczego nie usuwa. |
@@ -1212,7 +1212,7 @@ Co jest zachowywane, gdzie i ile zajmuje miejsca:
 
 ```sh
 familiar archive info
-#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
+#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB; free on its disk: 117.2 GiB
 #  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 16.5 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
@@ -1275,6 +1275,9 @@ familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
   `--dry-run` pokazuje, co by skopiował, i niczego nie kopiuje.
 - Kopia w current, która nie jest zachowanym plikiem (jej SHA-256 nie jest tym z `build.json`), to ostrzeżenie,
   a decydujesz ty; `--yes` odpowiada „tak”. Bez ostrzeżenia nic nie jest pytane: kopia niczego nie zabiera.
+- Kopia większa niż wolne miejsce na dysku archiwum to też ostrzeżenie (`WARNING: the copy takes … MiB, the disk
+  of the archive has … GiB free: it may stop half way`), a decydujesz ty. Kopia przerwana w połowie nigdy nie
+  wygląda na całą.
 - `archive remove` usuwa z current, a z `--archived` z archiwum; kopia w drugiej części zostaje. Pokazuje buildy
   i ich rozmiar, potem pyta; `--yes` dla skryptów, `--dry-run` pokazuje i nic nie usuwa. Build, który zniknąłby na
   zawsze, to ostrzeżenie, widoczne także z `--yes`:
@@ -2351,7 +2354,10 @@ zaznaczona, pokazują wszystkie buildy.
 
 **Okno Builds** (`b` albo Project → Builds) ma cztery zakładki: Current builds, Current runs, Archive builds, Archive
 runs. Każda pokazuje, ile zawiera. Nad nimi jest jedna linia: wyszukiwanie, only failed, pole tab (niżej) i na końcu
-Close. Historia i biblioteka mają na górze taką samą linię.
+Close. Historia i biblioteka mają na górze taką samą linię. Pod nią linia mówi, ile zajmują current i archiwum, ile
+każde ma buildów i uruchomień, i ile wolnego miejsca jest na dysku:
+`current: 12.4 MiB, 3 build(s), 1 run(s) · archive: 4.1 MiB, 1 build(s), 0 run(s) · free: 117.2 GiB`. Jest
+odczytywana na nowo po kopii, usunięciu i zmianie tagu.
 
 - `/` przechodzi do wyszukiwania. Zostają wiersze, które mają ten tekst, we wszystkich zakładkach: ID, rola, nazwa
   płytki z tą rolą, wariant, polecenie, wynik, tag, pipeline.

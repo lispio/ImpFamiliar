@@ -380,7 +380,7 @@ archive](#keeping-the-builds-the-archive), [the runs of a pipeline](#the-runs-of
 
 | Command | What it does |
 |---|---|
-| `archive info` | The folder of the archive and where it comes from, the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
+| `archive info` | The folder of the archive and where it comes from, the free space on its disk (in GiB; `free` in JSON, in bytes), the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
 | `archive list [--archived] [--tag TAG] [--runs]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, whether the other has a copy, and the run of a build of a run; `--tag`: only the builds of that tag; `--runs`: the runs of the pipelines, by pipeline. |
 | `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Copy builds or runs of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build and run of current of that tag; `--dry-run`: shows what would be copied, copies nothing; `--yes`: says yes to the warning of a copy in current that is not the file kept. |
 | `archive remove ID... [--archived] [--dry-run] [--yes]` | Remove builds or runs from current, or from the archive; a copy in the other stays. Asks first; `--yes`: without asking, the warnings are shown all the same; `--dry-run`: shows what would go, removes nothing. |
@@ -1208,7 +1208,7 @@ What is kept, where, and how much space it takes:
 
 ```sh
 familiar archive info
-#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB
+#  archive folder: /home/you/.local/share/familiar/archive (from default), 48.2 MiB; free on its disk: 117.2 GiB
 #  this project:   /home/you/.local/share/familiar/archive/Zephyr-boards, 16.5 MiB
 #  current:        /home/you/.local/share/familiar/archive/Zephyr-boards/current, 12.4 MiB
 #    the last 25 builds of each role and variant; the oldest go
@@ -1270,6 +1270,9 @@ familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
   `--dry-run` shows what would be copied, and copies nothing.
 - A copy in current that is not the file kept (its SHA-256 is not the one in `build.json`) is a warning, and you
   decide; `--yes` says yes. Without a warning nothing is asked: a copy takes nothing away.
+- A copy larger than the free space on the disk of the archive is a warning too (`WARNING: the copy takes … MiB,
+  the disk of the archive has … GiB free: it may stop half way`), and you decide. A copy that stops half way never
+  looks like a whole one.
 - `archive remove` removes from current, or with `--archived` from the archive; a copy in the other stays. It shows
   the builds and their size and asks; `--yes` for scripts, `--dry-run` shows and removes nothing. A build that would
   go for good is a warning, shown with `--yes` too:
@@ -2346,7 +2349,10 @@ every build.
 
 **The window Builds** (`b`, or Project → Builds) has four tabs: Current builds, Current runs, Archive builds, Archive
 runs. Each shows how many it holds. Over them is one line: the search, only failed, the box tab (below), and Close at
-its end. The history and the library have the same line on top.
+its end. The history and the library have the same line on top. Under it a line says what current and the archive
+take, how many builds and runs each has, and the free space on the disk:
+`current: 12.4 MiB, 3 build(s), 1 run(s) · archive: 4.1 MiB, 1 build(s), 0 run(s) · free: 117.2 GiB`. It is read
+again after a copy, a removal or a tag.
 
 - `/` goes to the search. It leaves the rows that have that text in every tab: an ID, a role, the name of a board with
   that role, a variant, a command, a result, a tag, a pipeline.

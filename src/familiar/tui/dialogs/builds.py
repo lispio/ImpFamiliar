@@ -243,14 +243,30 @@ def run_sections(row, found, logs):
     ]
 
 
+def space_text(data):
+    """The line of the space under the Bar: what current and the archive take, how many builds and runs each has
+    (those of the tabs, before the search), and the free space of the disk; data: of BuildsView, space of
+    actions.act_archive.space."""
+    space, mib = data["space"], actions.act_output.mib
+
+    def part(name, size, kind):
+        return f"{name}: {mib(size)}, {len(data[f'{kind}-builds'])} build(s), {len(data[f'{kind}-runs'])} run(s)"
+
+    found = [part("current", space["current"], "current"), part("archive", space["archive"], "archive")]
+    if space["free"] is not None:
+        found.append(f"free: {actions.act_output.gib(space['free'])}")
+    return " · ".join(found)
+
+
 class BuildsView(View):
     """The builds and the runs of current and of the archive, a tab each, as archive list shows them. / goes to the
     search: it leaves the rows with that text (an ID, a role, the name of a board of the role, a variant, a tag, a
     pipeline) in every tab; only failed: the ones that did not end ok. Up and Down choose a row, Left and Right the
     tab; Enter or a click calls opened(kind, row). Space marks a row of a tab; a and Delete call act("copy" or
     "remove", kind, rows): the marked rows of the tab shown, none: the highlighted one; t and f call act("tag" or
-    "flash", kind, [the highlighted row]). data: {kind: rows}; boards: {role: [the boards that have it]}. In its
-    window (BuildsScreen) or in a tab of its own."""
+    "flash", kind, [the highlighted row]). data: {kind: rows, "space": of actions.act_archive.space}, the space in a
+    line under the Bar; boards: {role: [the boards that have it]}. In its window (BuildsScreen) or in a tab of its
+    own."""
 
     BINDINGS = [("slash", "search", "Search"), Binding("space", "mark", "Mark"), ("a", "copy", "Copy to the archive"),
                 ("delete", "remove", "Remove"), ("t", "tag", "Tag"), ("f", "flash", "Flash"),
@@ -259,6 +275,7 @@ class BuildsView(View):
                 ("right", "sideways(1)", "Next tab")]
     DEFAULT_CSS = """
     BuildsView OptionList { border: none; padding: 0; background: $surface; }
+    BuildsView .space { color: $text-muted; }
     BuildsView TabbedContent, BuildsView ContentSwitcher, BuildsView TabPane { height: auto; }
     BuildsView.in-tab TabbedContent, BuildsView.in-tab ContentSwitcher, BuildsView.in-tab TabPane { height: 1fr; }
     BuildsView.in-tab OptionList { height: 1fr; }
@@ -274,6 +291,7 @@ class BuildsView(View):
         yield Static(self.title_text, classes="title", markup=False)
         yield self.bar(Input(placeholder="/ search: ID, role, board, tag, …", id="search", compact=True),
                        Checkbox("only failed", id="failed", compact=True))
+        yield Static(space_text(self.data), id="space", classes="space", markup=False)
         with TabbedContent():
             for kind, label in KINDS:
                 with TabPane(label, id=kind):
@@ -316,6 +334,7 @@ class BuildsView(View):
         """The data read again, after a copy, a removal or a tag: the marks go."""
         self.data = data
         self.marked = {kind: set() for kind, _ in KINDS}
+        self.query_one("#space", Static).update(space_text(data))
         self.show(keep=True)
 
     def _highlighted(self):
@@ -397,6 +416,7 @@ class BuildsScreen(InfoScreen):
     DEFAULT_CSS = """
     BuildsScreen > Vertical { width: 130; }
     """
+    FRAME = InfoScreen.FRAME + 1  # the line of the space
     FIRST = "#current-builds-list"
 
     def __init__(self, view):

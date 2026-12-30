@@ -6,6 +6,8 @@ import hashlib
 import json
 import re
 from datetime import datetime
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -597,6 +599,40 @@ def test_archive_add_warns_of_a_changed_copy_and_the_user_decides(capfd, lab):
     code, out, err = cli(capfd, "archive", "add", build.name, "--yes")
     assert code == EXIT_OK and warning in err and (archived("sensor", "small") / build.name).is_dir()
     assert f"archive: {warning}" in log.path_of("default").read_text()
+
+
+def fixed_free(monkeypatch, free):
+    """The disk has free bytes free; the folders it was asked about, in a list."""
+    asked = []
+
+    def usage(folder):
+        asked.append(Path(folder))
+        return SimpleNamespace(free=free)
+
+    monkeypatch.setattr(paths.shutil, "disk_usage", usage)
+    return asked
+
+
+def test_archive_info_says_how_much_is_free_on_the_disk_of_a_folder_not_made_yet(capfd, lab, monkeypatch):
+    asked = fixed_free(monkeypatch, 5 * 2**30 + 2**29)
+    top = store.default_folder()
+    assert not top.exists()
+    assert f"archive folder: {top} (from default), 0.0 MiB; free on its disk: 5.5 GiB" in cli(capfd, "archive",
+                                                                                               "info")[1]
+    assert json.loads(cli(capfd, "--json", "archive", "info")[1])["free"] == 5 * 2**30 + 2**29
+    assert asked and all(folder.is_dir() and folder in top.parents for folder in asked)  # the nearest one there
+
+
+def test_archive_add_warns_of_a_copy_larger_than_the_free_space_and_the_user_decides(capfd, lab, monkeypatch):
+    cli(capfd, "run", "build", "small")
+    [build] = kept("sensor", "small")
+    fixed_free(monkeypatch, 1)
+    warning = "WARNING: the copy takes 0.0 MiB, the disk of the archive has 0.0 GiB free: it may stop half way"
+    assert warning in cli(capfd, "archive", "add", build.name, "--dry-run")[2]
+    code, out, err = cli(capfd, "archive", "add", build.name)  # no terminal, no --yes: not asked, not done
+    assert code != EXIT_OK and warning in err and not archived("sensor", "small").exists()
+    code, out, err = cli(capfd, "archive", "add", build.name, "--yes")
+    assert code == EXIT_OK and (archived("sensor", "small") / build.name).is_dir()
 
 
 def test_a_build_that_cannot_be_copied_is_said_after_the_others(capfd, lab, open_ctx, monkeypatch):

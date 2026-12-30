@@ -11,6 +11,7 @@
 """
 
 import os
+import shutil
 from pathlib import Path
 
 
@@ -45,6 +46,18 @@ def write_private(path, text):
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         f.write(text)
+
+
+def free(path):
+    """Free bytes on the disk of path, or of the nearest folder above it that is there (a folder made later); None
+    when it cannot be read."""
+    for folder in (Path(path), *Path(path).parents):
+        if folder.is_dir():
+            try:
+                return shutil.disk_usage(folder).free
+            except OSError:
+                return None
+    return None
 
 
 def size(path):
