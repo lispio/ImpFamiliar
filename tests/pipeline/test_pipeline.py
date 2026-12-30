@@ -400,6 +400,37 @@ def test_a_dry_run_shows_what_would_be_written(capfd, lab, home):
     assert (home / "work" / "pipelines.toml").read_text() == FULL
 
 
+# --- edit and remove -------------------------------------------------------------------------------------------------
+
+def test_a_pipeline_is_changed_and_removed_after_a_yes(capfd, lab, home):
+    path = home / "work" / "pipelines.toml"
+    code, out, err = cli(capfd, "pipeline", "edit", "check", "--about", "", "--step", NEW_BUILD, "--yes")
+    assert code == EXIT_OK and "pipeline 'check' changed" in out and "-help = \"the whole check\"" in err
+    found = loading.load(home / "work" / "familiar.toml").pipelines.by_name["check"]
+    assert found.help == "" and [s.label() for s in found.steps] == ["build small"]
+    assert path.read_text().startswith(HEAD)
+    code, out, err = cli(capfd, "pipeline", "remove", "check", "--yes")
+    assert code == EXIT_OK and "pipeline 'check' removed" in out and path.read_text() == HEAD
+
+
+def test_a_wrong_change_of_a_pipeline_is_not_written(capfd, lab, home):
+    for argv, message in ((("check",), "give what changes"), (("nope", "--about", "x"), "no pipeline 'nope'"),
+                          (("check", "--step", '{ run = "build" }'), "command 'build' needs a variant")):
+        code, out, err = cli(capfd, "pipeline", "edit", *argv, "--yes")
+        assert code == EXIT_USAGE and message in err
+    assert (home / "work" / "pipelines.toml").read_text() == FULL
+
+
+def test_what_runs_a_command_or_a_pipeline_that_goes_is_a_warning(capfd, lab, home):
+    other = '\n[[pipelines]]\nname = "all"\nsteps = [{ pipeline = "check" }]\n'
+    (home / "work" / "pipelines.toml").write_text(FULL + other)
+    code, out, err = cli(capfd, "pipeline", "remove", "check", "--dry-run")
+    assert code == EXIT_OK
+    assert "warning: pipeline all runs it: until you change that step in pipelines.toml, familiar refuses" in err
+    code, out, err = cli(capfd, "command", "remove", "build", "--dry-run")
+    assert code == EXIT_OK and "warning: pipeline check runs it" in err
+
+
 def test_pipelines_written_in_another_way_are_left_alone(capfd, lab, home):
     path = home / "work" / "pipelines.toml"
     text = HEAD.replace("[familiar]", f"pipelines = [{{ name = \"one\", steps = [{NEW_BUILD}] }}]\n[familiar]")

@@ -354,6 +354,23 @@ def added(project, path, text, values, name, about, steps):
                              lambda entries: _parse(path, entries, project, values))
 
 
+def changed(project, path, text, values, name, changes):
+    """The pipeline name of text, the file path of the pipelines of the project, with changes: {key: its new value
+    (steps: entries, as read_step gives them), or None to take it away}; checked first, as when the file is read."""
+    return writing.changed_entry(path, text, "pipelines", "pipelines", name, changes,
+                                 lambda entries: _parse(path, entries, project, values))
+
+
+def removed(path, text, name):
+    """text, the file of the pipelines, without the pipeline name."""
+    return writing.removed_entry(path, text, "pipelines", "pipelines", name)
+
+
+def users(found, kind, name):
+    """The names of the pipelines of found (by_name) with a step of this kind ("run": a command, "pipeline") on name."""
+    return [p.name for p in found.values() if any(s.kind == kind and s.name == name for s in p.steps)]
+
+
 def name_problem(project):
     """The file of the pipelines names another project than the project configuration does; None when it does not.
     Only a warning: the name is for people."""

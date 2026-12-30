@@ -275,3 +275,18 @@ class InfoScreen(Window):
     def on_checkbox_changed(self, event):
         if event.checkbox.id == "in-tab":
             self.app.keep_view_in_tab(self.view_name, event.value)
+
+
+class ActionsScreen(InfoScreen):
+    """Details with buttons of what can be done with it: dismissed with the id of the button (buttons: (id,
+    label)), or None (Close, Esc)."""
+
+    def __init__(self, title, body, buttons, tabs=False):
+        super().__init__(title, body, tabs=tabs)
+        self.buttons = list(buttons)
+
+    def button_rows(self):
+        return [[*self.buttons, ("close", "Close")]]
+
+    async def pressed(self, button_id):
+        self.dismiss(None if button_id == "close" else button_id)

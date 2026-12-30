@@ -20,7 +20,7 @@ from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS
 from ..menu import MenuScreen, TopBar
-from ..panels import BoardsPanel, Panel, command_rows, script_path, script_rows, variant_rows
+from ..panels import BoardsPanel, EntriesPanel, Panel, command_rows, script_path, script_rows, variant_rows
 from ..pipeline import pipeline_rows, step_rows
 from ..tabs import MAX_TABS, Tab
 from ..ui import TuiUi
@@ -129,12 +129,12 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
                 for tab in PANEL_TABS:
                     yield BuildsPanel("Builds", PANEL_COLUMNS[tab], id=f"builds-{tab}")
             with Vertical(id="right"):
-                yield Panel("Commands", ("Command", "Help"), id="commands")
+                yield EntriesPanel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
                 yield Panel("Scripts", ("Script", "Help"), id="scripts")
                 with VerticalScroll(id="about"):
                     yield Static(markup=False)
-                yield Panel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
+                yield EntriesPanel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
                 yield Panel("Steps", ("", "Step"), id="steps")
         with Vertical(id="outputs"):
             yield self.tab.tiles

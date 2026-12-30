@@ -22,6 +22,11 @@ command line does. Described in [getting started](doc/getting-started.md).
 - **`{probe}` in a command:** the USB serial number of the board, so J-Link and ST-LINK take the right one of several.
   familiar shows `{probe}`, not the number.
 - **`familiar command create NAME -- COMMAND`:** a new command at the end of `familiar.toml`; the rest stays as it is.
+- **A command or a pipeline changed or taken away:** `familiar command edit NAME` (`--group`, `--about`,
+  `--interrupts`, `--role`, `-- COMMAND`; `""` takes a value away), `command remove`, `pipeline edit NAME --step ...`,
+  `pipeline remove`. Only its lines change, with the comments of the others; first the lines that change, then a
+  question (`--yes`, `--dry-run`). A pipeline that runs what goes is a warning. In the TUI: `e` and `Delete` in the
+  panels Commands and Pipelines, Edit and Remove in their details and in the menu Project.
 - **The role of a command:** `role = "nrf5340"` in a command, `familiar command create --role ROLE`, the field Role
   of New command in the TUI: on a board with another role it is a warning and a question, as for the role of a
   variant, which goes first. A step of a pipeline without `role`, and a build in the archive, take it too.
@@ -163,7 +168,7 @@ In the TUI:
 
 - Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
 - In a tab of their own only Builds, the history and the library; the other windows open over the panels.
-- `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
+- A new name of a command or a pipeline, and a command with several steps or a shell: in the file, by hand.
 - Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
   serial number (e.g. CH340).
 

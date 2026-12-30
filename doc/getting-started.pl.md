@@ -337,6 +337,19 @@ Dodaje polecenie na końcu konfiguracji projektu; to, co już w niej jest, zosta
 | `--role ROLA` | Rola płytki, dla której jest polecenie: na płytce z inną rolą przed uruchomieniem jest ostrzeżenie i pytanie ([inna rola](#polecenia-na-płytce)). Projekt z `[[roles]]` przyjmuje tylko jedną z nich. |
 | `--dry-run` | Sprawdza i pokazuje, co zostałoby zapisane; niczego nie zapisuje. |
 
+### `familiar command edit NAZWA [opcje] [-- POLECENIE]`, `familiar command remove NAZWA`
+
+Zmienia polecenie w konfiguracji projektu albo je z niej usuwa ([zmiana polecenia](#zmiana-albo-usunięcie-polecenia)).
+
+| Opcja | Co robi |
+|---|---|
+| `--group GRUPA`, `--about OPIS`, `--interrupts TEKST`, `--role ROLA` | Tak jak w `command create`: zastępuje to, co jest zapisane; `""` to usuwa. |
+| `-- POLECENIE` | To, co polecenie uruchamia, tak jak w terminalu; tylko dla polecenia z jednym `run`, bez powłoki. |
+| `--dry-run` | Sprawdza i pokazuje linie, które by się zmieniły; niczego nie zapisuje. |
+| `--yes` | Zapisuje bez pytania (dla skryptów). |
+
+`command remove` też przyjmuje `--dry-run` i `--yes`.
+
 ### `familiar script list`, `familiar script run NAZWA [opcje] [-- ARGUMENTY]`
 
 Skrypty projektu, w katalogach ścieżek `scripts` i `scripts_...` ([skrypty](#skrypty)).
@@ -358,6 +371,8 @@ Pipeline'y projektu: jego polecenia, skrypty i monitor, jedno po drugim, pod jed
 | `pipeline list` | Pipeline'y: co robi każdy, jego kroki i jak się ostatnio skończył. |
 | `pipeline run NAZWA [--tag TAG] [--auto-archive] [--dry-run] [--yes]` | Uruchamia kroki jeden po drugim, do pierwszego, który się nie uda. Pyta raz, przed pierwszym krokiem. Każde uruchomienie jest zachowywane w archiwum ([uruchomienia pipeline'ów](#uruchomienia-pipelineów-w-archiwum)); `--tag`: tag uruchomienia i jego buildów; `--auto-archive`: uruchomienie jest kopiowane do archiwum na jego końcu. `--dry-run`: pokazuje, co ruszy i na których płytkach, nic nie uruchamia; kod 1, gdy pipeline by nie ruszył. |
 | `pipeline create NAZWA --step KROK ... [--about OPIS] [--dry-run] [--yes]` | Dopisuje pipeline do pliku pipeline'ów. `--step`, raz na każdy krok: krok zapisany tak jak w pliku, w pojedynczych cudzysłowach. `--dry-run`: sprawdza go i pokazuje, co zostałoby zapisane. |
+| `pipeline edit NAZWA [--step KROK ...] [--about OPIS] [--dry-run] [--yes]` | Zmienia pipeline: `--step`, raz na każdy krok, zastępuje wszystkie jego kroki; `--about ""` usuwa to, co robi. Pokazuje linie, które się zmienią, i pyta; reszta pliku zostaje bez zmian. |
+| `pipeline remove NAZWA [--dry-run] [--yes]` | Usuwa pipeline z pliku, po pytaniu; inny pipeline, który go uruchamia, to ostrzeżenie. Jego historia i uruchomienia w archiwum zostają. |
 | `pipeline history [NAZWA] [--last N] [--all]` | Kiedy działały pipeline'y tego projektu i jak się skończyły, od najnowszych. `--last N`: ile wpisów (domyślnie 20). `--all`: ze wszystkich projektów. |
 
 ### `familiar output list [POLECENIE]`, `familiar output remove ...`
@@ -935,8 +950,31 @@ familiar run nrf-flash
   inną płytką); `--dev-id {port}` zamiast `{probe}`; polecenie na płytce bez `--interrupts`, czyli bez pytania przed
   uruchomieniem.
 
-Warianty, kilka kroków, `needs`, `output` i `shell = true` wpisuje się w pliku ręcznie, tak samo każdą zmianę
-polecenia, które już w nim jest. W TUI: [New command](#nowe-polecenie-w-tui).
+Warianty, kilka kroków, `needs`, `output` i `shell = true` wpisuje się w pliku ręcznie. W TUI:
+[New command](#nowe-polecenie-w-tui).
+
+### Zmiana albo usunięcie polecenia
+
+```sh
+familiar command edit nrf-flash --about "flash the nRF5340 DK" --role nrf5340
+familiar command edit nrf-flash -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar command remove nrf-flash
+```
+
+- **Zmieniają się tylko linie tego polecenia**; reszta pliku zostaje bez zmian. To, co podajesz, zastępuje to, co jest
+  zapisane, a `""` to usuwa (`--group ""`); reszta polecenia, np. jego warianty, `needs` albo `archive_flash`, zostaje
+  w swoich liniach, z komentarzami.
+- **Najpierw linie, które się zmienią, potem pytanie** (`-` znika, `+` dochodzi); `--yes` na nie odpowiada, `--dry-run`
+  tylko je pokazuje. Komentarz w zmienianej linii znika razem z nią: familiar mówi o tym wcześniej.
+- `-- POLECENIE` tylko dla polecenia z jednym `run`, bez powłoki; takie ze `steps` albo `shell = true` zmienia się w
+  pliku. Polecenie, które dostaje `{port}`, `{probe}` albo `--interrupts`, dostaje też `board = true`.
+- **Usunięcie** najpierw pyta. Pipeline z krokiem na tym poleceniu to ostrzeżenie: dopóki ten krok się nie zmieni,
+  familiar odrzuca projekt (błąd wskazuje krok). Historia zostaje.
+- Polecenie zapisane nietypowo (np. `commands = [{ ... }]` w jednej linii) nie jest zmieniane: familiar to mówi i
+  niczego nie zapisuje. Nowa nazwa: w pliku, ręcznie.
+- Plik się zmienił, więc przed następnym uruchomieniem familiar pyta o [zaufanie](#zaufanie).
+
+W TUI: `e` i `Delete` w panelu Commands ([nowe polecenie w TUI](#nowe-polecenie-w-tui)).
 
 ### Grupy
 
@@ -1603,7 +1641,12 @@ familiar pipeline create quick --about "test and build the hub" \
 
 Najpierw jest sprawdzany, a potem dopisywany na końcu pliku; reszta pliku zostaje bez zmian. Projekt bez takiego pliku
 dostaje go po twoim „tak”: familiar tworzy `pipelines.toml` i wskazuje go w `familiar.toml`. Plik się zmienił, więc
-następne uruchomienie pyta o [zaufanie](#zaufanie). Pipeline zmienia się i usuwa ręcznie, w pliku.
+następne uruchomienie pyta o [zaufanie](#zaufanie).
+
+**Zmiana albo usunięcie pipeline'u:** `familiar pipeline edit NAZWA --step ... [--about OPIS]` (podane kroki
+zastępują wszystkie jego kroki) i `familiar pipeline remove NAZWA`, tak jak przy poleceniu
+([zmiana polecenia](#zmiana-albo-usunięcie-polecenia)): zmieniają się tylko jego linie, najpierw linie, które się
+zmienią, potem pytanie. Inny pipeline, który go uruchamia, to ostrzeżenie. W TUI: `e` i `Delete` w panelu Pipelines.
 
 **Historia.** `familiar pipeline history` pokazuje, jak skończyły się pipeline'y i na którym kroku:
 
@@ -2172,7 +2215,9 @@ zamyka.
 | Project | Show the project | Karta projektu ([niżej](#projekt-i-biblioteka)). |
 | | Create a configuration | Nowy `familiar.toml`, jak `familiar config init`. |
 | | New command | Okno, które dodaje polecenie ([niżej](#nowe-polecenie-w-tui)). |
+| | Edit the command, Remove the command | Podświetlone polecenie, tak jak `e` i `Delete` w panelu Commands. |
 | | New pipeline | Okno, które tworzy pipeline ([niżej](#skrypty-i-pipeliney-w-tui)). |
+| | Edit the pipeline, Remove the pipeline | Podświetlony pipeline, tak jak `e` i `Delete` w panelu Pipelines. |
 | | Outputs (list, remove) | Katalogi utworzone przez polecenia, do zaznaczenia i usunięcia. |
 | | Builds | Buildy i uruchomienia z current i z archiwum (`b`, [niżej](#buildy-w-tui)). |
 | Profile | Show the profile | Dlaczego został wybrany, jego pliki, log i ścieżki. |
@@ -2211,6 +2256,8 @@ Builds `Spacja`, `t`, `f`) nic nie robią, gdy paneli nie widać: w innej karcie
 | `r` | Uruchamia podświetlone polecenie (jego podświetlony wariant, na podświetlonej płytce), skrypt albo pipeline. |
 | `R` | Uruchamia polecenie albo skrypt z opcjami (Shift+r); pipeline z jego tagiem i auto-archive. |
 | `d` | Próba na sucho: co by ruszyło, w nowym kaflu; nic nie rusza. |
+| `e` | Zmienia podświetlone polecenie albo pipeline: jego okno, wypełnione ([niżej](#nowe-polecenie-w-tui)). |
+| `Delete` | W panelach Commands i Pipelines: usuwa podświetlony wpis z jego pliku (najpierw pyta). |
 | `s` | Zatrzymuje akcję wybranego kafla, tak jak Ctrl+C w terminalu. |
 | **Płytki** | |
 | `→`, `←` | Otwierają i zamykają porty płytki, która ma ich kilka. W wierszu portu `m` i `o` otwierają ten port; pozostałe klawisze działają na całej płytce. |
@@ -2305,6 +2352,9 @@ Pipeline ma swoją kartę. Jeden kafel pokazuje cały przebieg, a na końcu pods
 6. **Save** wszystko sprawdza, pokazuje, co zostanie zapisane, i pyta. Przy błędzie okno zostaje, ze wszystkim, co w nim
    jest.
 
+**Zmiana pipeline'u:** `e` w panelu Pipelines, Edit w jego szczegółach albo Project → Edit the pipeline: to samo okno
+z jego krokami; nazwa zostaje. Save pokazuje linie, które się zmienią, i pyta. `Delete` go usuwa, po pytaniu.
+
 Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeliney)).
 
 ### Nowe polecenie w TUI
@@ -2326,6 +2376,12 @@ Project → New command albo New command w szczegółach płytki (wtedy okno zac
 Pod spodem nie ma powłoki, więc `|`, `&&`, `>` albo `$NAZWA` poza pojedynczymi cudzysłowami są odrzucane: takie
 polecenie wpisz w pliku, z `shell = true`. Reszta jest taka jak w wierszu poleceń
 ([dodawanie polecenia](#dodawanie-polecenia)).
+
+**Zmiana polecenia:** `e` w panelu Commands, Edit w jego szczegółach albo Project → Edit the command: to samo okno,
+wypełnione; nazwa zostaje, a pusta grupa to brak grupy. **Save** pokazuje linie, które się zmienią (`-`, `+`), i
+pyta; gdy nic się nie zmienia, okno to mówi. Polecenie z kilkoma krokami albo z powłoką zmienia się w pliku.
+`Delete` je usuwa, po pytaniu; pipeline, który je uruchamia, to ostrzeżenie
+([zmiana polecenia](#zmiana-albo-usunięcie-polecenia)).
 
 ### Płytki w TUI
 
@@ -2449,7 +2505,9 @@ Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektór
 | Skrypty | `script list`, `script run` | panel Scripts (`c`) |
 | Pipeline'y: lista, uruchomienie | `pipeline list`, `pipeline run` | panel Pipelines (`c`) |
 | Nowe polecenie | `command create` | Project → New command; New command w szczegółach płytki |
+| Zmiana albo usunięcie polecenia | `command edit`, `command remove` | `e`, `Delete` w panelu Commands; Edit, Remove w jego szczegółach |
 | Nowy pipeline | `pipeline create` | Project → New pipeline |
+| Zmiana albo usunięcie pipeline'u | `pipeline edit`, `pipeline remove` | `e`, `Delete` w panelu Pipelines; Edit, Remove w jego szczegółach |
 | Historia pipeline'ów | `pipeline history` | Enter na pipelinie; Boards → History |
 | Monitor, z restartem | `board monitor`, `--reset` | `m`, `M` |
 | Monitor czeka na swoją płytkę | z `--reconnect` | zawsze |
@@ -2653,6 +2711,10 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `duration is required: the step never ends by itself` | Podaj `duration` w kroku albo daj go na koniec. |
 | `unknown key 'x' for a step with ...` | Ten rodzaj kroku nie przyjmuje tego klucza; komunikat wymienia dozwolone ([pipeline'y](#pipeliney)). |
 | `not a step: ...` (`pipeline create`) | Zapisz krok jak w pliku, w pojedynczych cudzysłowach: `--step '{ run = "build" }'`. |
+| `'x' is like that already; nothing was written` (`command edit`, `pipeline edit`) | To, co podajesz, plik już ma: nie ma czego zmieniać. |
+| `command 'x' has several steps: change them in familiar.toml yourself` | `-- POLECENIE` zmienia tylko polecenie z jednym `run`, bez powłoki; jego inne klucze zmieniają opcje. |
+| `warning: pipeline x runs it: until you change that step in pipelines.toml, familiar refuses the project` | To tylko ostrzeżenie. Po twoim „tak” zmień albo usuń ten krok w pliku pipeline'ów. |
+| `warning: its comments in the lines that change go: ...` | To tylko ostrzeżenie: odpowiedz `y`, jeśli mogą zniknąć, albo zmień te linie w pliku sam. |
 | `board x is not connected any more` | Płytka nie wróciła w ciągu 10 sekund po poprzednim kroku: sprawdź kabel i uruchom ponownie. |
 | `... cannot be asked while other boards work` | Coś zajęło port, gdy kroki działały naraz: zamknij to i uruchom pipeline ponownie. |
 | `monitor: ... did not come back within 10s` | Płytki nie było dłużej niż czas z `--reconnect` albo z `[monitor] reconnect`. |

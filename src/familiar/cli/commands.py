@@ -185,6 +185,24 @@ def command_create(ctx, args):
     ctx.emit(data, "\n".join(actions.act_command.create_lines(data)))
 
 
+def _changed(ctx, data, kind, removed=False):
+    """The result of an edit or a remove: in a dry run the warnings first, as the question shows them."""
+    if not data["written"]:
+        for warning in data["warnings"]:
+            ctx.ui.notice(f"warning: {warning}")
+    ctx.emit(data, "\n".join(actions.act_command.changed_lines(data, kind, removed)))
+
+
+def command_edit(ctx, args):
+    data = actions.act_command.edit(ctx, args.name, args.rest or None, args.about, args.group, args.interrupts,
+                                    args.role, args.dry_run, args.yes)
+    _changed(ctx, data, "command")
+
+
+def command_remove(ctx, args):
+    _changed(ctx, actions.act_command.remove(ctx, args.name, args.dry_run, args.yes), "command", removed=True)
+
+
 # --- scripts ----------------------------------------------------------------------------------------------------
 
 def script_list(ctx, args):
@@ -231,6 +249,17 @@ def pipeline_create(ctx, args):
     steps = [pipeline.read_step(text) for text in args.step]
     data = actions.act_pipeline.listing.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
     ctx.emit(data, "\n".join(actions.act_pipeline.listing.create_lines(data)))
+
+
+def pipeline_edit(ctx, args):
+    steps = [pipeline.read_step(text) for text in args.step or ()]
+    _changed(ctx, actions.act_pipeline.listing.edit(ctx, args.name, steps, args.about, args.dry_run, args.yes),
+             "pipeline")
+
+
+def pipeline_remove(ctx, args):
+    _changed(ctx, actions.act_pipeline.listing.remove(ctx, args.name, args.dry_run, args.yes), "pipeline",
+             removed=True)
 
 
 def pipeline_history(ctx, args):
@@ -651,6 +680,23 @@ COMMANDS = (
                                 "before it runs", metavar="ROLE"),
                 Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
             ), extra=True),
+    Command("command edit", "change a command of the project configuration: what is given takes the place of what is "
+            "written, the rest stays in its lines; the change is shown and asked first", command_edit, (
+                Param("name", "the command", metavar="NAME"),
+                Param("--group", "the section it is shown in; \"\": none", metavar="GROUP"),
+                Param("--about", "what it does, in quotes; \"\": nothing", metavar="HELP"),
+                Param("--interrupts", "what happens to the board, in quotes; \"\": it is not asked before",
+                      metavar="TEXT"),
+                Param("--role", "the role of the board it is for; \"\": none", metavar="ROLE"),
+                Param("--dry-run", "check it and show what would change, write nothing", type=bool),
+                Param("--yes", "answer yes: write it without the question (for scripts)", type=bool),
+            ), extra=True),
+    Command("command remove", "take a command out of the project configuration, after a question; its history stays",
+            command_remove, (
+                Param("name", "the command", metavar="NAME"),
+                Param("--dry-run", "show what would be taken out, write nothing", type=bool),
+                Param("--yes", "answer yes: take it out without the question (for scripts)", type=bool),
+            )),
     Command("script list", "the scripts of the scripts folders, with what each does", script_list),
     Command("script run", "run one script of the scripts folders: familiar script run NAME -- ARGS", script_run, (
         Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "
@@ -668,6 +714,21 @@ COMMANDS = (
                 Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
                 Param("--yes", "answer yes: make the file of the pipelines, when the project has none (for scripts)",
                       type=bool),
+            )),
+    Command("pipeline edit", "change a pipeline: --step takes the place of all its steps, --about of what it does; the "
+            "rest stays in its lines; the change is shown and asked first", pipeline_edit, (
+                Param("name", "the pipeline", metavar="NAME"),
+                Param("--step", "a step, written as in the file, in quotes (repeat it for each step, in their order)",
+                      many=True, metavar="STEP"),
+                Param("--about", "what it does, in quotes; \"\": nothing", metavar="HELP"),
+                Param("--dry-run", "check it and show what would change, write nothing", type=bool),
+                Param("--yes", "answer yes: write it without the question (for scripts)", type=bool),
+            )),
+    Command("pipeline remove", "take a pipeline out of the file of the pipelines, after a question; its history and "
+            "its runs in the archive stay", pipeline_remove, (
+                Param("name", "the pipeline", metavar="NAME"),
+                Param("--dry-run", "show what would be taken out, write nothing", type=bool),
+                Param("--yes", "answer yes: take it out without the question (for scripts)", type=bool),
             )),
     Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
         Param("name", "the pipeline", metavar="NAME"),

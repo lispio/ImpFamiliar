@@ -16,7 +16,9 @@ from .window import Window
 # in place of the items does it at once.
 MENUS = (
     ("Project", (("project", "Show the project"), ("project_create", "Create a configuration"),
-                 ("command_create", "New command"), ("pipeline_create", "New pipeline"),
+                 ("command_create", "New command"), ("command_edit", "Edit the command  e"),
+                 ("command_remove", "Remove the command  Delete"), ("pipeline_create", "New pipeline"),
+                 ("pipeline_edit", "Edit the pipeline  e"), ("pipeline_remove", "Remove the pipeline  Delete"),
                  ("outputs", "Outputs (list, remove)"), ("builds", "Builds  b"))),
     ("Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
                  ("profile_create", "Create a profile"))),

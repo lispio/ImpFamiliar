@@ -22,6 +22,11 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 - **`{probe}` w poleceniu:** numer seryjny USB płytki, dzięki któremu J-Link i ST-LINK trafiają we właściwą z kilku.
   familiar pokazuje `{probe}`, a nie numer.
 - **`familiar command create NAZWA -- POLECENIE`:** nowe polecenie na końcu `familiar.toml`; reszta zostaje bez zmian.
+- **Zmiana i usunięcie polecenia albo pipeline'u:** `familiar command edit NAZWA` (`--group`, `--about`,
+  `--interrupts`, `--role`, `-- POLECENIE`; `""` usuwa wartość), `command remove`, `pipeline edit NAZWA --step ...`,
+  `pipeline remove`. Zmieniają się tylko jego linie, komentarze pozostałych zostają; najpierw linie, które się
+  zmienią, potem pytanie (`--yes`, `--dry-run`). Pipeline, który uruchamia to, co znika, to ostrzeżenie. W TUI:
+  `e` i `Delete` w panelach Commands i Pipelines, Edit i Remove w ich szczegółach i w menu Project.
 - **Rola polecenia:** `role = "nrf5340"` w poleceniu, `familiar command create --role ROLA`, pole Role w New
   command w TUI: na płytce z inną rolą jest ostrzeżenie i pytanie, tak jak przy roli wariantu, która ma
   pierwszeństwo. Biorą ją też krok pipeline'u bez `role` i build w archiwum.
@@ -164,7 +169,7 @@ W TUI:
 
 - Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
 - We własnej karcie tylko Builds, historia i biblioteka; pozostałe okna otwierają się nad panelami.
-- `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
+- Nowa nazwa polecenia albo pipeline'u oraz polecenie z kilkoma krokami albo z powłoką: w pliku, ręcznie.
 - Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
   seryjnego (np. CH340).
 

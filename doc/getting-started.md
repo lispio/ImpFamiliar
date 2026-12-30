@@ -338,6 +338,19 @@ Adds a command to the project configuration, at its end; what is there stays as 
 | `--role ROLE` | The role of the board it is for: on a board with another role it is a warning and a question before it runs ([another role](#commands-on-a-board)). A project with `[[roles]]` takes only one of them. |
 | `--dry-run` | Checks it and shows what would be written; writes nothing. |
 
+### `familiar command edit NAME [options] [-- COMMAND]`, `familiar command remove NAME`
+
+Changes a command of the project configuration, or takes it out ([changing a command](#changing-or-removing-a-command)).
+
+| Option | What it does |
+|---|---|
+| `--group GROUP`, `--about HELP`, `--interrupts TEXT`, `--role ROLE` | As in `command create`: takes the place of what is written; `""` takes it away. |
+| `-- COMMAND` | What it runs, as in the terminal; only for a command with one `run`, without a shell. |
+| `--dry-run` | Checks it and shows the lines that would change; writes nothing. |
+| `--yes` | Writes it without the question (for scripts). |
+
+`command remove` takes `--dry-run` and `--yes` too.
+
 ### `familiar script list`, `familiar script run NAME [options] [-- ARGS]`
 
 The scripts of the project, in the folders of the paths `scripts` and `scripts_...` ([scripts](#scripts)).
@@ -359,6 +372,8 @@ The pipelines of the project: its commands, scripts and the monitor, one after a
 | `pipeline list` | The pipelines: what each does, its steps, and how it ended last. |
 | `pipeline run NAME [--tag TAG] [--auto-archive] [--dry-run] [--yes]` | Runs the steps one after another, to the first that fails. Asks once, before the first step. Every run is kept in the archive ([the runs of a pipeline](#the-runs-of-a-pipeline-in-the-archive)); `--tag`: the tag of the run and of its builds; `--auto-archive`: the run is copied to the archive at its end. `--dry-run`: shows what would run and on which boards, runs nothing; exit code 1 when the pipeline would not start. |
 | `pipeline create NAME --step STEP ... [--about HELP] [--dry-run] [--yes]` | Adds a pipeline to the file of the pipelines. `--step`, once for each step: the step as it is written in the file, in single quotes. `--dry-run`: checks it and shows what would be written. |
+| `pipeline edit NAME [--step STEP ...] [--about HELP] [--dry-run] [--yes]` | Changes a pipeline: `--step`, once for each step, takes the place of all its steps; `--about ""` takes what it does away. Shows the lines that change and asks; the rest of the file stays as it is. |
+| `pipeline remove NAME [--dry-run] [--yes]` | Takes a pipeline out of the file, after a question; another pipeline that runs it is a warning. Its history and its runs in the archive stay. |
 | `pipeline history [NAME] [--last N] [--all]` | When the pipelines of this project ran and how they ended, the newest first. `--last N`: how many (default 20). `--all`: of every project. |
 
 ### `familiar output list [COMMAND]`, `familiar output remove ...`
@@ -935,8 +950,31 @@ familiar run nrf-flash
   next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a
   question before it runs.
 
-Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand, and so is every change of
-a command that is there. In the TUI: [New command](#a-new-command-in-the-tui).
+Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand. In the TUI:
+[New command](#a-new-command-in-the-tui).
+
+### Changing or removing a command
+
+```sh
+familiar command edit nrf-flash --about "flash the nRF5340 DK" --role nrf5340
+familiar command edit nrf-flash -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar command remove nrf-flash
+```
+
+- **Only the lines of this command change**; the rest of the file stays as it is. What you give takes the place of what
+  is written, `""` takes it away (`--group ""`); the rest of the command, e.g. its variants, `needs` or `archive_flash`,
+  stays in its lines, with its comments.
+- **First the lines that change, then a question** (`-` goes, `+` comes); `--yes` answers it, `--dry-run` only shows
+  them. A comment in a line that changes goes with it: familiar says so first.
+- `-- COMMAND` only for a command with one `run`, without a shell; one with `steps` or `shell = true` changes in the
+  file. A command that gets `{port}`, `{probe}` or `--interrupts` gets `board = true` too.
+- **Remove** asks first. A pipeline with a step on the command is a warning: until that step changes, familiar refuses
+  the project (the error names the step). The history stays.
+- A command written in an unusual way (e.g. `commands = [{ ... }]` in one line) is not changed: familiar says so and
+  writes nothing. A new name: in the file, by hand.
+- The file has changed, so familiar asks about [trust](#trust) before the next run.
+
+In the TUI: `e` and `Delete` in the panel Commands ([a new command in the TUI](#a-new-command-in-the-tui)).
 
 ### Groups
 
@@ -1597,7 +1635,12 @@ familiar pipeline create quick --about "test and build the hub" \
 
 It is checked first, and written at the end of the file; the rest of the file stays as it is. A project without such a
 file gets one after your yes: familiar makes `pipelines.toml` and names it in `familiar.toml`. The file has changed, so
-the next run asks about [trust](#trust). Change or remove a pipeline by hand, in the file.
+the next run asks about [trust](#trust).
+
+**Changing or removing a pipeline:** `familiar pipeline edit NAME --step ... [--about HELP]` (the steps given take
+the place of all its steps) and `familiar pipeline remove NAME`, as for a command
+([changing a command](#changing-or-removing-a-command)): only its lines change, first the lines that change, then a
+question. Another pipeline that runs it is a warning. In the TUI: `e` and `Delete` in the panel Pipelines.
 
 **The history.** `familiar pipeline history` shows how the pipelines ended, and at which step:
 
@@ -2165,7 +2208,9 @@ goes on with what it had.
 | Project | Show the project | The card of the project ([below](#the-project-and-the-library)). |
 | | Create a configuration | A new `familiar.toml`, as `familiar config init`. |
 | | New command | A window that adds a command ([below](#a-new-command-in-the-tui)). |
+| | Edit the command, Remove the command | The highlighted command, as `e` and `Delete` in the panel Commands. |
 | | New pipeline | A window that makes a pipeline ([below](#scripts-and-pipelines-in-the-tui)). |
+| | Edit the pipeline, Remove the pipeline | The highlighted pipeline, as `e` and `Delete` in the panel Pipelines. |
 | | Outputs (list, remove) | The folders the commands have made, to tick and remove. |
 | | Builds | The builds and the runs of current and of the archive (`b`, [below](#builds-in-the-tui)). |
 | Profile | Show the profile | Why it was chosen, its files, its log and its paths. |
@@ -2204,6 +2249,8 @@ Builds `Space`, `t`, `f`) do nothing while the panels are hidden: in another tab
 | `r` | Runs the highlighted command (its highlighted variant, on the highlighted board), script or pipeline. |
 | `R` | Runs a command or a script with options (Shift+r); a pipeline with its tag and auto-archive. |
 | `d` | Dry run: what would run, in a new tile; nothing runs. |
+| `e` | Changes the highlighted command or pipeline: its window, filled in ([below](#a-new-command-in-the-tui)). |
+| `Delete` | In the panels Commands and Pipelines: takes the highlighted one out of its file (asks first). |
 | `s` | Stops the action of the tile chosen, the way Ctrl+C does in the terminal. |
 | **Boards** | |
 | `Right`, `Left` | Open and close the ports of a board with several. On the row of a port `m` and `o` open this port; the other keys work on the whole board. |
@@ -2299,6 +2346,10 @@ A pipeline has a tab of its own. One tile shows its whole course and the summary
 5. Enter changes a step, Delete removes it, the buttons Up and Down move it.
 6. **Save** checks everything, shows what will be written, and asks. With an error the window stays, with all you typed.
 
+**Changing a pipeline:** `e` in the panel Pipelines, Edit in its details, or Project → Edit the pipeline: the same
+window with its steps; its name stays. Save shows the lines that change and asks. `Delete` takes it out, after a
+question.
+
 Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 
 ### A new command in the TUI
@@ -2319,6 +2370,12 @@ Project → New command, or New command in the details of a board (then it start
 
 There is no shell under it, so `|`, `&&`, `>` or `$NAME` outside single quotes are refused: write such a command in the
 file, with `shell = true`. The rest is as in the command line ([adding a command](#adding-a-command)).
+
+**Changing a command:** `e` in the panel Commands, Edit in its details, or Project → Edit the command: the same
+window, filled in; its name stays, and an empty group is none. **Save** shows the lines that change (`-`, `+`) and
+asks; with nothing changed the window says so. A command with several steps or a shell changes in the file.
+`Delete` takes it out, after a question; a pipeline that runs it is a warning
+([changing a command](#changing-or-removing-a-command)).
 
 ### Boards in the TUI
 
@@ -2442,7 +2499,9 @@ The same core is under both, so the rules, questions and log are the same; some 
 | The scripts | `script list`, `script run` | the panel Scripts (`c`) |
 | The pipelines: list, run | `pipeline list`, `pipeline run` | the panel Pipelines (`c`) |
 | A new command | `command create` | Project → New command; New command in the details of a board |
+| Change or remove a command | `command edit`, `command remove` | `e`, `Delete` in the panel Commands; Edit, Remove in its details |
 | A new pipeline | `pipeline create` | Project → New pipeline |
+| Change or remove a pipeline | `pipeline edit`, `pipeline remove` | `e`, `Delete` in the panel Pipelines; Edit, Remove in its details |
 | The history of the pipelines | `pipeline history` | Enter on a pipeline; Boards → History |
 | The monitor, with a restart | `board monitor`, `--reset` | `m`, `M` |
 | The monitor waits for its board | with `--reconnect` | always |
@@ -2647,6 +2706,10 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `duration is required: the step never ends by itself` | Give the step a `duration`, or put it last. |
 | `unknown key 'x' for a step with ...` | This kind of step does not take the key; the message lists the ones it takes ([pipelines](#pipelines)). |
 | `not a step: ...` (`pipeline create`) | Write the step as in the file, in single quotes: `--step '{ run = "build" }'`. |
+| `'x' is like that already; nothing was written` (`command edit`, `pipeline edit`) | What you gave is what the file has: nothing to change. |
+| `command 'x' has several steps: change them in familiar.toml yourself` | `-- COMMAND` changes only a command with one `run`, without a shell; its other keys change with the options. |
+| `warning: pipeline x runs it: until you change that step in pipelines.toml, familiar refuses the project` | Only a warning. After your yes, change or take away that step in the file of the pipelines. |
+| `warning: its comments in the lines that change go: ...` | Only a warning: say `y` if they may go, or change the lines in the file yourself. |
 | `board x is not connected any more` | The board did not come back within 10 seconds after the step before: check the cable, and run again. |
 | `... cannot be asked while other boards work` | Something took a port while steps worked at once: close it, and run the pipeline again. |
 | `monitor: ... did not come back within 10s` | The board was away longer than the time of `--reconnect`, or of `[monitor] reconnect`. |

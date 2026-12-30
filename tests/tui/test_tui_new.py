@@ -334,6 +334,75 @@ def test_a_new_role_of_a_new_command_is_defined_with_it(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
+# --- a command or a pipeline changed or taken away --------------------------------------------------------------------
+
+def test_e_changes_the_highlighted_command_in_its_window(open_ctx, runs):
+    path = runs / "familiar.toml"
+
+    async def scenario(app, pilot):
+        panel(app, "commands").choose("talk")
+        await pilot.press("e")
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        await pilot.pause()
+        screen = app.screen
+        assert screen.query_one("#name", Input).disabled and screen.query_one("#name", Input).value == "talk"
+        assert screen.query_one(TextArea).text == "sh -c 'echo one; echo two'"
+        await press_button(app, pilot, "save")  # nothing changed
+        assert "'talk' is like that already" in command_error(app)
+        await fill(app, pilot, about="says two")
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Change command 'talk' in familiar.toml?"
+        assert '+help = "says two"' in app.screen.details
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1 and panel(app, "commands").current() == "talk")
+        assert app.ctx.project.commands["talk"].help == "says two"
+
+    drive(open_ctx(), scenario)
+    assert 'help = "says two"\nrun = ["sh", "-c", "echo one; echo two"]' in path.read_text()
+
+
+def test_delete_takes_the_highlighted_command_out_after_a_yes(open_ctx, runs):
+    async def scenario(app, pilot):
+        panel(app, "commands").choose("bad")
+        await pilot.press("delete")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "Remove command 'bad' from familiar.toml?"
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1 and "bad" not in app.ctx.project.commands)
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_pipeline_is_changed_in_its_window_and_taken_out(open_ctx, pipelines):
+    async def scenario(app, pilot):
+        app.action_show_panel("pipelines")
+        app.query_one("#pipelines DataTable").focus()
+        panel(app, "pipelines").choose("good")
+        await pilot.press("e")
+        await until(pilot, lambda: isinstance(app.screen, PipelineScreen) and app.screen.query(OptionList))
+        assert step_lines(app)[:1] and app.screen.query_one("#does", Input).value == "two steps [that] work"
+        await pilot.press("escape")  # nothing changed: no question
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        app.action_pipeline_edit("good")
+        await until(pilot, lambda: isinstance(app.screen, PipelineScreen) and app.screen.query(OptionList))
+        await fill(app, pilot, does="")
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert '-help = "two steps [that] work"' in app.screen.details
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        assert app.ctx.project.pipelines.by_name["good"].help == ""
+        app.query_one("#pipelines DataTable").focus()
+        panel(app, "pipelines").choose("broken")
+        await pilot.press("delete")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1 and "broken" not in app.ctx.project.pipelines.by_name)
+
+    drive(open_ctx(), scenario)
+
+
 def test_the_buttons_of_a_new_command_are_in_sight_in_a_small_terminal(open_ctx, runs):
     async def scenario(app, pilot):  # 80x24, with the field of a flash
         app.action_command_create("flash")

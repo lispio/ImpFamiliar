@@ -45,6 +45,12 @@ def entry_line(text, table, name):
     return None
 
 
+def table_of(line):
+    """The table a line opens ([table] or [[table]]), or None for any other line."""
+    m = _TABLE.match(line)
+    return m[1] if m else None
+
+
 def where(path, text, table, key=None):
     """The file for an error, with the line when it is found: "familiar.toml:12"."""
     line = find_line(text, table, key)

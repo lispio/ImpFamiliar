@@ -4,7 +4,7 @@ import tomllib
 import pytest
 
 from familiar.config import reading, schema, writing
-from familiar.common.errors import ConfigError
+from familiar.common.errors import ConfigError, UsageError
 
 GOOD_USER = """\
 [familiar]
@@ -152,3 +152,64 @@ def test_a_file_written_in_an_unusual_way_is_left_as_it_is(tmp_path, save):
 @pytest.mark.parametrize("value", ['zażółć "x" \\ \'', "imp \N{IMP}", "a\x7fb", ["one", "\N{IMP}"]])
 def test_a_string_written_to_a_file_is_read_back_the_same(value):
     assert tomllib.loads(f"x = {writing.toml_string(value)}") == {"x": value}
+
+
+# --- one entry changed or taken away ---------------------------------------------------------------------------------
+
+ENTRIES = """\
+[familiar]
+format = "v1"
+
+[[commands]]
+name = "one"   # the first
+# what runs
+run = ["echo",
+       "one"]
+
+# the second one
+[[commands]]
+name = "two"
+help = "old"   # to change
+run = ["true"]"""
+
+
+def change(name, values, check=lambda entries: None, text=ENTRIES):
+    return writing.changed_entry("familiar.toml", text, "project", "commands", name, values, check)
+
+
+def test_one_entry_changes_in_its_own_lines_and_the_rest_stays():
+    found = change("two", {"help": None, "group": "g", "run": ["true"]})  # run as it is: its line stays
+    assert found["text"] == ENTRIES.replace('help = "old"   # to change\n', 'group = "g"\n')  # no new line at the end
+    assert found["diff"] == [' name = "two"', '-help = "old"   # to change', '+group = "g"', ' run = ["true"]']
+    assert found["comments"] == ['help = "old"   # to change']
+
+
+def test_a_value_in_several_lines_is_one_key_and_the_comment_before_it_stays():
+    found = change("one", {"run": ["echo", "hi"]})
+    assert found["text"] == ENTRIES.replace('run = ["echo",\n       "one"]', 'run = ["echo", "hi"]')
+    assert found["comments"] == []
+
+
+def test_a_change_the_check_refuses_or_that_changes_nothing_is_not_written():
+    def refuse(entries):
+        raise ConfigError("command 'two': no")
+
+    with pytest.raises(UsageError, match="command 'two': no; nothing was written"):
+        change("two", {"help": "new"}, refuse)
+    with pytest.raises(UsageError, match="'two' is like that already"):
+        change("two", {"help": "old", "group": None})
+
+
+def test_an_entry_is_taken_away_with_the_empty_line_before_it():
+    found = writing.removed_entry("familiar.toml", ENTRIES, "project", "commands", "one")
+    assert found["text"] == ENTRIES.replace('\n[[commands]]\nname = "one"   # the first\n# what runs\nrun = ["echo",\n'
+                                            '       "one"]\n', "")
+    assert found["comments"] == ['name = "one"   # the first', "# what runs"]
+
+
+def test_an_entry_written_inline_is_neither_changed_nor_taken_away():
+    text = 'commands = [{ name = "one", run = ["true"] }]\n[familiar]\nformat = "v1"\n'
+    with pytest.raises(ConfigError, match="written in a way familiar does not change"):
+        change("one", {"help": "x"}, text=text)
+    with pytest.raises(ConfigError, match="written in a way familiar does not change"):
+        writing.removed_entry("familiar.toml", text, "project", "commands", "one")

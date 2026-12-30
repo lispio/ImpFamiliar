@@ -5,7 +5,7 @@ from ... import actions
 from ...common.errors import FamiliarError
 from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
                              history_parts, history_screen)
-from ..info import InfoScreen
+from ..info import ActionsScreen, InfoScreen
 from ..view import InfoView
 from ..panels import BoardsPanel, Panel, board_key, command_sections, is_port, script_details, script_path
 from ..pipeline import pipeline_sections
@@ -36,7 +36,9 @@ class Details:
         except FamiliarError as e:
             self._tell("pipeline details", e)
             return
-        self.push_screen(InfoScreen(f"pipeline {name}", pipeline_sections(data, runs), tabs=True))
+        buttons = [("edit", "Edit"), ("remove", "Remove")]
+        self.push_screen(ActionsScreen(f"pipeline {name}", pipeline_sections(data, runs), buttons, tabs=True),
+                         lambda chosen: self._entry_chosen("pipeline", name, chosen))
 
     def show_script(self, path):
         row = self.scripts[path]
@@ -54,7 +56,14 @@ class Details:
         except FamiliarError as e:
             self._tell("command details", e)
             return
-        self.push_screen(InfoScreen(f"command {name}", command_sections(data)))
+        buttons = [("edit", "Edit"), ("remove", "Remove")]
+        self.push_screen(ActionsScreen(f"command {name}", command_sections(data), buttons),
+                         lambda chosen: self._entry_chosen("command", name, chosen))
+
+    def _entry_chosen(self, kind, name, chosen):
+        """Edit or Remove in the details of a command or a pipeline."""
+        if chosen in ("edit", "remove"):
+            getattr(self, f"action_{kind}_{chosen}")(name)
 
     def show_board(self, key):
         """The details of the board key (a name, or the port of an unknown board), with the buttons of what can be done

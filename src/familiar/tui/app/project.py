@@ -4,6 +4,7 @@ pipeline; the profile, the paths, the configuration, the doctor; the outputs of 
 
 import dataclasses
 import re
+import shlex
 from pathlib import Path
 
 from ... import __version__, actions
@@ -144,6 +145,132 @@ class Project:
         roles = dict(proj.roles) if own else actions.act_role.allowed_roles(self.ctx)
         screen = CommandScreen(proj.workdir, save, kind, roles, not own, role)
         self.push_screen(screen)
+
+    # --- a command or a pipeline changed or taken away ----------------------------------------------------------------
+
+    def _entry_of(self, panel, what):
+        name = self.query_one(f"#{panel}", Panel).current() if self.ctx.project else None
+        if name is None:
+            self.notify(f"no {what} is highlighted", severity="warning")
+        return name
+
+    def action_edit_entry(self):
+        """e in the panels Commands and Pipelines."""
+        self.action_pipeline_edit() if self.side == "pipelines" else self.action_command_edit()
+
+    def action_remove_entry(self):
+        """Delete in the panels Commands and Pipelines."""
+        self.action_pipeline_remove() if self.side == "pipelines" else self.action_command_remove()
+
+    def _change(self, kind, name, call, removing=False, screen=None, written=None):
+        """call(dry_run=, yes=) of an edit or a remove: what would change shown, with the warnings, and asked; then
+        written (the window closes, written()) and the project read again. An error goes to the window (screen) when
+        there is one, else to a notification."""
+        title = f"{kind} {'remove' if removing else 'edit'}"
+        try:
+            data = call(dry_run=True)
+        except FamiliarError as e:
+            screen.error(str(e)) if screen else self._tell(title, e)
+            return
+
+        def answered(yes):
+            if not yes:
+                return
+            try:
+                call(yes=True)
+            except FamiliarError as e:
+                self._failed(title, e)
+                screen.error(str(e)) if screen else self.notify(str(e), severity="error", timeout=10)
+                return
+            if written:
+                written()
+            file = tilde(data["file"])
+            self.notify(f"{kind} '{name}' {f'removed from {file}' if removing else f'changed in {file}'}")
+            self._reload_project()
+            panel = "pipelines" if kind == "pipeline" else "commands"
+            self.action_show_panel(panel)
+            if not removing:
+                self.query_one(f"#{panel}", Panel).choose(name)
+
+        question = (f"Remove {kind} '{name}' from {Path(data['file']).name}?" if removing
+                    else f"Change {kind} '{name}' in {Path(data['file']).name}?")
+        self.push_screen(ConfirmScreen(question, [*(f"warning: {t}" for t in data["warnings"]), *data["diff"]]),
+                         answered)
+
+    def action_command_edit(self, name=None):
+        """familiar command edit: the window of New command, filled in with the command; Save shows the change."""
+        name = name or self._entry_of("commands", "command")
+        if name is None:
+            return
+        proj = self.ctx.project
+        command = proj.commands[name]
+        if command.shell or len(command.steps) > 1:
+            self.notify(f"command '{name}' has {'a shell' if command.shell else 'several steps'}: change it in "
+                        f"{proj.path.name}", severity="warning", timeout=10)
+            return
+
+        def save(fields, written):
+            if fields["role"] == NEW_ROLE:
+                self._new_role(screen.add_role)
+                return
+            try:
+                run = actions.act_command.read(fields["text"])
+            except FamiliarError as e:
+                screen.error(str(e))
+                return
+            values = {"run": run, "about": fields["about"], "group": fields["group"] or "",
+                      "interrupts": fields["interrupts"] or "", "role": fields["role"] or ""}
+            meaning = screen.new_roles_chosen.get(fields["role"])
+
+            def call(**options):
+                if options.get("yes") and meaning is not None and \
+                        fields["role"] not in actions.act_role.allowed_roles(self.ctx):
+                    actions.act_role.add_role(self.ctx, fields["role"], meaning)
+                return actions.act_command.edit(self.ctx, name, **values, **options)
+
+            self._change("command", name, call, screen=screen, written=written)
+
+        own = bool(proj.roles)
+        roles = dict(proj.roles) if own else actions.act_role.allowed_roles(self.ctx)
+        kind = "flash" if command.interrupts else "build" if command.group == "build" else "other"
+        entry = {"name": name, "group": command.group or "", "help": command.help,
+                 "interrupts": command.interrupts or "", "text": shlex.join(command.steps[0])}
+        screen = CommandScreen(proj.workdir, save, kind, roles, not own, command.role, entry)
+        self.push_screen(screen)
+
+    def action_command_remove(self, name=None):
+        """familiar command remove: what goes, with a warning for a pipeline that runs it, and a question."""
+        name = name or self._entry_of("commands", "command")
+        if name is not None:
+            self._change("command", name, lambda **options: actions.act_command.remove(self.ctx, name, **options),
+                         removing=True)
+
+    def action_pipeline_edit(self, name=None):
+        """familiar pipeline edit: the window of New pipeline with its steps; Save shows the change."""
+        name = name or self._entry_of("pipelines", "pipeline")
+        if name is None:
+            return
+        try:
+            choices = actions.act_pipeline.listing.choices(self.ctx)
+            entry = actions.act_pipeline.listing.entry(self.ctx, name)
+        except FamiliarError as e:
+            self._tell("pipeline edit", e)
+            return
+
+        def save(_name, about, steps, written):
+            self._change("pipeline", name, lambda **options: actions.act_pipeline.listing.edit(
+                self.ctx, name, steps, about, **options), screen=screen, written=written)
+
+        screen = PipelineScreen(choices, save, entry)
+        self.push_screen(screen)
+
+    def action_pipeline_remove(self, name=None):
+        """familiar pipeline remove: what goes, with a warning for another pipeline that runs it, and a question."""
+        name = name or self._entry_of("pipelines", "pipeline")
+        if name is not None:
+            self._change("pipeline", name,
+                         lambda **options: actions.act_pipeline.listing.remove(self.ctx, name, **options),
+                         removing=True)
 
     def action_pipeline_create(self):
         """familiar pipeline create: the steps chosen in a window, then what would be written, then a yes."""

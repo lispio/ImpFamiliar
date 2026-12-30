@@ -316,6 +316,14 @@ def board_rows(rows, opened=()):
     return found
 
 
+class EntriesPanel(Panel):
+    """The panel Commands or Pipelines: e changes the highlighted one, Delete takes it out of its file (elsewhere
+    Delete is of the boards)."""
+
+    BINDINGS = [Binding("e", "app.edit_entry", "Edit", show=False),
+                Binding("delete", "app.remove_entry", "Remove", show=False)]
+
+
 class BoardsPanel(Panel):
     """The Boards panel: which boards are open stays until the TUI ends, also while they are not connected."""
 

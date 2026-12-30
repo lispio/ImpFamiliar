@@ -2,6 +2,7 @@
 """Writing to a configuration file the user writes too: one value changed, or one entry added at the end; the rest of
 the file, its comments too, stays as it is."""
 
+import difflib
 import json
 import re
 import tomllib
@@ -9,7 +10,7 @@ from pathlib import Path
 
 from ..common import paths
 from ..common.errors import ConfigError, UsageError
-from .reading import find_line, parse, where
+from .reading import entry_line, find_line, parse, table_of, where
 from .schema import FORMAT_TEXT
 from .validate import entries
 
@@ -101,3 +102,171 @@ def new_entry(path, text, kind, table, entry, check):
         raise ConfigError(f"{path}: written in a way familiar does not change; nothing was written, add this yourself:"
                           f"\n{new}")
     return new
+
+
+# --- one entry changed or taken away (familiar command edit, pipeline remove, ...) ------------------------------------
+
+def _has_comment(line):
+    """Whether a line has a comment: a # outside a string."""
+    quote, escaped = None, False
+    for char in line:
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\" and quote == '"':
+                escaped = True
+            elif char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == "#":
+            return True
+    return False
+
+
+def _is_comment(line):
+    """An empty line, or one with only a comment."""
+    return not line.strip() or line.lstrip().startswith("#")
+
+
+def _span(text, table, name):
+    """(the lines of text, (first, end)): the [[table]] entry named name is lines[first:end], from its header to its
+    last line before the next table that is not empty or only a comment (those are of what comes next). (lines, None)
+    when its header is not found, e.g. an entry written inline."""
+    lines = text.splitlines(keepends=True)
+    header = entry_line(text, table, name)
+    if header is None:
+        return lines, None
+    end = header
+    for number in range(header, len(lines)):
+        if table_of(lines[number]):
+            break
+        if not _is_comment(lines[number]):
+            end = number + 1
+    return lines, (header - 1, end)
+
+
+def _keys(lines):
+    """[(key, lines)]: the keys of an entry in their order, each with its lines (a value may take several) and the
+    comments before it; None for the comments after the last one. None when the lines are not read that way."""
+    found, current = [], []
+    for line in lines:
+        current.append(line)
+        try:
+            data = tomllib.loads("".join(current))
+        except tomllib.TOMLDecodeError:
+            continue
+        if data:  # the first line where it is whole: one key
+            found.append((next(iter(data)), current))
+            current = []
+    if current:
+        if not all(_is_comment(line) for line in current):
+            return None
+        found.append((None, current))
+    return found
+
+
+def _ended(lines):
+    """The lines, each with its new line at its end (the last line of a file may have none)."""
+    return [line if line.endswith("\n") else line + "\n" for line in lines]
+
+
+def _diff(old, new):
+    """The lines taken away (-) and put in (+), with one line around each change."""
+    found = difflib.unified_diff([line.rstrip("\n") for line in old], [line.rstrip("\n") for line in new],
+                                 lineterm="", n=1)
+    return [line for line in found if not line.startswith(("---", "+++", "@@"))]
+
+
+def _unusual(path, text, table, name):
+    return ConfigError(f"{where(path, text, table)}: {table} '{name}' is written in a way familiar does not change; "
+                       "nothing was changed: change it in the file yourself")
+
+
+def _index(path, data, table, name):
+    found = entries(path, table, data.get(table, []))
+    index = next((i for i, entry in enumerate(found) if entry.get("name") == name), None)
+    if index is None:
+        raise UsageError(f"{path.name}: no {table} entry '{name}'")
+    return found, index
+
+
+def changed_entry(path, text, kind, table, name, values, check):
+    """The [[table]] entry named name of text, the file path of this kind, with values: {key: its new value, or None
+    to take it away}; a new key goes before run or steps, or at the end. The other keys stay in their lines, with their
+    comments; check(entries) reads them all, as when the file is read. Returns {"text": the whole new text, "diff":
+    the lines changed, "comments": those that go}. Nothing changed: UsageError."""
+    path = Path(path)
+    data = parse(text, path, kind)
+    found, index = _index(path, data, table, name)
+    values = {key: value for key, value in values.items() if found[index].get(key) != value}  # the same: its lines stay
+    if not values:
+        raise UsageError(f"'{name}' is like that already; nothing was written")
+    entry = dict(found[index])
+    for key, value in values.items():
+        if value is None:
+            entry.pop(key, None)
+        else:
+            entry[key] = value
+    data[table] = [*found[:index], entry, *found[index + 1:]]
+    try:
+        check(data[table])
+    except ConfigError as e:
+        raise UsageError(f"{e}; nothing was written") from None
+    lines, span = _span(text, table, name)
+    keys = _keys(lines[span[0] + 1:span[1]]) if span else None
+    if keys is None:
+        raise _unusual(path, text, table, name)
+    out, comments = [lines[span[0]]], []
+    new = [key for key, value in values.items() if value is not None and key not in found[index]]
+    for key, chunk in keys:
+        if key in ("run", "steps") and new:
+            out += [f"{k} = {toml_value(values[k])}\n" for k in new]
+            new = []
+        if key not in values:
+            out += chunk
+            continue
+        lead = next((i for i, line in enumerate(chunk) if not _is_comment(line)), len(chunk))
+        comments += [line.strip() for line in chunk[lead:] if _has_comment(line)]
+        out += chunk[:lead] + ([f"{key} = {toml_value(values[key])}\n"] if values[key] is not None else [])
+    if new:
+        at = len(out) - (len(keys[-1][1]) if keys[-1][0] is None else 0)
+        out[at:at] = [f"{k} = {toml_value(values[k])}\n" for k in new]
+    out = _ended(out)
+    if span[1] == len(lines) and not lines[-1].endswith("\n"):  # the end of a file without a new line: so it stays
+        out[-1] = out[-1].removesuffix("\n")
+    result = "".join(lines[:span[0]] + out + lines[span[1]:])
+    _same(path, text, table, name, result, data)
+    return {"text": result, "diff": _diff(lines[span[0]:span[1]], out), "comments": comments}
+
+
+def removed_entry(path, text, kind, table, name):
+    """text without the [[table]] entry named name (and the empty line before it): {"text", "diff", "comments"} as
+    changed_entry gives them. Whether other entries name it is for the caller to say."""
+    path = Path(path)
+    data = parse(text, path, kind)
+    found, index = _index(path, data, table, name)
+    lines, span = _span(text, table, name)
+    if span is None:
+        raise _unusual(path, text, table, name)
+    first = span[0] - 1 if span[0] > 0 and not lines[span[0] - 1].strip() else span[0]
+    rest = [*found[:index], *found[index + 1:]]
+    if rest:
+        data[table] = rest
+    else:
+        data.pop(table, None)
+    result = "".join(lines[:first] + lines[span[1]:])
+    _same(path, text, table, name, result, data)
+    gone = lines[span[0]:span[1]]
+    return {"text": result, "diff": [f"-{line.rstrip(chr(10))}" for line in gone],
+            "comments": [line.strip() for line in gone if _has_comment(line)]}
+
+
+def _same(path, text, table, name, result, data):
+    """The new text says exactly data, or nothing is written."""
+    try:
+        same = tomllib.loads(result) == data
+    except tomllib.TOMLDecodeError:
+        same = False
+    if not same:
+        raise _unusual(path, text, table, name)

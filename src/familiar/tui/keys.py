@@ -42,6 +42,11 @@ KEYS = (  # a tab for each
                 "time, the tag of the build it keeps (archive_flash or archive_info); a pipeline: the tag of the run "
                 "and of its builds, and a copy of the run to the archive at its end; then Run or Dry run"),
           ("d", "dry run: what would run, in a new tile; nothing runs"),
+          ("e", "change the highlighted command or pipeline (also in its details, and the menu Project): its "
+                "window, filled in; Save shows the lines that change and asks; a command with several steps or "
+                "a shell: in the file"),
+          ("Delete", "in the panels Commands and Pipelines: take the highlighted one out of its file (asks "
+                     "first; a pipeline that runs it is a warning); its history stays"),
           ("s", "stop the action of the tile chosen (a pipeline on several boards at once has a tile for "
                 "each: any of them that runs stops it all)")),
     _keys("Boards",
