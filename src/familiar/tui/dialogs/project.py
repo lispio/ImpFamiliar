@@ -8,7 +8,7 @@ from textual.widgets import Button, Input, OptionList, Static
 from textual.widgets.option_list import Option
 
 from ... import actions
-from ..info import Drawing, InfoScreen, Row, Section
+from ..info import Drawing, InfoBody, InfoScreen, Row, Section
 from .common import Dialog
 
 DEVICES = "Devices"
@@ -52,17 +52,8 @@ def device_sections(data):
     return sections
 
 
-class ProjectScreen(InfoScreen):
-    """The card of the project. Enter or a click on a device calls opened(its name): its window comes over this one."""
-
-    DEFAULT_CSS = """
-    ProjectScreen OptionList { height: auto; border: none; padding: 0; background: $surface; }
-    ProjectScreen OptionList:focus { border: none; }
-    """
-
-    def __init__(self, title, sections, opened):
-        super().__init__(title, sections, tabs=True)
-        self.opened = opened
+class ProjectBody(InfoBody):
+    """The sections of the card of the project: the devices as a list to choose one from."""
 
     def _rows(self, section):
         if section.title != DEVICES:
@@ -73,6 +64,20 @@ class ProjectScreen(InfoScreen):
             Option(Content(row), disabled=True) if isinstance(row, str)
             else Option(Content(f"{row.label:<{width}}  {row.value or ''}".rstrip()), id=row.label)
             for row in section.rows))
+
+
+class ProjectScreen(InfoScreen):
+    """The card of the project. Enter or a click on a device calls opened(its name): its window comes over this one."""
+
+    DEFAULT_CSS = """
+    ProjectScreen OptionList { height: auto; border: none; padding: 0; background: $surface; }
+    ProjectScreen OptionList:focus { border: none; }
+    """
+    BODY = ProjectBody
+
+    def __init__(self, title, sections, opened):
+        super().__init__(title, sections, tabs=True)
+        self.opened = opened
 
     def on_tabbed_content_tab_activated(self, event):
         """The devices have the focus in their tab, so Up, Down and Enter choose one; elsewhere Close has it."""
