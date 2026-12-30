@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from familiar import __version__
+from familiar import __version__, actions
 from familiar.history import board_history
 from familiar.tui import start
 from familiar.boards import inventory, ports, usb
@@ -212,6 +212,18 @@ def test_boards_refresh_must_be_a_time_of_at_least_1s(capsys, value):
     user_config(f"[tui]\nboards_refresh = {value}\n")
     code, out, err = run(capsys, "profile", "list")
     assert code == EXIT_CONFIG and "[tui] boards_refresh must be a time of at least 1s, like 2s or 1m" in err
+
+
+def test_outputs_are_in_main_or_in_tabs_and_set_outputs_writes_only_that(open_ctx, capsys):
+    assert open_ctx().outputs == "main"
+    path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')
+    actions.act_config.set_outputs(open_ctx(), "tabs")
+    assert open_ctx().outputs == "tabs" and 'boards_refresh = "1m"  # mine' in path.read_text()
+    actions.act_config.set_outputs(open_ctx(), "main")  # the default: the key goes
+    assert open_ctx().outputs == "main" and "outputs" not in path.read_text()
+    user_config('[tui]\noutputs = "tiles"\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and '[tui] outputs must be "main"' in err
 
 
 def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):

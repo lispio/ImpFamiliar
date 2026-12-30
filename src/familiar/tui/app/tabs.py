@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The tabs and their tiles, for FamiliarApp: a new output, what is shown, the zoom, what the keys do with a tile and
-a tab (close, move, rename)."""
+"""The tabs and their tiles, for FamiliarApp: a new output (in Main, or with [tui] outputs = "tabs" in a tab for each
+command), what is shown, the zoom, what the keys do with a tile and a tab (close, move, rename)."""
 
+from ... import actions
+from ...common.errors import FamiliarError
 from ..dialogs.common import TabNameScreen
 from ..menu import TopBar
 from ..output import Output, TabOutput, Tile
@@ -24,19 +26,26 @@ class Tabs:
         """The Output of the tile chosen in the tab shown, or None."""
         return self.tab.selected
 
-    async def _new_output(self, ui, title, tab_name=None):
+    async def _new_output(self, ui, title, tab_name=None, group=None):
         """A new Output of the action of ui, chosen in its tab: the one made for tab_name (a new one if there is none),
-        or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile."""
+        or Main; its TabOutput (ui.output too). Its tab is shown, but not over one the user went to meanwhile. With
+        the outputs in tabs, one without tab_name goes to the tab of its group (the command and its variant; None:
+        the title), and the user stays where they are: its dot says what happens there."""
         self.outputs_made += 1
         output = Output(self.outputs_made, title, ui)
         tab = self.tabs[0]
-        if tab_name is not None:
-            tab = (next((t for t in self.tabs if t.made_for == tab_name), None) or self._new_tab(tab_name, tab_name)
-                   or tab)  # no number left: Main
+        own = tab_name is None and self.outputs_in_tabs
+        name = tab_name if tab_name is not None else (group or title) if own else None
+        if name is not None:
+            found = next((t for t in self.tabs if t.made_for == name), None) or self._new_tab(name, name)
+            if found is None and own:
+                self.notify("no tab is left (0 to 9): the output is in Main", severity="warning")
+            tab = found or tab  # no number left: Main
         tab.outputs.append(output)
         tab.selected = output
         ui.output = TabOutput(self, output)
-        if self.tab in (tab, self.tabs[0]):
+        away = own and tab is not self.tabs[0]
+        if self.tab is tab or (self.tab is self.tabs[0] and not away):
             await self._show_tab(tab)
         self._show_tabs()
         return ui.output
@@ -99,6 +108,20 @@ class Tabs:
         if back and self.before_hide is not None and self.before_hide.is_attached:
             self.before_hide.focus()
         self.refresh_bindings()
+
+    def action_outputs_in_tabs(self):
+        """The menu View: a new output in a tab of its own (one for each command), or in Main again; kept in the user
+        configuration ([tui] outputs) for the next time too."""
+        where = "main" if self.outputs_in_tabs else "tabs"
+        try:
+            actions.act_config.set_outputs(self.ctx, where)
+        except FamiliarError as e:
+            self._tell("settings", e)
+            return
+        self.outputs_in_tabs = where == "tabs"
+        self.notify("a new output opens in a tab of its own, one for each command (config.toml: [tui] outputs = "
+                    '"tabs")' if self.outputs_in_tabs else "a new output opens in Main again (config.toml: [tui] "
+                    "outputs taken away)")
 
     def _show_tabs(self):
         if not self.is_running:  # the end of an action while the app closes: the bar may be gone

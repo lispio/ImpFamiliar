@@ -76,7 +76,8 @@ KEYS = (  # a tab for each
     _keys("View",
           ("0 to 9", "show a tab (a click on its name at the top too): 0 is Main, with the panels; a pipeline has a "
                      "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "
-                     "you go there)"),
+                     "you go there). The menu View, Outputs in tabs, or in Main: a new output in a tab for each "
+                     "command (its variant too), you stay where you are; kept in config.toml ([tui] outputs)"),
           ("Click", "on a tile: chooses it (Tab too)"),
           ("t", "move the tile chosen to another tab, or to a new one; what runs in it goes on (the name of a tab: the "
                 "menu View, Rename the tab)"),

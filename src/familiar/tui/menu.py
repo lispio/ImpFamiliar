@@ -27,6 +27,7 @@ MENUS = (
     ("View", (("refresh", "Refresh  F5"), ("zoom", "Zoom the output  z"),
               ("move_output", "Move the output to a tab  t"),
               ("rename_tab", "Rename the tab"), ("close_ended", "Close what ended  X"),
+              ("outputs_in_tabs", "Outputs in tabs, or in Main"),
               ("next_panel", "Scripts, pipelines  c"))),
     ("Settings", (("paths", "Paths"), ("config_check", "Check the configuration"),
                   ("trust", "Trust the configuration"), ("doctor", "Check the setup (doctor)"))),

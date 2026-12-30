@@ -51,9 +51,10 @@ class Runs:
         def action(ctx):
             planned = actions.act_script.plan(ctx, f"{row['folder']}/{row['name']}", extra)
             if dry:
-                return self._dry_output(ctx, title, planned.cwd, [planned.step])
+                return self._dry_output(ctx, title, planned.cwd, [planned.step], f"script {name}")
             return self._run_output(ctx, title, planned.path.name,
-                                 lambda: actions.act_script.run(ctx, planned, save, duration, duration_text))
+                                 lambda: actions.act_script.run(ctx, planned, save, duration, duration_text),
+                                 group=f"script {name}")
 
         self.work(f"{'dry run ' if dry else ''}script {name}", action, self._run_ended)
 
@@ -74,7 +75,7 @@ class Runs:
                 for warning in actions.act_pipeline.execution.check_tag(tag):
                     ctx.ui.notice(warning)
                 data = actions.act_pipeline.planning.dry_run(ctx, planned)
-                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {shown}")
+                out = self.from_thread(self._new_output, ctx.ui, f"dry run: {shown}", None, title)
                 for line in actions.act_pipeline.planning.lines(data):
                     out.line(line)
                 return out, "error" if data["problems"] else "ok"
@@ -135,23 +136,25 @@ class Runs:
                     ctx.ui.notice(warning)
                 where = f" (board: {data['board']})" if data["board"] else ""
                 where += f" (for: {data['for']})" if data["for"] else ""
-                return self._dry_output(ctx, title, data["workdir"] + where, data["steps"])
+                return self._dry_output(ctx, title, data["workdir"] + where, data["steps"], planned.label)
             return self._run_output(ctx, title, planned.label,
-                                 lambda: actions.act_run.run(ctx, planned, save, duration, duration_text))
+                                 lambda: actions.act_run.run(ctx, planned, save, duration, duration_text),
+                                 group=planned.label)
 
         self.work(name, action, self._run_ended, here=command)
 
-    def _dry_output(self, ctx, title, where, steps):
-        """What would run, in a new tile; (its TabOutput, state). From the worker of the action."""
-        out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}")
+    def _dry_output(self, ctx, title, where, steps, group=None):
+        """What would run, in a new tile (group: see _new_output); (its TabOutput, state). From the worker of the
+        action."""
+        out = self.from_thread(self._new_output, ctx.ui, f"dry run: {title}", None, group)
         for line in [f"in {where}:"] + [f"  {fill.show(step)}" for step in steps]:
             out.line(line)
         return out, "ok"
 
-    def _run_output(self, ctx, title, label, run, tab_name=None):
-        """run() (it gives a runner.Result) with its output in a new tile (tab_name: see _new_output); (its TabOutput,
-        state). From the worker."""
-        out = self.from_thread(self._new_output, ctx.ui, title, tab_name)
+    def _run_output(self, ctx, title, label, run, tab_name=None, group=None):
+        """run() (it gives a runner.Result) with its output in a new tile (tab_name, group: see _new_output); (its
+        TabOutput, state). From the worker."""
+        out = self.from_thread(self._new_output, ctx.ui, title, tab_name, group)
         try:
             result = run()
         except FamiliarError as e:

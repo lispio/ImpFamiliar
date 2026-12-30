@@ -15,6 +15,7 @@ USER_FILE = "config.toml"
 WARN_AFTER = "24h"
 BOARDS_REFRESH = "2s"
 MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
+OUTPUTS = ("main", "tabs")  # [tui] outputs: where the TUI puts a new output; the first is the default
 
 
 @dataclass(frozen=True)
@@ -51,6 +52,7 @@ class Context:
     reconnect: str = ""  # [monitor] reconnect: how long a monitor that connects again waits, e.g. "10s"; "": no limit
     boards_refresh: float = 2  # seconds: how often the TUI reads the boards again ([tui] boards_refresh)
     archive_folder: Path | None = None  # [archive] folder: where the builds are kept; None: the default one
+    outputs: str = OUTPUTS[0]  # [tui] outputs: a new output in Main, or in a tab of its own (one for each command)
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -150,6 +152,14 @@ def _boards_refresh(user, user_path):
     return seconds
 
 
+def _outputs(user, user_path):
+    where = user.get("tui", {}).get("outputs", OUTPUTS[0])
+    if where not in OUTPUTS:
+        raise ConfigError(f'{user_path}: [tui] outputs must be "main" (a new output is a tile in Main, the default) or '
+                          '"tabs" (in a tab of its own, one for each command)')
+    return where
+
+
 def parse_path_flags(flags):
     """--path NAME=DIR (given any number of times): {name: dir}."""
     found = {}
@@ -184,4 +194,4 @@ def open_context(options, environ=None, cwd=None):
     return Context(name, chosen_by, profile_data, user, user_path, project_def, project_path, logger, False,
                    options.debug, warn_after, save_folder, history_folder, flag_paths, cwd, mode=mode,
                    reconnect=reconnect, boards_refresh=boards_refresh,
-                   archive_folder=_folder(user, user_path, "archive"))
+                   archive_folder=_folder(user, user_path, "archive"), outputs=_outputs(user, user_path))

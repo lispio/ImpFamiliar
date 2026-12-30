@@ -189,7 +189,8 @@ class Builds:
 
     def _flash_build(self, kind, row):
         """familiar archive flash ID COMMAND: the command of those that can flash the build (asked when several can),
-        on the highlighted board, as r runs one; the window Builds closes, the output is in a tile of Main."""
+        on the highlighted board, as r runs one; the window Builds closes, the output is in a tile of Main (or of
+        its tab, with the outputs in tabs)."""
         if kind.endswith("runs"):
             self.notify("f flashes a build: choose one of the builds of the run", severity="warning")
             return
@@ -221,7 +222,8 @@ class Builds:
             planned = actions.act_run.plan(ctx, command, board_name=board, port=port, build=kept)
             title = f"{planned.label} · build {kept.id}"
             title += f" · {planned.target.describe()}" if planned.target else ""
-            return self._run_output(ctx, title, planned.label, lambda: actions.act_run.run(ctx, planned))
+            return self._run_output(ctx, title, planned.label, lambda: actions.act_run.run(ctx, planned),
+                                    group=planned.label)
 
         self.work(name, action, self._run_ended, here=command)
 

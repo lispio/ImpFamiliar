@@ -87,6 +87,16 @@ def set_path(ctx, name, folder=None, clear=False):
             "file": str(context.user_file()), "left": left}
 
 
+def set_outputs(ctx, where):
+    """[tui] outputs in the user configuration, so for every profile: "main" (the default: the key goes) or "tabs".
+    Only that line of the file changes."""
+    if where not in context.OUTPUTS:
+        raise UsageError(f"outputs: {' or '.join(context.OUTPUTS)}")
+    writing.set_value(context.user_file(), "user", "tui", "outputs", None if where == context.OUTPUTS[0] else where)
+    ctx.log.info("config: [tui] outputs %s", where)
+    return {"outputs": where, "file": str(context.user_file())}
+
+
 def path_lines(data):
     """The result of set_path as lines to read (the command line and the TUI)."""
     lines = [f"{data['name']} folder: {data['path']} (from {data['from']}), for every profile"]
