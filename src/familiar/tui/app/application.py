@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
 """FamiliarApp: the window of the TUI (the top bar, the panels, the tabs), its keys and its layout; made of the classes
-of the other modules of familiar.tui.app (Details, Boards, Project, Tabs, Runs), one part of it each."""
+of the other modules of familiar.tui.app (Details, Boards, Builds, Project, Tabs, Runs), one part of it each."""
 
 import dataclasses
 import threading
@@ -15,6 +15,7 @@ from textual.widgets import Footer, Static
 
 from ... import actions
 from ...common.errors import FamiliarError
+from ..dialogs.builds import PANEL_COLUMNS, PANEL_TABS
 from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS
@@ -24,6 +25,7 @@ from ..pipeline import pipeline_rows, step_rows
 from ..tabs import MAX_TABS, Tab
 from ..ui import TuiUi
 from .boards import Boards
+from .builds import Builds
 from .details import Details
 from .project import Project
 from .runs import Runs
@@ -31,14 +33,14 @@ from .tabs import Tabs
 
 # the actions on the highlighted rows of the panels: not while the panels are hidden (a zoom, another tab)
 PANEL_ACTIONS = ("run", "run_options", "dry_run", "monitor", "monitor_reset", "monitor_options", "add_board",
-                 "remove_board", "next_panel", "board_history")
+                 "remove_board", "next_panel", "board_history", "next_builds")
 SIDES = ("commands", "scripts", "pipelines")  # what the right side shows, one of them (c: the next one)
 
 TAKE_WAIT_S = 5  # how long an action waits for a monitor to give its port up
 WAIT_S = 0.05
 
 
-class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
+class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
     """The TUI of one run: ctx is its Context, as for a command of the command line."""
 
     TITLE = "familiar"
@@ -53,7 +55,10 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
     ModalScreen Button { border: round $primary; }
     ModalScreen Button:hover, ModalScreen Button:focus { border: round $accent; }
     #panels { height: 1fr; }
-    #boards, #right { width: 1fr; }
+    #left, #right { width: 1fr; }
+    #builds-single, #builds-pipelines { display: none; }
+    #left.single #builds-all, #left.pipelines #builds-all { display: none; }
+    #left.single #builds-single, #left.pipelines #builds-pipelines { display: block; }
     #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
     #right.scripts #scripts { display: block; }
     #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
@@ -68,6 +73,8 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
                 Binding("R", "run_options", "Run with options", show=False),
                 Binding("o", "monitor_options", "Monitor with options", show=False),
                 Binding("h", "board_history", "History of the board", show=False),
+                Binding("b", "builds", "Builds", show=False),
+                Binding("B", "next_builds", "The next tab of Builds", show=False),
                 ("d", "dry_run", "Dry run"), ("m", "monitor", "Monitor"), ("M", "monitor_reset", "Monitor+reset"),
                 ("a", "add_board", "Add board"), Binding("delete", "remove_board", "Remove board", show=False),
                 ("s", "stop", "Stop"), ("x", "close_output", "Close"), ("t", "move_output", "Move to tab"),
@@ -96,6 +103,8 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         self.side = SIDES[0]  # what the right side shows (c)
         self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.act_pipeline.listing.list_all)
         self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
+        self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
+        self.kept_builds, self.builds_error = [], None  # the builds of current (actions.act_archive.list_all)
         self.last_options = {}  # ("run", command), ("monitor", board) or ("script", file) -> the fields of
                                 # its options the last time, in this TUI only, never saved
 
@@ -107,7 +116,10 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
     def compose(self) -> ComposeResult:
         yield TopBar()
         with Horizontal(id="panels"):
-            yield BoardsPanel(id="boards")
+            with Vertical(id="left"):
+                yield BoardsPanel(id="boards")
+                for tab in PANEL_TABS:
+                    yield Panel("Builds", PANEL_COLUMNS[tab], id=f"builds-{tab}")
             with Vertical(id="right"):
                 yield Panel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
@@ -174,11 +186,13 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
                     if part is not row:
                         row["in_use"] = row["in_use"] + [f"{ui.here} here"]
         panel.show_boards(rows, "" if self.connected else "no USB serial port connected")
+        self.fill_builds()  # the role of the highlighted board may have changed
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
         if not self.is_running:  # the app closes
             return
+        self.read_builds()
         self.refresh_boards()
         panel = self.query_one("#commands", Panel)
         try:
@@ -284,7 +298,9 @@ class FamiliarApp(Details, Boards, Project, Tabs, Runs, App):
         panel = event.data_table.parent
         if panel is None or not self.is_running:  # the app closes: its widgets go one by one
             return
-        if panel.id == "commands":  # a heading never comes here: the panel stops it
+        if panel.id == "boards":
+            self.fill_builds()
+        elif panel.id == "commands":  # a heading never comes here: the panel stops it
             self.show_variants(panel.current())
         elif panel.id == "scripts":
             self.show_about()

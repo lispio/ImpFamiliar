@@ -232,6 +232,18 @@ def test_a_name_of_the_same_second_is_never_given_again_after_the_oldest_is_gone
     assert snapshot.start(tmp_path, where, "small")[1] == "small-2026-12-28T14-02-11-8"
 
 
+def test_the_end_of_a_log_is_read_from_its_end_without_the_colours(tmp_path):
+    path = tmp_path / "build.log"
+    path.write_text("".join(f"line {n}\n" for n in range(1, 20000)) + "\x1b[32mgreen\x1b[0m and \x07bell\n")
+    found, more = actions.act_archive.log_tail(path)
+    assert len(found) == 500 and more and found[0] == "line 19501" and found[-1] == "green and ?bell"
+    short = tmp_path / "short.log"
+    short.write_text("one\ntwo\n")
+    assert actions.act_archive.log_tail(short) == (["one", "two"], False)
+    with pytest.raises(FamiliarError, match="nope.log cannot be read"):
+        actions.act_archive.log_tail(tmp_path / "nope.log")
+
+
 def test_a_name_of_the_same_second_in_another_folder_of_the_same_builds_is_not_given_again(tmp_path, monkeypatch):
     monkeypatch.setattr(snapshot, "datetime", _Frozen)
     where = tmp_path / "current" / "no-role" / "small"

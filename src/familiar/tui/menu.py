@@ -17,7 +17,7 @@ from .window import Window
 MENUS = (
     ("Project", (("project", "Show the project"), ("project_create", "Create a configuration"),
                  ("command_create", "New command"), ("pipeline_create", "New pipeline"),
-                 ("outputs", "Outputs (list, remove)"))),
+                 ("outputs", "Outputs (list, remove)"), ("builds", "Builds  b"))),
     ("Profile", (("profile", "Show the profile"), ("switch_profile", "Switch profile  p"),
                  ("profile_create", "Create a profile"))),
     ("Roles", (("roles", "Show the roles"), ("role_add", "Add a role"), ("role_help", "What a role means"),

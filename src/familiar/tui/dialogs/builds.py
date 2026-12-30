@@ -1,0 +1,291 @@
+# SPDX-License-Identifier: Apache-2.0
+"""The builds and the runs of the pipelines kept in the archive (actions.act_archive): the rows of the panel Builds,
+their window, with current and the archive in tabs and one search for all, what one build or run holds, and the end
+of a log."""
+
+from textual.containers import Horizontal, Vertical
+from textual.content import Content
+from textual.widgets import Button, Checkbox, Input, OptionList, Static, TabbedContent, TabPane
+from textual.widgets.option_list import Option
+
+from ... import actions
+from ...project import fill, pipeline
+from ..info import Drawing, InfoScreen, Row, Section
+from ..panels import SECTION
+
+# the tabs of the panel Builds (B: the next one): every build of current, those of their own, those of runs
+PANEL_TABS = ("all", "single", "pipelines")
+PANEL_COLUMNS = {"all": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
+                 "single": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
+                 "pipelines": ("Build", "Command", "Result", "Tag", "Size", "Run", "Copy")}
+
+
+
+def panel_rows(rows, tab):
+    """The rows of a tab of the panel Builds: (the folder of the build, cells), under a heading for each role and
+    variant. rows: of actions.act_archive.list_all, the newest first in each; Copy: archived when the archive has a
+    copy (in All: the run, for a build of a run)."""
+    chosen = [r for r in rows if tab == "all" or (r["run"] is None) == (tab == "single")]
+    groups = {}
+    for row in chosen:
+        groups.setdefault((row["role"], row["variant"]), []).append(row)
+    found = []
+    for (role, variant), entries in groups.items():
+        heading = f"── {role}/{variant} ({len(entries)}) ──"
+        found.append((f"{SECTION}{role}/{variant}", (heading, *[""] * (len(PANEL_COLUMNS[tab]) - 1))))
+        for r in entries:
+            copy = "archived" if r["in_archive"] else "-"
+            result = "build.json unreadable" if r["time"] is None else r["result"] or "-"
+            cells = [r["id"], r["command"] or "-", result, r["tag"] or "-", actions.act_output.mib(r["size"])]
+            if tab == "pipelines":
+                cells += [r["run"], copy]
+            else:
+                cells.append(r["run"] if tab == "all" and r["run"] else copy)
+            found.append((str(r["path"]), tuple(cells)))
+    return found
+
+
+def panel_note(tab, role):
+    """What a tab of the panel Builds says when it has no build (role: of the highlighted board, None: all; All
+    shows every role)."""
+    of = f" of the role {role}" if role else ""
+    if tab == "single":
+        return f"no builds{of} in current outside the pipelines"
+    if tab == "pipelines":
+        return f"no builds{of} of runs of pipelines in current"
+    return "no builds in current (a command keeps its build with archive_flash or archive_info)"
+
+
+# the tabs of the window: the builds and the runs, of current and of the archive
+KINDS = (("current-builds", "Current builds"), ("current-runs", "Current runs"),
+         ("archive-builds", "Archive builds"), ("archive-runs", "Archive runs"))
+SEARCHED = ("id", "role", "variant", "command", "result", "tag", "run", "pipeline")
+
+
+def matches(row, text, boards):
+    """Whether a row has text in what is shown of it, or in the name of a board of its role (boards: {role: [the
+    boards that have it]})."""
+    found = [row.get(key) for key in SEARCHED] + boards.get(row.get("role"), [])
+    return text in "\n".join(str(f) for f in found if f).casefold()
+
+
+def lines(kind, rows):
+    """The rows of a tab as the command line shows them: [(text, the index of its row, or None for a heading or a
+    line that says there is none)]."""
+    archived = kind.startswith("archive")
+    if kind.endswith("runs"):
+        texts = actions.act_archive.list_runs_lines(rows, archived)
+    else:
+        texts = actions.act_archive.list_lines(rows, archived)
+    if not rows:
+        return [(text, None) for text in texts]
+    found, index = [], 0
+    for text in texts:
+        if text.startswith("  "):  # a row; a heading has no indent
+            found.append((text[2:], index))
+            index += 1
+        else:
+            found.append((text, None))
+    return found
+
+
+def _time(text):
+    try:
+        return actions.act_history.time_text(text) if isinstance(text, str) else None
+    except ValueError:
+        return None
+
+
+def _seconds(value):
+    return actions.act_pipeline_history.seconds_text(round(value)) if isinstance(value, (int, float)) else None
+
+
+def _size(value):
+    return actions.act_output.mib(value) if isinstance(value, int) else None
+
+
+def _result(found):
+    code = found.get("exit_code")
+    return f"{found.get('result')} (exit code {code})" if code is not None else found.get("result")
+
+
+def build_sections(row, found):
+    """One build: row of actions.act_archive.list_all, found: its build.json (None: it cannot be read)."""
+    where = (Row("run", row.get("run")), Row("folder", row["path"]))
+    if found is None:
+        return [Section("BUILD", (*where, "build.json cannot be read"))]
+
+    def copy(folder, entry):
+        name, source, digest = f"{folder}/{entry.get('name')}", entry.get("path"), entry.get("sha256")
+        if entry.get("missing"):
+            return Row(name, "missing: it was not there when the build ended", source, "warning")
+        hint = [f"SHA-256 {digest}"] if digest else []
+        hint += [f"from {source}"] if source else []
+        return Row(name, _size(entry.get("size")), "\n".join(hint) or None)
+
+    files = tuple(copy(folder, entry) for folder, key in (("files", "flash"), ("config", "info"))
+                  for entry in found.get(key) or () if isinstance(entry, dict))
+    steps = found.get("steps")
+    return [
+        Section("BUILD", (Row("ID", found.get("id")), Row("tag", found.get("tag")),
+                          Row("command", found.get("command")), Row("variant", found.get("variant")),
+                          Row("role", found.get("role")), Row("result", _result(found)),
+                          Row("started", _time(found.get("time"))), Row("took", _seconds(found.get("duration_s"))),
+                          Row("size", _size(found.get("size"))),
+                          Row("familiar", found.get("familiar")), *where)),
+        Section("STEPS", tuple(Row(str(i), fill.show(step)) for i, step in enumerate(steps, 1))
+                if isinstance(steps, list) and steps else ("not written down (a step on a board)",)),
+        Section("FILES", files or ("none",)),
+    ]
+
+
+def run_steps(found):
+    """The steps of a run.json (None: it cannot be read)."""
+    return [s for s in (found or {}).get("steps") or () if isinstance(s, dict)]
+
+
+def run_sections(row, found, logs):
+    """One run of a pipeline: row of actions.act_archive.list_runs, found: its run.json (None: it cannot be read),
+    logs: the log of each of its steps (run_steps), or None."""
+    where = (Row("folder", row["path"]),)
+    if found is None:
+        return [Section("RUN", (*where, "run.json cannot be read"))]
+
+    def step(s, log):
+        what = pipeline.label(s.get("kind"), s.get("name"), s.get("variant"))
+        board = f" on {s['board']}" if s.get("board") else ""
+        done = ", ".join(text for text in (s.get("result"), _seconds(s.get("seconds"))) if text)
+        hint = []
+        if s.get("build"):
+            hint.append(f"build {s['build']}" + ("" if log else " (removed)"))
+        if s.get("log"):
+            hint.append(f"log logs/{s['log']}")
+        return Row(str(s.get("place")), f"{what}{board}: {done}", "\n".join(hint) or None, "name")
+
+    steps = run_steps(found)
+    return [
+        Section("RUN", (Row("ID", found.get("id")), Row("pipeline", found.get("pipeline")),
+                        Row("tag", found.get("tag")), Row("result", found.get("result")),
+                        Row("started", _time(found.get("time"))), Row("took", _seconds(found.get("duration_s"))),
+                        Row("profile", found.get("profile")),
+                        Row("familiar", found.get("familiar")), *where)),
+        Section("STEPS", tuple(step(s, log) for s, log in zip(steps, logs)) or ("none",)),
+    ]
+
+
+class BuildsScreen(InfoScreen):
+    """The builds and the runs of current and of the archive, a tab each, as archive list shows them. / goes to the
+    search: it leaves the rows with that text (an ID, a role, the name of a board of the role, a variant, a tag, a
+    pipeline) in every tab; only failed: the ones that did not end ok. Up and Down choose a row, Left and Right the
+    tab; Enter or a click calls opened(kind, row). data: {kind: rows}; boards: {role: [the boards that have it]}."""
+
+    BINDINGS = [("slash", "search", "Search")]
+    DEFAULT_CSS = """
+    BuildsScreen > Vertical { width: 130; }
+    BuildsScreen OptionList { border: none; padding: 0; background: $surface; }
+    BuildsScreen .filters { height: auto; }
+    BuildsScreen Input { width: 1fr; }
+    """
+    FRAME = InfoScreen.FRAME + 3  # the search
+    FIRST = "#current-builds-list"
+
+    def __init__(self, title, data, boards, opened):
+        super().__init__(title, ())
+        self.tabs = True
+        self.data, self.boards, self.opened = data, boards, opened
+        self.shown = {kind: list(data[kind]) for kind, _ in KINDS}
+
+    def compose(self):
+        with Vertical():
+            yield Static(self.title_text, classes="title", markup=False)
+            with Horizontal(classes="filters"):
+                yield Input(placeholder="/ search: an ID, a role, a board, a variant, a tag, a pipeline", id="search")
+                yield Checkbox("only failed", id="failed")
+            with TabbedContent():
+                for kind, label in KINDS:
+                    with TabPane(label, id=kind):
+                        yield OptionList(id=f"{kind}-list")
+            yield Horizontal(Button("Close", id="close"), classes="buttons")
+
+    def on_mount(self):  # the one of InfoScreen is called too: the focus
+        self.show()
+
+    def show(self):
+        """The rows that the search and only failed leave; the titles of the tabs say how many."""
+        text = self.query_one("#search", Input).value.strip().casefold()
+        failed = self.query_one("#failed", Checkbox).value
+        for kind, label in KINDS:
+            rows = [r for r in self.data[kind] if matches(r, text, self.boards) and (not failed or r["result"] != "ok")]
+            self.shown[kind] = rows
+            found = lines(kind, rows) if rows or not self.data[kind] else [("nothing found", None)]
+            shown = self.query_one(f"#{kind}-list", OptionList)
+            shown.clear_options()
+            shown.add_options([Option(Content(line), id=None if i is None else str(i), disabled=i is None)
+                               for line, i in found])  # Content: a tag may hold [ ]
+            shown.highlighted = next((n for n, (_, i) in enumerate(found) if i is not None), None)
+            self.query_one(TabbedContent).get_tab(kind).label = f"{label} ({len(rows)})"
+
+    def on_input_changed(self, event):
+        self.show()
+
+    def on_checkbox_changed(self, event):
+        self.show()
+
+    def on_input_submitted(self, event):
+        self._list().focus()
+
+    def action_search(self):
+        self.query_one("#search", Input).focus()
+
+    def on_tabbed_content_tab_activated(self, event):
+        if not isinstance(self.focused, Input):
+            self._list().focus()
+
+    def fit(self, height):
+        super().fit(height)
+        most = max(len(lines(kind, self.data[kind])) for kind, _ in KINDS)
+        for shown in self.query(OptionList):  # the same height for every tab, also while the search leaves fewer
+            shown.styles.height = max(3, min(most, shown.styles.max_height.value))
+
+    def _list(self):
+        return self.query_one(f"#{self.query_one(TabbedContent).active}-list", OptionList)
+
+    def action_scroll(self, lines):  # from the search or the buttons: the list of the tab shown
+        shown = self._list()
+        if shown.highlighted is not None:
+            shown.highlighted = min(max(shown.highlighted + lines, 0), shown.option_count - 1)
+
+    def on_option_list_option_selected(self, event):
+        if self.is_active:  # a double click comes twice: one window
+            kind = event.option_list.id.removesuffix("-list")
+            self.opened(kind, self.shown[kind][int(event.option.id)])
+
+
+class DetailsScreen(InfoScreen):
+    """What one build or run holds, with a button for its logs: pressed, it calls logs()."""
+
+    FIRST = "#logs"
+
+    def __init__(self, title, body, label, logs):
+        super().__init__(title, body)
+        self.label, self.logs = label, logs
+
+    def button_rows(self):
+        return [[("logs", self.label), ("close", "Close")]]
+
+    async def pressed(self, button_id):
+        if button_id == "logs":
+            self.logs()
+        else:
+            self.dismiss(None)
+
+
+class LogScreen(InfoScreen):
+    """The end of a log (actions.act_archive.log_tail), its last line in sight, and where the whole file is."""
+
+    def __init__(self, path, found, more):
+        end = (f"the last {len(found)} lines; the whole log is in the file" if more else f"{len(found)} lines", "hint")
+        super().__init__(f"log {path.name}", (Row("file", path), Drawing("\n".join(found) or "(empty)")), end)
+
+    def on_mount(self):  # the one of InfoScreen is called too: the focus
+        self.call_after_refresh(lambda: self.query_one("VerticalScroll").scroll_end(animate=False))

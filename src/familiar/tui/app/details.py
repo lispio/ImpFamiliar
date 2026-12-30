@@ -22,6 +22,8 @@ class Details:
             self.show_command(event.key)
         elif event.panel.id == "scripts":
             self.show_script(script_path(event.key))
+        elif event.panel.id.startswith("builds-"):
+            self.open_build(event.key)
         elif event.panel.id in ("pipelines", "steps"):  # a step: the pipeline it is of
             self.show_pipeline(self.query_one("#pipelines", Panel).current())
 

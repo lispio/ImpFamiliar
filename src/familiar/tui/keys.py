@@ -17,10 +17,15 @@ KEYS = (  # a tab for each
                  "themselves: [tui] boards_refresh, 2s if not set); after a change in a configuration file: the menu "
                  "Settings, Check the configuration"),
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
+          ("b", "the builds and the runs of the pipelines kept in the archive, of current and of the archive (also the "
+                "menu Project)"),
+          ("B", "the next tab of the panel Builds (Shift+b; a click on its title too): All (every build in "
+                "current), Single (the builds of their own), Pipelines (the builds of runs); Single and Pipelines "
+                "show those of the role of the highlighted board, of every role for a board without one"),
           ("Up, Down", "the row before, the next row in a panel"),
           ("Tab", "the next item (Shift+Tab: the one before)"),
-          ("Enter", "open a menu, choose an item; on a board, a command, a script or a pipeline: its details (a double "
-                    "click too)"),
+          ("Enter", "open a menu, choose an item; on a board, a command, a script, a pipeline or a build: its details "
+                    "(a double click too)"),
           ("Esc", "close a menu or a dialog"),
           ("Mouse", "click the menu, the tabs, the profile and the project at the top, the items and the keys at the "
                     "bottom")),
@@ -70,6 +75,9 @@ KEYS = (  # a tab for each
                             "when you add one: Left, Right: the kinds of steps"),
           ("Typing", "in the library (the menu Library): searches its boards and modules; Up, Down: choose one, Left, "
                      "Right: the other tab, Enter: where it is used"),
+          ("/", "in Builds: search by an ID, a role, the name of a board of the role, a variant, a tag or a pipeline; "
+                "Enter: back to the list. Left, Right: current and the archive, the builds and the runs; Enter: what "
+                "one holds, and its log (the last 500 lines)"),
           ("Enter", "close it; on a device of the project: its parts and its wiring"),
           ("Esc", "close it")),
 )

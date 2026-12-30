@@ -5,6 +5,8 @@ flashed (familiar archive flash), builds copied to the archive (familiar archive
 remove), the tag of a build changed (familiar archive tag)."""
 
 import fnmatch
+import os
+import re
 import time
 from dataclasses import dataclass
 from datetime import datetime
@@ -887,3 +889,53 @@ def list_runs_lines(rows, archived=False, tag=None):
                          f"{what(r):<{widths['what']}}", f"{r['tag'] or '-':<{widths['tag']}}"]
                 lines.append(f"  {'  '.join(cells)}  {act_output.mib(r['size'])}  {copy}")
     return lines
+
+
+# --- what a build or a run holds, to read (the TUI) ------------------------------------------------------------------
+
+LOG_LINES = 500  # the last lines of a log shown at once
+_COLOURS = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")  # what a program writes to colour its output
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+def details(path):
+    """What the build.json of a build, or the run.json of a run of a pipeline (its ID starts with run.), says; None
+    when it cannot be read."""
+    return store.run_record(path) if path.name.startswith(store.RUN_PREFIX) else store.record(path)
+
+
+def step_log(run, step):
+    """The log of a step of a run (a step of its run.json): its log in logs/, or the build.log of the build it kept;
+    None: it has none, or its build was removed."""
+    if not isinstance(step, dict):
+        return None
+    name = step.get("log")
+    if isinstance(name, str):
+        path = run / "logs" / name
+        return path if Path(name).name == name and not name.startswith(".") and path.is_file() else None
+    built = step.get("build")
+    if isinstance(built, str):
+        found = next((b for b in store.run_builds(run) if b.name == built), None)
+        if found is not None and (found / "build.log").is_file():
+            return found / "build.log"
+    return None
+
+
+def log_tail(path, count=LOG_LINES):
+    """The last count lines of a log, to read on the screen: ([lines], whether it has more). Read from its end, so a
+    log of days is as quick as a short one; the colours a program writes are taken away, other control characters
+    shown as ?. FamiliarError when it cannot be read."""
+    try:
+        with path.open("rb") as f:
+            position = f.seek(0, os.SEEK_END)
+            data = b""
+            while position > 0 and data.count(b"\n") <= count:
+                step = min(1 << 16, position)
+                position -= step
+                f.seek(position)
+                data = f.read(step) + data
+    except OSError as e:
+        raise FamiliarError(f"{path.name} cannot be read: {e.strerror}") from None
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    more = position > 0 or len(lines) > count
+    return [_CONTROL.sub("?", _COLOURS.sub("", line)) for line in lines[-count:]], more
