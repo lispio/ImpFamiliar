@@ -76,6 +76,10 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   (uruchomienie i jego buildy) i `--auto-archive` (kopia do archiwum na końcu, bez względu na wynik).
   `familiar archive list --runs`; `archive add`, `remove` i `info` przyjmują uruchomienia; `archive list`, `flash`
   i `tag` znajdują buildy z uruchomień; `pipeline history` pokazuje ID uruchomienia.
+- **Build zachowany dla płytki:** `familiar run POLECENIE WARIANT --for PŁYTKA` zachowuje build polecenia, które nie
+  działa na żadnej płytce, dla płytki z twojej kolekcji; rola buildu, której płytka nie ma, to ostrzeżenie, a
+  `--dry-run` podaje płytkę (`for`). Historia płytki ma buildy zachowane dla niej (`built`) i te zachowane przez
+  uruchomienie na niej (`kept`); `familiar board history` je pokazuje: `build xiao for the board, kept ID`.
 
 W TUI:
 
@@ -90,6 +94,19 @@ W TUI:
 - New command: polecenie wklejone tak, jak działa w terminalu, w menu Project i w szczegółach płytki.
 - Porty płytki jako wiersze (`▸`, strzałki w prawo i w lewo); Ports i Link with a board w szczegółach płytki.
 - Dodanie płytki, która się nie przedstawia, z jej identyfikatorem; Read id odczytuje go po twoim „tak”.
+- Panel Builds pod Boards, z buildami z current: All, Single (poza pipeline'ami) i Pipelines (z ich uruchomień),
+  `B` albo kliknięcie w tytuł; Single i Pipelines pokazują te dla zaznaczonej płytki z twojej kolekcji.
+- Okno Builds (`b`, menu Project): buildy i uruchomienia z current i z archiwum, każde w swojej karcie, z
+  wyszukiwaniem i samymi nieudanymi; Enter pokazuje, co zawiera, i koniec jego logu.
+- W panelu i w oknie: Spacja zaznacza, `a` kopiuje do archiwum, `Delete` usuwa (w current najpierw Copy to the
+  archive, gdy kopii tam nie ma), `t` zmienia tag buildu, `f` wgrywa go na zaznaczoną płytkę.
+- `r` na poleceniu, które zachowuje swój build, przy zaznaczonej płytce z twojej kolekcji, zachowuje go dla tej
+  płytki, jak `--for`.
+- `R` na poleceniu, które zachowuje swój build, ma pole tag; `R` na pipeline'ie: tag uruchomienia i auto-archive.
+- Menu View, Outputs in tabs, or in Main: nowe wyjście w karcie dla każdego polecenia, a ty zostajesz w Main
+  (`[tui] outputs`).
+- Builds i historia we własnej karcie: pole always open in a new tab w ich oknie (`[tui] views_in_tab`); `x` albo
+  Esc zamyka kartę.
 
 ### Zmienione
 
@@ -105,11 +122,13 @@ W TUI:
 - Płytka z kilkoma portami to jeden wpis w `board list` (także z `--json`), a nie osobny dla każdego portu. Gdy żaden z
   nich nie jest ustawiony dla monitora, familiar pyta który.
 - Panel Boards ma inne kolumny: nazwa, rola, port, ostatnie uruchomienie, notatka, typ.
+- `q` w TUI pyta też, gdy otwarty jest kafel albo widok w karcie: to, co pokazują, znika po zamknięciu familiar.
+- `R` na pipeline'ie w TUI otwiera jego opcje, a nie tylko komunikat.
 - JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
   `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
   `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`),
-  `kept` (`pipeline history`), `tag` i `auto_archive` (`pipeline run --dry-run`). Dotychczasowe pola zostają bez
-  zmian.
+  `kept` (`pipeline history`), `tag` i `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept`
+  i zdarzenie `built` (`board history`). Dotychczasowe pola zostają bez zmian.
 
 ### Poprawione
 
@@ -131,13 +150,14 @@ W TUI:
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
   0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe` ani `file`.
-- familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`,
-  polecenie z `{probe}` albo `{file}`, typ płytki z `monitor_port` albo `serial_port` oraz `boards.toml`, w
-  którym ustawiono port albo połączono urządzenie.
+- familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`
+  albo z `outputs` lub `views_in_tab` w `[tui]`, polecenie z `{probe}` albo `{file}`, typ płytki z `monitor_port`
+  albo `serial_port` oraz `boards.toml`, w którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia
 
 - Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
+- We własnej karcie tylko Builds i historia; pozostałe okna otwierają się nad panelami.
 - `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
 - Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
   seryjnego (np. CH340).

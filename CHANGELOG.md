@@ -74,6 +74,10 @@ command line does. Described in [getting started](doc/getting-started.md).
   `--auto-archive` (copied to the archive at its end, whatever the result). `familiar archive list --runs`;
   `archive add`, `remove` and `info` take runs; `archive list`, `flash` and `tag` find the builds of runs;
   `pipeline history` shows the ID of the run.
+- **A build kept for a board:** `familiar run COMMAND VARIANT --for BOARD` keeps the build of a command that works on
+  no board for a board of your collection; a role of the build the board does not have is a warning, and
+  `--dry-run` names the board (`for`). The history of the board has the builds kept for it (`built`) and those kept by
+  a run on it (`kept`); `familiar board history` shows them: `build xiao for the board, kept ID`.
 
 In the TUI:
 
@@ -88,6 +92,20 @@ In the TUI:
 - New command: the command pasted as it works in the terminal, in the menu Project and in the details of a board.
 - The ports of a board as rows (`▸`, Right, Left); Ports and Link with a board in its details.
 - Adding a board that does not present itself, with its identifier; Read id reads it, after your yes.
+- The panel Builds under Boards, with the builds of current: All, Single (outside the pipelines) and Pipelines (of
+  their runs), `B` or a click on the title; Single and Pipelines show those of the highlighted board of your
+  collection.
+- The window Builds (`b`, the menu Project): the builds and the runs of current and of the archive, a tab each, with a
+  search and only failed; Enter shows what one holds and the end of its log.
+- In the panel and in the window: Space marks, `a` copies to the archive, `Delete` removes (in current, Copy to the
+  archive first when one is not there), `t` changes the tag of a build, `f` flashes it on the highlighted board.
+- `r` on a command that keeps its build, with a board of your collection highlighted, keeps it for that board, as
+  `--for`.
+- `R` on a command that keeps its build has the field tag; `R` on a pipeline: the tag of the run and auto-archive.
+- The menu View, Outputs in tabs, or in Main: a new output in a tab for each command, while you stay in Main
+  (`[tui] outputs`).
+- Builds and the history in a tab of their own: the box always open in a new tab in their window (`[tui]
+  views_in_tab`); `x` or Esc closes the tab.
 
 ### Changed
 
@@ -103,11 +121,13 @@ In the TUI:
 - A board with several ports is one entry in `board list` (also with `--json`), not one for each port. When none of them is
   set for the monitor, familiar asks which one.
 - The panel Boards has other columns: name, role, port, last run, note, type.
+- `q` in the TUI also asks while a tile is open, or a view in a tab: what they show goes when familiar closes.
+- `R` on a pipeline in the TUI opens its options, no longer only a message.
 - JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
-  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path`
-  (`script list`), `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file`
-  (`config trust`), `kept` (`pipeline history`), `tag` and `auto_archive` (`pipeline run --dry-run`). The fields
-  that were there stay as they were.
+  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path` (`script list`), `pipelines_config`,
+  `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file` (`config trust`), `kept`
+  (`pipeline history`), `tag` and `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept` and the
+  event `built` (`board history`). The fields that were there stay as they were.
 
 ### Fixed
 
@@ -130,12 +150,13 @@ In the TUI:
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
   of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe` or `file`.
 - familiar 0.0.3 also refuses a command with `archive_flash` or `archive_info`, a user configuration with
-  `[archive]`, a command with `{probe}` or `{file}`, a board type with `monitor_port` or `serial_port`, and a
-  `boards.toml` in which a port was set or a device linked.
+  `[archive]` or with `outputs` or `views_in_tab` in `[tui]`, a command with `{probe}` or `{file}`, a board type with
+  `monitor_port` or `serial_port`, and a `boards.toml` in which a port was set or a device linked.
 
 ### Known limitations
 
 - Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
+- In a tab of their own only Builds and the history; the other windows open over the panels.
 - `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
 - Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
   serial number (e.g. CH340).
