@@ -21,16 +21,16 @@ from .common import Dialog
 
 # the tabs of the panel Builds (B: the next one): every build of current, those of their own, those of runs
 PANEL_TABS = ("all", "single", "pipelines")
-PANEL_COLUMNS = {"all": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
-                 "single": ("Build", "Command", "Result", "Tag", "Size", "Copy"),
-                 "pipelines": ("Build", "Command", "Result", "Tag", "Size", "Run", "Copy")}
+PANEL_COLUMNS = {"all": ("Build", "Command", "Result", "Tag", "Size", "Run", "Archived"),
+                 "single": ("Build", "Command", "Result", "Tag", "Size", "Archived"),
+                 "pipelines": ("Build", "Command", "Result", "Tag", "Size", "Run", "Archived")}
 MARK = "● "  # before the ID of a marked row (Space)
 
 
 def panel_rows(rows, tab, marked=()):
     """The rows of a tab of the panel Builds: (the folder of the build, cells), under a heading for each role and
-    variant. rows: of actions.act_archive.list_all, the newest first in each; Copy: archived when the archive has a
-    copy (in All: the run, for a build of a run); marked: the folders of the marked ones."""
+    variant. rows: of actions.act_archive.list_all, the newest first in each; Run: the run of a build of a run (All,
+    Pipelines); Archived: yes when the archive has a copy; marked: the folders of the marked ones."""
     chosen = [r for r in rows if tab == "all" or (r["run"] is None) == (tab == "single")]
     groups = {}
     for row in chosen:
@@ -40,14 +40,13 @@ def panel_rows(rows, tab, marked=()):
         heading = f"── {role}/{variant} ({len(entries)}) ──"
         found.append((f"{SECTION}{role}/{variant}", (heading, *[""] * (len(PANEL_COLUMNS[tab]) - 1))))
         for r in entries:
-            copy = "archived" if r["in_archive"] else "-"
+            archived = "yes" if r["in_archive"] else "-"
             result = "build.json unreadable" if r["time"] is None else r["result"] or "-"
             ident = MARK + r["id"] if str(r["path"]) in marked else r["id"]
             cells = [ident, r["command"] or "-", result, r["tag"] or "-", actions.act_output.mib(r["size"])]
-            if tab == "pipelines":
-                cells += [r["run"], copy]
-            else:
-                cells.append(r["run"] if tab == "all" and r["run"] else copy)
+            if tab != "single":
+                cells.append(r["run"] or "-")
+            cells.append(archived)
             found.append((str(r["path"]), tuple(cells)))
     return found
 
@@ -55,7 +54,7 @@ def panel_rows(rows, tab, marked=()):
 def panel_note(tab, board):
     """What a tab of the panel Builds says when it has no build (board: the one highlighted, None: every build; All
     shows every build)."""
-    of = f" of {board} (kept by a run on it, or flashed on it)" if board else ""
+    of = f" of {board} (kept by a run on it, kept for it, or flashed on it)" if board else ""
     if tab == "single":
         return f"no builds{of} in current outside the pipelines"
     if tab == "pipelines":
@@ -260,8 +259,6 @@ class BuildsView(View):
                 ("right", "sideways(1)", "Next tab")]
     DEFAULT_CSS = """
     BuildsView OptionList { border: none; padding: 0; background: $surface; }
-    BuildsView .filters { height: auto; }
-    BuildsView Input { width: 1fr; }
     BuildsView TabbedContent, BuildsView ContentSwitcher, BuildsView TabPane { height: auto; }
     BuildsView.in-tab TabbedContent, BuildsView.in-tab ContentSwitcher, BuildsView.in-tab TabPane { height: 1fr; }
     BuildsView.in-tab OptionList { height: 1fr; }
@@ -275,15 +272,12 @@ class BuildsView(View):
 
     def compose(self):
         yield Static(self.title_text, classes="title", markup=False)
-        with Horizontal(classes="filters"):
-            yield Input(placeholder="/ search: an ID, a role, a board, a variant, a tag, a pipeline", id="search")
-            yield Checkbox("only failed", id="failed")
+        yield self.bar(Input(placeholder="/ search: ID, role, board, tag, …", id="search", compact=True),
+                       Checkbox("only failed", id="failed", compact=True))
         with TabbedContent():
             for kind, label in KINDS:
                 with TabPane(label, id=kind):
                     yield OptionList(id=f"{kind}-list")
-        yield self.in_tab_box()
-        yield self.close_button()
 
     def on_mount(self):
         for tabs in self.query(Tabs):
@@ -398,16 +392,15 @@ class BuildsView(View):
 
 
 class BuildsScreen(InfoScreen):
-    """The window of BuildsView (its keys and its parts are there); view: the BuildsView."""
+    """The window of BuildsView (its keys and its parts are there, its Bar too); view: the BuildsView."""
 
     DEFAULT_CSS = """
     BuildsScreen > Vertical { width: 130; }
     """
-    FRAME = InfoScreen.FRAME + 3 + InfoScreen.IN_TAB  # the search, the box always open in a new tab
     FIRST = "#current-builds-list"
 
     def __init__(self, view):
-        super().__init__(view.title_text, ())
+        super().__init__(view.title_text, (), view=view.view_name)  # the Bar: in the view
         self.tabs = True
         self.view_widget = view
 

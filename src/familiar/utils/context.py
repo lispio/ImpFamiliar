@@ -16,7 +16,7 @@ WARN_AFTER = "24h"
 BOARDS_REFRESH = "2s"
 MODES = ("cli", "tui")  # what a bare `familiar` opens; the first is the default
 OUTPUTS = ("main", "tabs")  # [tui] outputs: where the TUI puts a new output; the first is the default
-VIEWS = ("builds", "history")  # [tui] views_in_tab: the views of the TUI that may open in a tab of their own
+VIEWS = ("builds", "history", "library")  # [tui] views_in_tab: the views of the TUI that may open in a tab of their own
 
 
 @dataclass(frozen=True)

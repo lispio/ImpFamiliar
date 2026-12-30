@@ -55,6 +55,9 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
     /* a button has the background of its dialog: the frame tells them apart, in the colours of the panels */
     ModalScreen Button { border: round $primary; }
     ModalScreen Button:hover, ModalScreen Button:focus { border: round $accent; }
+    /* Close in the Bar on top (familiar.tui.info): one line, also in a window, after the frame of ModalScreen */
+    Bar Button { height: 1; min-width: 0; border: none; padding: 0 1; }
+    Bar Button:hover, Bar Button:focus { border: none; background: $accent; }
     #panels { height: 1fr; }
     #left, #right { width: 1fr; }
     #builds-single, #builds-pipelines { display: none; }

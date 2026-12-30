@@ -22,8 +22,9 @@ KEYS = (  # a tab for each
                 "menu Project)"),
           ("B", "the next tab of the panel Builds (Shift+b; a click on its title too): All (every build in "
                 "current), Single (the builds of their own), Pipelines (the builds of runs); Single and Pipelines "
-                "show those of the highlighted board of your collection: kept by a run on it, or flashed on it "
-                "from the archive (its history); every build when no such board is highlighted"),
+                "show those of the highlighted board of your collection: kept by a run on it, kept for it "
+                "(--for), or flashed on it from the archive (its history); every build when no such board is "
+                "highlighted"),
           ("Up, Down", "the row before, the next row in a panel"),
           ("Tab", "the next item (Shift+Tab: the one before)"),
           ("Enter", "open a menu, choose an item; on a board, a command, a script, a pipeline or a build: its details "
@@ -73,7 +74,7 @@ KEYS = (  # a tab for each
                 "tag of [archive] keep copies the build to the archive. A run gets its tag when it runs"),
           ("f", "flash the highlighted build, from current or the archive, on the highlighted board, with a command "
                 "that can (needs and {file}; asked when several can); the questions before are those of familiar "
-                "archive flash, the output is in a tile of Main")),
+                "archive flash; the output is in a tile of Main, or of its tab with the outputs in tabs")),
     _keys("View",
           ("0 to 9", "show a tab (a click on its name at the top too): 0 is Main, with the panels; a pipeline has a "
                      "tab of its own. The dot of a tab: something runs in it; red: something failed (it blinks until "
@@ -85,21 +86,22 @@ KEYS = (  # a tab for each
           ("z", "zoom: the tile chosen in the whole window, again z: back; the other actions go on, the keys "
                 "of the panels (r, d, m, a, ...) do nothing meanwhile"),
           ("x", "close the tile chosen (not while it runs); a tab goes with its last one. On a tab with a view "
-                "(Builds, the history): the view and its tab"),
+                "(Builds, the history, the library): the view and its tab"),
           ("X", "close every tile of the tab that ended (Shift+x)")),
     _keys("Windows",
           ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
           ("Left, Right", "the tab before, the next tab; a wide drawing: scroll it"),
           ("Enter, Delete", "on a step of a new pipeline (the menu Project, New pipeline): change it, remove it; "
                             "when you add one: Left, Right: the kinds of steps"),
-          ("Typing", "in the library (the menu Library): searches its boards and modules; Up, Down: choose one, Left, "
-                     "Right: the other tab, Enter: where it is used"),
-          ("/", "in Builds: search by an ID, a role, the name of a board of the role, a variant, a tag or a pipeline; "
-                "Enter: back to the list. Left, Right: current and the archive, the builds and the runs; Enter: what "
-                "one holds, and its log (the last 500 lines)"),
+          ("/", "in Builds: search by an ID, a role, the name of a board of the role, a variant, a command, a "
+                "result, a tag or a pipeline; Enter: back to the list. Left, Right: current and the archive, the "
+                "builds and the runs; Enter: what one holds, and its log (the last 500 lines). In the library (the "
+                "menu Library): "
+                "search its boards and modules by a name, a type, a role or a project; Left, Right: the other tab, "
+                "Enter: where it is used"),
           ("Enter", "close it; on a device of the project: its parts and its wiring"),
           ("Esc", "close it"),
-          ("Space", "Builds and the history: on the box always open in a new tab, from now on they open in a tab of "
-                    "their own, not in a window (config.toml: [tui] views_in_tab); b and the history go to that tab "
-                    "again; from the window of a board the history is always a window")),
+          ("Space", "Builds, the history and the library: on the box tab (always open in a new tab), from now on "
+                    "they open in a tab of their own, not in a window (config.toml: [tui] views_in_tab); b, the "
+                    "history and the library go to that tab again; from another window they are always a window")),
 )

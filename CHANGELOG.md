@@ -102,10 +102,10 @@ In the TUI:
 - `r` on a command that keeps its build, with a board of your collection highlighted, keeps it for that board, as
   `--for`.
 - `R` on a command that keeps its build has the field tag; `R` on a pipeline: the tag of the run and auto-archive.
-- The menu View, Outputs in tabs, or in Main: a new output in a tab for each command, while you stay in Main
-  (`[tui] outputs`).
-- Builds and the history in a tab of their own: the box always open in a new tab in their window (`[tui]
-  views_in_tab`); `x` or Esc closes the tab.
+- The menu View, Outputs in tabs, or in Main: a new output in a tab for each command and variant, while you stay
+  where you are (`[tui] outputs`).
+- Builds, the history and the library in a tab of their own: the box tab (always open in a new tab) on top of their
+  window (`[tui] views_in_tab`); `x` or Esc closes the tab.
 
 ### Changed
 
@@ -156,7 +156,7 @@ In the TUI:
 ### Known limitations
 
 - Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
-- In a tab of their own only Builds and the history; the other windows open over the panels.
+- In a tab of their own only Builds, the history and the library; the other windows open over the panels.
 - `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
 - Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
   serial number (e.g. CH340).

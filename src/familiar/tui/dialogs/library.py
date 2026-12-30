@@ -1,15 +1,15 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The library (actions.act_library): its window, with the boards and the modules in a tab each and one search for both,
-and what is said of one of them."""
+"""The library (actions.act_library): its view, in a window or in a tab of its own, with the boards and the modules in a
+tab each and one search for both, and what is said of one of them."""
 
-from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Vertical, VerticalScroll
 from textual.content import Content
-from textual.widgets import Button, Input, OptionList, Static, TabbedContent, TabPane
+from textual.widgets import Input, OptionList, Static, TabbedContent, TabPane, Tabs
 from textual.widgets.option_list import Option
 
 from ... import actions
 from ..info import InfoScreen, Row, Section, tilde
+from ..view import View
 
 KINDS = ("boards", "modules")
 NONE = {"boards": "no boards in your collection: add one in the panel Boards (a)",
@@ -41,48 +41,53 @@ def module_sections(row):
             for entry in row["projects"]]
 
 
-class LibraryScreen(InfoScreen):
-    """The library. What is typed goes to the search, always: it leaves the rows with that text in both tabs. Up and
-    Down choose a row, Left and Right the tab; Enter or a click calls opened(kind, row): its window comes over this
-    one. data: from actions.act_library.show."""
+class LibraryView(View):
+    """The library: the boards and the modules in a tab each, and Warnings when a file cannot be read. / goes to the
+    search: it leaves the rows with that text in both tabs. Up and Down choose a row, Left and Right the tab; Enter or
+    a click calls opened(kind, row): its window comes over this view. data: from actions.act_library.show. In its
+    window (LibraryScreen) or in a tab of its own, as the view Builds."""
 
-    # before the search, which would move its cursor
-    BINDINGS = [Binding("left", "sideways(-1)", "Tab before", priority=True),
-                Binding("right", "sideways(1)", "Next tab", priority=True)]
+    BINDINGS = [("slash", "search", "Search"), ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"),
+                ("pageup", "scroll(-10)", "Page up"), ("pagedown", "scroll(10)", "Page down"),
+                ("left", "sideways(-1)", "Tab before"), ("right", "sideways(1)", "Next tab")]
     DEFAULT_CSS = """
-    LibraryScreen OptionList { border: none; padding: 0; background: $surface; }
+    LibraryView OptionList { border: none; padding: 0; background: $surface; }
+    LibraryView TabbedContent, LibraryView ContentSwitcher, LibraryView TabPane, LibraryView VerticalScroll {
+        height: auto; }
+    LibraryView.in-tab TabbedContent, LibraryView.in-tab ContentSwitcher, LibraryView.in-tab TabPane { height: 1fr; }
+    LibraryView.in-tab OptionList, LibraryView.in-tab VerticalScroll { height: 1fr; }
+    LibraryView .warning { color: $text-warning; }
     """
-    FRAME = InfoScreen.FRAME + 3  # the search
-    FIRST = "Input"
 
     def __init__(self, data, opened):
-        super().__init__("library", ())
-        self.tabs = True
+        super().__init__("library", "library")
         self.data, self.opened = data, opened
 
     def compose(self):
-        with Vertical():
-            yield Static(self.title_text, classes="title", markup=False)
-            yield Input(placeholder="type to search: a name, a type, a role, a project")
-            with TabbedContent():
-                for kind in KINDS:
-                    with TabPane(kind.capitalize(), id=kind):
-                        found = OptionList(id=f"{kind}-list")
-                        found.can_focus = False  # the search keeps the focus
-                        yield found
-                if self.data["problems"]:
-                    with TabPane(f"Warnings ({len(self.data['problems'])})", id="warnings"):
-                        with VerticalScroll(can_focus=False):
-                            for problem in self.data["problems"]:
-                                yield Static(tilde(problem), classes="warning", markup=False)
-            yield Horizontal(Button("Close", id="close"), classes="buttons")
+        yield Static(self.title_text, classes="title", markup=False)
+        yield self.bar(Input(placeholder="/ search: a name, a type, a role, a project", id="search", compact=True))
+        with TabbedContent():
+            for kind in KINDS:
+                with TabPane(kind.capitalize(), id=kind):
+                    yield OptionList(id=f"{kind}-list")
+            if self.data["problems"]:
+                with TabPane(f"Warnings ({len(self.data['problems'])})", id="warnings"):
+                    with VerticalScroll(can_focus=False):
+                        for problem in self.data["problems"]:
+                            yield Static(tilde(problem), classes="warning", markup=False)
 
-    def on_mount(self):  # the one of InfoScreen is called too: the focus
-        self._search("")
+    def on_mount(self):
+        for tabs in self.query(Tabs):
+            tabs.can_focus = False  # Left and Right work from the lists
+        self._search()
 
-    def _search(self, text):
-        """The rows with text in what is shown of them; the titles of the tabs say how many."""
-        text = text.strip().casefold()
+    def focus_first(self):
+        shown = self._list()
+        (shown if shown is not None else self.query_one("#close")).focus()
+
+    def _search(self):
+        """The rows with the text of the search in what is shown of them; the titles of the tabs say how many."""
+        text = self.query_one("#search", Input).value.strip().casefold()
         for kind in KINDS:
             rows = actions.act_library.rows(self.data[kind], kind)
             width = max((len(name) for name, _ in rows), default=0)
@@ -96,32 +101,58 @@ class LibraryScreen(InfoScreen):
             self.query_one(TabbedContent).get_tab(kind).label = f"{kind.capitalize()} ({len(found)})"
 
     def on_input_changed(self, event):
-        self._search(event.value)
+        self._search()
 
-    def fit(self, height):
-        super().fit(height)
-        most = max(len(self.data[kind]) for kind in KINDS)
-        for shown in self.query(OptionList):  # the same height for both, and while the search leaves fewer rows
-            shown.styles.height = max(3, min(most, shown.styles.max_height.value))
+    def on_input_submitted(self, event):  # Enter in the search: back to the list
+        self.focus_first()
+
+    def action_search(self):
+        self.query_one("#search", Input).focus()
+
+    def on_tabbed_content_tab_activated(self, event):
+        if not isinstance(self.screen.focused, Input):
+            self.focus_first()
 
     def _list(self):
         """The list of the tab shown, or None in the tab of the warnings."""
         kind = self.query_one(TabbedContent).active
         return self.query_one(f"#{kind}-list", OptionList) if kind in KINDS else None
 
-    def action_scroll(self, lines):
+    def action_scroll(self, lines):  # from the search too: the list of the tab shown
         shown = self._list()
         if shown is None:
-            super().action_scroll(lines)
+            for text in self.query(VerticalScroll):
+                if text.is_on_screen:
+                    text.scroll_relative(y=lines, animate=False)
         elif shown.highlighted is not None:
             shown.highlighted = min(max(shown.highlighted + lines, 0), shown.option_count - 1)
 
-    def on_input_submitted(self, event):
-        shown = self._list()
-        if shown is not None and shown.highlighted is not None:
-            shown.action_select()
+    def action_sideways(self, step):
+        for tabs in self.query(Tabs):
+            tabs.action_next_tab() if step > 0 else tabs.action_previous_tab()
 
     def on_option_list_option_selected(self, event):
-        if self.is_active:  # a double click comes twice: one window
+        if self.screen.is_active:  # a double click comes twice: one window
             kind = event.option_list.id.removesuffix("-list")
             self.opened(kind, self.data[kind][int(event.option.id)])
+
+
+class LibraryScreen(InfoScreen):
+    """The window of LibraryView (its keys and its parts are there, its Bar too); view: the LibraryView."""
+
+    FIRST = "#boards-list"
+
+    def __init__(self, view):
+        super().__init__(view.title_text, (), view=view.view_name)  # the Bar: in the view
+        self.tabs = True
+        self.view_widget = view
+
+    def compose(self):
+        with Vertical():
+            yield self.view_widget
+
+    def fit(self, height):
+        super().fit(height)
+        most = max(len(self.view_widget.data[kind]) for kind in KINDS)
+        for shown in self.query(OptionList):  # the same height for both, and while the search leaves fewer rows
+            shown.styles.height = max(3, min(most, shown.styles.max_height.value))

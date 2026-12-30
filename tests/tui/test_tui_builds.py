@@ -241,8 +241,9 @@ def test_the_panel_builds_shows_the_builds_of_current_in_its_tabs_and_b_goes_to_
         assert every.headings() == ["── nexus/small (3) ──"] and title(every) == "All | Single | Pipelines"
         assert ids(app, "all") == [of_run, broken, build]  # the newest first
         [first, second, third] = every.rows()
-        assert first[1:] == ["build", "ok", "-", "0.0 MiB", run] and second[1:4] == ["broken", "failed", "-"]
-        assert third[1:] == ["build", "ok", "v1", "0.0 MiB", "archived"]
+        assert first[1:] == ["build", "ok", "-", "0.0 MiB", run, "-"] and second[1:4] == ["broken", "failed", "-"]
+        assert third[1:] == ["build", "ok", "v1", "0.0 MiB", "-", "yes"]  # Run, Archived
+        assert app.query_one("#builds-single", Panel).rows()[1][5:] == ["yes"]  # no Run
         assert ids(app, "single") == [broken, build] and ids(app, "pipelines") == [of_run]
         assert app.query_one("#builds-pipelines", Panel).rows()[0][5:] == [run, "-"]
         assert [app.query_one(f"#builds-{t}").display for t in ("all", "single", "pipelines")] == [True, False, False]
@@ -287,7 +288,8 @@ def test_single_and_pipelines_show_the_builds_of_the_highlighted_board_not_of_it
         boards.choose("desk")
         await until(pilot, lambda: title(single).endswith(" ── desk"))
         assert ids(app, "single") == [broken, build] and not ids(app, "pipelines")
-        assert runs.note == "no builds of desk (kept by a run on it, or flashed on it) of runs of pipelines in current"
+        assert runs.note == ("no builds of desk (kept by a run on it, kept for it, or flashed on it) of runs of "
+                             "pipelines in current")
         assert len(ids(app, "all")) == 3 and title(every) == "All | Single | Pipelines"  # All: every build
         boards.choose("shelf")
         await until(pilot, lambda: ids(app, "pipelines") == [of_run])
@@ -340,7 +342,7 @@ def test_a_in_the_panel_copies_the_highlighted_build_and_not_a_build_of_a_run(op
         await pilot.press("down", "a")  # broken
         await until(pilot, lambda: "copied 1 build(s) to the archive, 0.0 MiB" in app.notified)
         assert archived(kept, "broken").is_dir()
-        assert app.query_one("#builds-all", Panel).rows()[1][5] == "archived"
+        assert app.query_one("#builds-all", Panel).rows()[1][6] == "yes"
 
     drive(open_ctx(), scenario)
 

@@ -8,19 +8,20 @@ import pytest
 
 pytest.importorskip("textual")
 
-from textual.widgets import Button, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
+from textual.widgets import Button, Checkbox, Input, OptionList, SelectionList, Static, TabbedContent  # noqa: E402
 
 from familiar import actions  # noqa: E402
 from familiar.boards import inventory  # noqa: E402
 from familiar.common import log  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.common import OutputsScreen, ProfileScreen  # noqa: E402
-from familiar.tui.dialogs.library import LibraryScreen  # noqa: E402
+from familiar.tui.dialogs.library import LibraryScreen, LibraryView  # noqa: E402
 from familiar.tui.dialogs.paths import PathScreen, PathsScreen  # noqa: E402
 from familiar.tui.dialogs.project import NewProjectScreen, ProjectScreen  # noqa: E402
 from familiar.tui.info import InfoScreen, Row, Section, tilde  # noqa: E402
 from familiar.tui.menu import MENUS, MenuScreen  # noqa: E402
 from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
+from familiar.utils import context  # noqa: E402
 
 from data import GROUPED, PROJECT  # noqa: E402
 from tui_helpers import drive, ended, from_menu, highlight, panel, runs_now, state, until  # noqa: E402
@@ -675,16 +676,17 @@ def library(home):
     profiles.set_role("default", "desk", "sample")
 
 
-async def open_library(app, pilot):
+async def open_library(app, pilot, in_tab=False):
     await pilot.press("f2")
     await until(pilot, lambda: isinstance(app.screen, MenuScreen))
     await pilot.press(*["down"] * [title for title, _ in MENUS].index("Library"), "enter")
-    await until(pilot, lambda: isinstance(app.screen, LibraryScreen))
+    await until(pilot, lambda: isinstance(app.tab.view, LibraryView) if in_tab
+                else isinstance(app.screen, LibraryScreen))
     await pilot.pause()
 
 
-def library_rows(app, kind):
-    shown = app.screen.query_one(f"#{kind}-list", OptionList)
+def library_rows(app, kind, where=None):
+    shown = (where or app.screen).query_one(f"#{kind}-list", OptionList)
     return [str(shown.get_option_at_index(i).prompt) for i in range(shown.option_count)]
 
 
@@ -711,14 +713,33 @@ def test_the_library_has_the_boards_and_the_modules_in_a_tab_each(open_ctx, libr
 def test_the_search_of_the_library_is_for_both_tabs(open_ctx, library):
     async def scenario(app, pilot):
         await open_library(app, pilot)
-        await pilot.press(*"LAB")  # any case; a project too
+        await pilot.press("slash", *"LAB")  # any case; a project too
         await until(pilot, lambda: library_rows(app, "boards") == ["desk    xiao-esp32c6  Imp Lab (sample)"])
         assert len(library_rows(app, "modules")) == 2
         await pilot.press(*"zz", "enter")  # nothing to open
         await until(pilot, lambda: library_rows(app, "modules") == ["nothing found"])
         assert isinstance(app.screen, LibraryScreen)
-        await pilot.press(*["backspace"] * 5)
+        await pilot.press("slash", *["backspace"] * 5)  # Enter went back to the list
         await until(pilot, lambda: len(library_rows(app, "boards")) == 3)
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_box_tab_keeps_the_library_in_a_tab_of_its_own_and_esc_closes_it(open_ctx, library):
+    async def scenario(app, pilot):
+        await open_library(app, pilot)
+        app.screen.query_one("#in-tab", Checkbox).value = True
+        await until(pilot, lambda: app.views_in_tab == ("library",))
+        assert 'views_in_tab = ["library"]' in context.user_file().read_text()
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, LibraryScreen))
+        await open_library(app, pilot, in_tab=True)
+        view = app.tab.view
+        assert app.tab.name == "library" and len(app.screen_stack) == 1 and view.query_one("#in-tab").value
+        await pilot.press("slash", *"lab", "enter")  # / in the tab too; Enter: back to the list
+        await until(pilot, lambda: library_rows(app, "boards", view) == ["desk    xiao-esp32c6  Imp Lab (sample)"])
+        await pilot.press("escape")
+        await until(pilot, lambda: len(app.tabs) == 1 and app.tab is app.tabs[0])
 
     drive(open_ctx(), scenario)
 

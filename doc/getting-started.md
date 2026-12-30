@@ -315,6 +315,7 @@ list of commands, in their groups when they have one ([groups](#groups)).
 | `--built` | Only the variants of `COMMAND` that are built, e.g. `familiar run build --built`. |
 | `--dry-run` | Shows the steps with every value filled in and the folder they run in; runs nothing. |
 | `--tag TAG` | The tag of the build, for a command that keeps it ([tags](#tags)), e.g. `--tag v0.1.0`; without it the build has none. |
+| `--for BOARD` | For a command that keeps its build and works on no board: the board of your collection the build is for. It goes to the history of the board, and to the panel Builds of the TUI; a role of the build the board does not have is a warning. |
 | `--save [FILE]` | Also saves the output, every line with the time of the computer ([saving](#saving-the-output)). |
 | `--duration TIME` | Stops the command after this time: `30s`, `15m`, `2h`, `2d`. |
 | `--board NAME`, `--role ROLE [--extra]`, `--port PORT` | For a command that works on a board: which board ([choosing a board](#choosing-a-board)). |
@@ -381,10 +382,10 @@ archive](#keeping-the-builds-the-archive), [the runs of a pipeline](#the-runs-of
 |---|---|
 | `archive info` | The folder of the archive and where it comes from, the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
 | `archive list [--archived] [--tag TAG] [--runs]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, whether the other has a copy, and the run of a build of a run; `--tag`: only the builds of that tag; `--runs`: the runs of the pipelines, by pipeline. |
-| `archive add ID...\|--tag TAG` | Copy builds or runs of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build and run of current of that tag. |
-| `archive remove ID... [--archived]` | Remove builds or runs from current, or from the archive; a copy in the other stays. |
-| `archive tag ID TAG` | Give a build a tag, or with `""` take it away; every copy of it gets it ([tags](#tags)). |
-| `archive flash ID\|latest COMMAND [VARIANT] [--tag TAG]` | Flash a build of current or of the archive with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)); `latest --tag`: the newest of that tag, in current or in the archive. |
+| `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Copy builds or runs of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build and run of current of that tag; `--dry-run`: shows what would be copied, copies nothing; `--yes`: says yes to the warning of a copy in current that is not the file kept. |
+| `archive remove ID... [--archived] [--dry-run] [--yes]` | Remove builds or runs from current, or from the archive; a copy in the other stays. Asks first; `--yes`: without asking, the warnings are shown all the same; `--dry-run`: shows what would go, removes nothing. |
+| `archive tag ID TAG [--dry-run]` | Give a build a tag, or with `""` take it away; every copy of it gets it ([tags](#tags)). `--dry-run`: shows the change, changes nothing. |
+| `archive flash ID\|latest COMMAND [VARIANT] [--tag TAG] [options]` | Flash a build of current or of the archive with a command that has `needs` and `{file}` ([flashing a kept build](#flashing-a-kept-build)); `VARIANT`: only a build of this variant, needed when several fit; `latest --tag`: the newest of that tag, in current or in the archive. The options as in `familiar run`: the board (`--board`, `--role`, `--extra`, `--port`), `--save`, `--duration`, `--dry-run` (the build and its file too), `--yes` (also to the warnings of the build). |
 
 ### `familiar board ...`
 
@@ -769,6 +770,8 @@ Optional; without it the defaults are used.
 | `[archive] folder` | `~/.local/share/familiar/archive` | Where the builds are kept ([the archive](#keeping-the-builds-the-archive)). A full path, or one that starts with `~`; it must be there. |
 | `[monitor] reconnect` | no limit | How long a monitor waits for a board that went away: a time like `10s` or `5m`. In the TUI every monitor waits; in the command line only with `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
+| `[tui] outputs` | `"main"` | Where a new output opens: `"main"`, a tile in Main, or `"tabs"`, a tab for each command and variant. The TUI sets it: View → Outputs in tabs, or in Main. |
+| `[tui] views_in_tab` | `[]` | The views that open in a tab of their own: `"builds"`, `"history"`, `"library"`. The TUI sets it: the box tab, always open in a new tab ([builds in the TUI](#builds-in-the-tui)). |
 
 ### Where the files are
 
@@ -1179,6 +1182,11 @@ familiar run build nrf52840
 - **The ID of a build**: its variant and when it began, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` for another build
   in the same second; `no-variant-…` for a command without a variant; `SET.VARIANT-…` when the name of the variant is
   in several sets. It is the name of its folder and never changes.
+- **A build for a board:** a command that works on no board, as `build` above, keeps its build without one.
+  `--for BOARD` names the board of your collection it is for: `familiar run build nrf52840 --for nrf-1`. The history
+  of that board then has it ([the history](#the-history-of-the-boards)), and the panel Builds of the TUI shows it
+  with that board. When the role of the board is not the one of the build, familiar warns; the build is kept all
+  the same. `--for` with a command that works on a board, or keeps no build, is an error.
 - **current** keeps the last 25 builds of each role and variant; when there is one more, the oldest goes, and familiar
   says which; their copies in the archive stay. The archive itself has no limit.
 - A build is written in a hidden folder and gets its name only when it is whole: a build stopped half way never looks
@@ -1239,8 +1247,8 @@ Each build by its ID, then the command, the result, the tag, the size, and `arch
 (`--archived`: the builds of the archive, and `in current` when current has one). A build whose `build.json` cannot
 be read is listed by its ID, with `build.json unreadable`. Sizes are those of the files, as in `familiar output list`.
 
-In the TUI a run keeps its build too, and the folder is in Settings → Paths; the builds themselves (`archive info`,
-`list`, `add`, `remove`, `tag`, `flash`) are in the command line.
+In the TUI a run keeps its build too, and the folder is in Settings → Paths; the builds themselves are in the panel
+and the window Builds ([builds in the TUI](#builds-in-the-tui)); `archive info` is in the command line.
 
 ### Keeping a build for good
 
@@ -1259,6 +1267,7 @@ familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
 - `archive add` copies builds of current to `<archive>/<project>/archive/…/<ID>/`, with the same ID; current keeps
   its own. Every file of the copy is read again and checked before it gets its name: a copy that is not whole or not
   the same is never left. A build that is in the archive already is said and left out.
+  `--dry-run` shows what would be copied, and copies nothing.
 - A copy in current that is not the file kept (its SHA-256 is not the one in `build.json`) is a warning, and you
   decide; `--yes` says yes. Without a warning nothing is asked: a copy takes nothing away.
 - `archive remove` removes from current, or with `--archived` from the archive; a copy in the other stays. It shows
@@ -1338,6 +1347,8 @@ keep = ["v?.?.?"]   # v0.1.0, not v0.1.0-rc1
 - Without `[archive] keep`, no build goes to the archive by itself. `archive info` shows the patterns and the line
   they are written on.
 
+In the TUI: `t` in the panel or the window Builds ([builds in the TUI](#builds-in-the-tui)).
+
 ### Flashing a kept build
 
 A command with `needs` that gives `{file}` to its steps flashes a build of the archive too: `{file}` is then the copy
@@ -1378,6 +1389,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 - `west flash` reads the build folder, so a command that flashes a kept build calls the tool itself. The
   `flash-*-file` commands of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) do it with esptool,
   JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant.
+
+In the TUI: `f` in the panel or the window Builds ([builds in the TUI](#builds-in-the-tui)).
 
 ### Trust
 
@@ -1651,7 +1664,8 @@ familiar archive remove run.check-2026-12-29T13-40-02
   `latest`) and `archive tag` find them. A run gets its tag when it runs: `archive tag` is for builds.
 - `archive info` shows the runs of each pipeline, in current and in the archive.
 
-In the TUI a run of a pipeline is kept the same way; `--tag` and `--auto-archive` are in the command line.
+In the TUI a run of a pipeline is kept the same way; `R` on a pipeline asks for its tag and auto-archive
+([builds in the TUI](#builds-in-the-tui)).
 
 ## 9. Boards
 
@@ -1855,8 +1869,9 @@ familiar board history --this-project
 - **One history for all the profiles**, as the boards are the same in all of them. Each line names the project and the
   profile it was done in.
 - **What is in it:** commands on a board, the monitor and `board identify`, each with how it ended; a flash of a kept
-  build, with its ID ([flashing a kept build](#flashing-a-kept-build)); a board added, renamed or removed; a change of
-  its role. The history follows a board to its new name.
+  build, with its ID ([flashing a kept build](#flashing-a-kept-build)); a build kept by a run on it, or for it with
+  `--for` (`build xiao for the board, kept ID`); a board added, renamed or removed; a change of its role. The history
+  follows a board to its new name.
 - **What is not:** notes, identifiers, arguments after `--`, folders. A board that is not in the collection has no
   history.
 - familiar knows what it ran, not what is on the board now: another tool may have flashed it since.
@@ -1865,7 +1880,8 @@ familiar board history --this-project
   puts it elsewhere.
 
 `familiar board list` shows the last command run on each board: `last run: flash blinky (failed), 2026-12-15 12:41`. In
-the TUI: the column Last run, `h` on a board, and the menu Boards.
+the TUI: the column Last run, `h` on a board, and the menu Boards; the history of a board opens in a tab of its own
+with the box tab ([builds in the TUI](#builds-in-the-tui)).
 
 ### The library
 
@@ -2112,6 +2128,8 @@ shows the details.
   `ttyACM0  monitor here` an action of this TUI. A board with several ports or linked devices has an arrow, `▸`: Right
   or a click on it opens a row for each port, Left closes them. `(3)` after the name is the number of ports, `(1/2)` says
   that one of its two devices is not connected.
+- **Builds**, under Boards: the builds of current, in All, Single and Pipelines (`B`)
+  ([builds in the TUI](#builds-in-the-tui)).
 - **On the right one of three**, changed with `c` or a click on its title:
   - **Commands** in their groups ([groups](#groups)), and under them **Variants**: what is built (time, size) or ready;
   - **Scripts**: the ones used last, then every folder ([scripts](#scripts)); under them what the highlighted script
@@ -2137,6 +2155,7 @@ goes on with what it had.
 | | New command | A window that adds a command ([below](#a-new-command-in-the-tui)). |
 | | New pipeline | A window that makes a pipeline ([below](#scripts-and-pipelines-in-the-tui)). |
 | | Outputs (list, remove) | The folders the commands have made, to tick and remove. |
+| | Builds | The builds and the runs of current and of the archive (`b`, [below](#builds-in-the-tui)). |
 | Profile | Show the profile | Why it was chosen, its files, its log and its paths. |
 | | Switch profile | Another profile, for this window only (`p`). |
 | | Create a profile | As `familiar profile create`; then it asks whether to switch to it. |
@@ -2146,6 +2165,7 @@ goes on with what it had.
 | Library | | Your boards and the modules of all your projects ([below](#the-project-and-the-library)). |
 | View | Refresh, Zoom the output, Move the output to a tab, Close what ended, Scripts, pipelines | The same as `F5`, `z`, `t`, `X`, `c`. |
 | | Rename the tab | A new name for the tab shown (not for Main). |
+| | Outputs in tabs, or in Main | A new output in a tab for each command and variant, or in Main again; kept in `config.toml` (`[tui] outputs`). |
 | Settings | Paths | Every folder familiar uses, where it is set, and a change of it. |
 | | Check the configuration | Reads the configuration files again and shows them, as `familiar config check`. |
 | | Trust the configuration | As `familiar config trust`. |
@@ -2155,13 +2175,13 @@ goes on with what it had.
 
 ### Keys
 
-The keys that work on a highlighted row (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`) do nothing while the
-panels are hidden: in another tab than Main, or with a tile zoomed.
+The keys that work on a highlighted row (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`, and in the panel
+Builds `Space`, `t`, `f`) do nothing while the panels are hidden: in another tab than Main, or with a tile zoomed.
 
 | Key | What it does |
 |---|---|
 | **General** | |
-| `q` | Quits. While actions run it asks once whether to stop all of them. |
+| `q` | Quits. While actions run it asks once whether to stop all of them; while tiles or views in a tab are open, it asks too: what they show goes. |
 | `F1`, `F2`, `F5` | The keys; the menu; refresh. |
 | `p` | Switches the profile of this window (not while an action runs). |
 | `Tab`, `Shift+Tab` | The next item, the one before. |
@@ -2170,7 +2190,7 @@ panels are hidden: in another tab than Main, or with a tile zoomed.
 | **Run** | |
 | `c` | Commands, then Scripts, then Pipelines on the right side. |
 | `r` | Runs the highlighted command (its highlighted variant, on the highlighted board), script or pipeline. |
-| `R` | Runs a command or a script with options (Shift+r). |
+| `R` | Runs a command or a script with options (Shift+r); a pipeline with its tag and auto-archive. |
 | `d` | Dry run: what would run, in a new tile; nothing runs. |
 | `s` | Stops the action of the tile chosen, the way Ctrl+C does in the terminal. |
 | **Boards** | |
@@ -2181,11 +2201,17 @@ panels are hidden: in another tab than Main, or with a tile zoomed.
 | `a` | Adds the highlighted unknown board to your collection. |
 | `h` | The history of the highlighted board. |
 | `Delete` | Removes the highlighted board from your collection (asks first). |
+| **Builds** | |
+| `b` | The window Builds: the builds and the runs of current and of the archive. |
+| `B` | The next tab of the panel Builds: All, Single, Pipelines (Shift+b). |
+| `Space` | In the panel Builds (while it has the focus) and in the window Builds: marks the highlighted build or run, or takes its mark away. `a`, `Delete`, `t` and `f` below work there too. |
+| `a`, `Delete` | Copies the marked ones (none: the highlighted one) to the archive; removes them (asks first). |
+| `t`, `f` | The tag of the highlighted build; flashes it on the highlighted board. |
 | **View** | |
 | `0` to `9` | Shows the tab with this number. |
 | `z` | The tile chosen in the whole window; again `z`: back. |
 | `t` | Moves the tile chosen to another tab, or to a new one. |
-| `x`, `X` | Closes the tile chosen; closes every tile of the tab that ended (Shift+x). |
+| `x`, `X` | Closes the tile chosen, or on the tab of a view the view and its tab; closes every tile of the tab that ended (Shift+x). |
 
 ### Runs in the TUI
 
@@ -2196,8 +2222,8 @@ panels are hidden: in another tab than Main, or with a tile zoomed.
   `asked by: run flash hello_world on xiao-1`.
 - **With options** (`R` for a run, `o` for a monitor): the arguments after `--`, saving the output, a time after which
   it stops; for a monitor also a restart first. The window remembers them for this command, script or board until you
-  quit. An empty field of arguments means no arguments, not `default_args`. A pipeline has no options here: they are in
-  its file.
+  quit. An empty field of arguments means no arguments, not `default_args`. A command that keeps its build also
+  has the field tag; a pipeline: its tag and auto-archive ([builds in the TUI](#builds-in-the-tui)).
 - **The programs get no input.** A script that asks something must be run in a terminal.
 - **The mark of a tile** says how it goes: `…` runs, `↻` waits for its board, `✓` done, `✗` failed, `■` stopped.
 - A tile keeps the last 10 000 lines. For the whole output save it to a file ([saving](#saving-the-output)).
@@ -2232,6 +2258,10 @@ your yes, and does not come back.
 - **`t` moves a tile** to another tab or to a new one, e.g. `monitors`; what runs in it goes on. The name may be empty:
   then the tab has only its number.
 - **The dot** at a tab: something runs in it. A red one: something failed; it blinks until you go there.
+- **Outputs in tabs** (View → Outputs in tabs, or in Main): a new output goes to the tab of its command and
+  variant, one for each, and you stay where you are. `[tui] outputs` in config.toml keeps it.
+- **A view in a tab:** Builds, the history and the library in a tab of their own
+  ([builds in the TUI](#builds-in-the-tui)). `t` moves no tile there; `x` or Esc closes it.
 - Going to another tab, or a zoom, stops nothing.
 
 ### Scripts and pipelines in the TUI
@@ -2239,8 +2269,8 @@ your yes, and does not come back.
 **Scripts** (`c`): `r` runs the highlighted one, `R` with arguments and options, `d` shows what would run. When the
 panel is empty because no folder is set, give one in Settings → Paths, `+ new path`, with the name `scripts`.
 
-**Pipelines** (`c` again): `r` runs the highlighted one after one question, `d` shows every step and its boards. Enter
-shows what each step runs, and its history.
+**Pipelines** (`c` again): `r` runs the highlighted one after one question, `R` with its tag and auto-archive, `d`
+shows every step and its boards. Enter shows what each step runs, and its history.
 
 A pipeline has a tab of its own. One tile shows its whole course and the summary at the end. Steps that work at once
 (`parallel`) also have a tile for each board or pipeline. `s` on any of these tiles stops the whole pipeline.
@@ -2297,6 +2327,66 @@ file, with `shell = true`. The rest is as in the command line ([adding a command
 - **The history** (`h`): what was done with the board in this project, and in the other tab in all of them, the last 100
   in each ([the history](#the-history-of-the-boards)).
 
+### Builds in the TUI
+
+The builds and the runs that familiar keeps ([the archive](#keeping-the-builds-the-archive)) are in two places: the
+panel Builds under Boards, and the window Builds.
+
+**The panel Builds** shows the builds of current, grouped by role and variant, the newest first: ID, command, result,
+tag, size, Run (in All and Pipelines: the run of a build of a pipeline) and Archived (`yes` when the archive has a
+copy). It has three tabs: `B` goes to the next one, or click on its name in the title.
+
+- **All:** every build of current.
+- **Single:** the builds kept outside the pipelines.
+- **Pipelines:** the builds of the runs of the pipelines, with their run.
+
+Single and Pipelines show the builds of the highlighted board of your collection: kept by a run on it, kept for it
+(`--for`), or flashed on it from the archive. The title ends with its name. With no such board highlighted, they show
+every build.
+
+**The window Builds** (`b`, or Project → Builds) has four tabs: Current builds, Current runs, Archive builds, Archive
+runs. Each shows how many it holds. Over them is one line: the search, only failed, the box tab (below), and Close at
+its end. The history and the library have the same line on top.
+
+- `/` goes to the search. It leaves the rows that have that text in every tab: an ID, a role, the name of a board with
+  that role, a variant, a command, a result, a tag, a pipeline.
+- **only failed** leaves the ones that did not end ok.
+- Up and Down choose a row, Left and Right the tab.
+- **Enter** shows what a build or a run holds: its ID, tag, command, result, time, size, steps and files. **Show the
+  log** shows the end of its log. For a run, **Show a log** asks which step.
+
+**The keys, in the panel and in the window:**
+
+- **Space** marks a row, or takes its mark away (`●`).
+- **`a`** copies the marked builds (none marked: the highlighted one) to the archive, as `familiar archive add`.
+  Those in the archive already are left out.
+- **`Delete`** removes them, after a question with the list and their size. In current, when one has no copy in the
+  archive, **Copy to the archive first** copies them, then removes them.
+- **`t`** changes the tag of the highlighted build; an empty tag takes it away. A run gets its tag when it runs
+  ([tags](#tags)).
+- **`f`** flashes the highlighted build on the highlighted board of the panel Boards, with a command that can flash
+  it. When several can, familiar asks which. Before that, the same questions come as with `familiar archive flash`
+  ([flashing a kept build](#flashing-a-kept-build)). The window closes, and the output is in a tile of Main
+  (with the outputs in tabs: in the tab of its command).
+
+`t` and `f` work on one build. With some rows marked, they still take the highlighted one, and say so.
+
+**Keeping a build:**
+
+- **`r` on a command that keeps its build** and works on no board, with a board of your collection highlighted, keeps
+  the build for that board, as `--for` does. The tile says `for BOARD`.
+- **`R`** on such a command also has the field tag.
+- **`R` on a pipeline** asks for the tag of the run, and whether to copy it to the archive at the end (auto-archive).
+  **Dry run** shows what it would run.
+
+**In a tab of its own:** the window Builds, the history (`h` on a board, or the menu Boards → History) and the
+library have the box **tab** in the line on top. It means: always open in a new tab. With it ticked, they open from
+then on in a tab of their own, not over the panels.
+familiar keeps that in [config.toml](#the-user-configuration-configfamiliarconfigtoml) (`[tui] views_in_tab`). Each
+has one tab: opened again, e.g. the history of another board, it shows there in place of the one before, read anew.
+Opened from another window, e.g. the details of a board, they still come in a window; so they do when no tab number
+is left. `x` or Esc closes the tab.
+
 ### The project and the library
 
 - **Project → Show the project**, or a click on the project at the top: the card ([the card](#the-card-of-the-project))
@@ -2306,9 +2396,10 @@ file, with `shell = true`. The rest is as in the command line ([adding a command
   with another file, it offers to create a profile for the new one.
 - **Project → Outputs** lists the folders the commands have made, with their size. Tick the ones to remove; it asks
   first. Not while a command runs; a monitor does not matter.
-- **Library** ([the library](#the-library)): the tabs Boards and Modules. What you type searches both, and the name of
-  each tab says how many were found. Up and Down choose, Enter shows where it is used. A tab Warnings is there only when
-  a file cannot be read.
+- **Library** ([the library](#the-library)): the tabs Boards and Modules, and on top one line: the search, the box
+  tab ([in a tab of its own](#builds-in-the-tui)) and Close. `/` goes to the search, which looks in both; Enter goes
+  back to the list. The name of each tab says how many were found. Up and Down choose, Left and Right the tab, Enter
+  shows where it is used. A tab Warnings is there only when a file cannot be read.
 
 ### Profiles and settings
 
@@ -2518,6 +2609,8 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `the TUI needs Textual, which is not installed` | `pip install -e "ImpFamiliar[tui]"` ([install](#2-install)), or `mode = "cli"` in the user configuration. |
 | `[familiar] mode must be "cli" or "tui"` | Fix `mode` in `~/.config/familiar/config.toml`. |
 | `[tui] boards_refresh must be a time of at least 1s` | Give a time like `2s` or `1m`. |
+| `[tui] outputs must be "main" ... or "tabs" ...` | Fix `outputs` in `[tui]` of `~/.config/familiar/config.toml`, or choose View → Outputs in tabs, or in Main. |
+| `[tui] views_in_tab is a list of the views that open in a tab of their own: ...` | Only `"builds"`, `"history"` and `"library"`, e.g. `views_in_tab = ["builds"]`. |
 | `port ... is in use here by ...: wait until it ends` | Another action of this TUI uses the port (e.g. a flash): wait until it ends, or stop it (`s`). |
 | `... is running: wait until it ends` | The same action runs already in this TUI: one at a time. |
 | `group must be a name` | Letters, digits, `-` and `_`, e.g. `group = "checks"` ([groups](#groups)). |

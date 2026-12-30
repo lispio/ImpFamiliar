@@ -47,8 +47,9 @@ class Project:
         self.push_screen(ProjectScreen(f"project {data['name']}",
                                        project_sections(data, self._role_rows(data["roles"]), notes), opened))
 
-    def action_library(self):
-        """familiar library: the boards and the modules of every project, a tab each."""
+    async def action_library(self):
+        """familiar library: the boards and the modules of every project, a tab each; in a window, or in a tab of its
+        own ([tui] views_in_tab)."""
         def opened(kind, row):
             if kind == "boards":
                 self.push_screen(InfoScreen(f"board {row['name']}", library.board_sections(row)))
@@ -60,7 +61,8 @@ class Project:
         except FamiliarError as e:
             self._tell("library", e)
             return
-        self.push_screen(library.LibraryScreen(data, opened))
+        await self.open_view("library", library.LibraryView(data, opened),
+                             lambda: library.LibraryScreen(library.LibraryView(data, opened)))
 
     def action_project_create(self):
         """familiar config init; then this TUI uses the new file, or, when it works with another one, the question

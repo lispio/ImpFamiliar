@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: Apache-2.0
 """A view: what a window over the panels shows, as a widget, so it can be shown in a tab of its own too ([tui]
 views_in_tab; the app opens it, familiar.tui.app.tabs). View is what every view has: its name, the box "always open in
-a new tab" and Close (Esc too), which close its window or its tab. InfoView: the sections of an InfoScreen as a view."""
+a new tab" and Close (Esc too), in the Bar on top, which close its window or its tab. InfoView: the sections of an
+InfoScreen as a view."""
 
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
-from textual.widgets import Button, Checkbox, Static, Tabs
+from textual.containers import Vertical, VerticalScroll
+from textual.widgets import Static, Tabs
 
-from .info import _ROWS_CSS, IN_TAB, InfoBody, lines_of, sections_of
+from .info import _ROWS_CSS, Bar, InfoBody, in_tab_box, lines_of, sections_of
 
 
 class View(Vertical):
@@ -19,19 +20,16 @@ class View(Vertical):
     View { height: auto; }
     View.in-tab { height: 1fr; padding: 0 1; }
     View .title { text-style: bold; margin-bottom: 1; }
-    View .buttons { height: auto; margin-top: 1; }
-    View Button { margin-right: 1; min-width: 0; }
     """
 
     def __init__(self, name, title, **kwargs):
         super().__init__(**kwargs)
         self.view_name, self.title_text = name, title
 
-    def in_tab_box(self):
-        return Checkbox(IN_TAB, self.view_name in self.app.views_in_tab, id="in-tab")
-
-    def close_button(self):
-        return Horizontal(Button("Close", id="close"), classes="buttons")
+    def bar(self, *parts):
+        """The Bar on top, under the title: the parts of this view (a search, boxes), the box "always open in a new
+        tab" and Close."""
+        return Bar(*parts, in_tab_box(self.app, self.view_name))
 
     def on_checkbox_changed(self, event):
         if event.checkbox.id == "in-tab":
@@ -52,7 +50,7 @@ class View(Vertical):
 
 
 class InfoView(View):
-    """The sections of an InfoScreen (with tabs: Left, Right), its end and Close, as a view."""
+    """The sections of an InfoScreen (with tabs: Left, Right) and its end, under the Bar, as a view."""
 
     BINDINGS = [("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"), ("pageup", "scroll(-10)", "Page up"),
                 ("pagedown", "scroll(10)", "Page down"), ("left", "sideways(-1)", "Left"),
@@ -71,12 +69,11 @@ class InfoView(View):
 
     def compose(self):
         yield Static(self.title_text, classes="title", markup=False)
+        yield self.bar()
         yield InfoBody(self.sections, self.tabs)
         if self.end:
             text, kind = self.end
             yield Static(text, classes=f"end {kind}", markup=False)
-        yield self.in_tab_box()
-        yield self.close_button()
 
     def on_mount(self):
         for tabs in self.query(Tabs):

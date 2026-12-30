@@ -29,7 +29,8 @@ class Builds:
 
     def fill_builds(self):
         """The panel Builds: All, every build of current; Single and Pipelines, those of the highlighted board of
-        the collection (kept by a run on it, or flashed on it: its history), every build when none is highlighted.
+        the collection (kept by a run on it, kept for it, or flashed on it: its history), every build when none is
+        highlighted.
         Read once, filtered here: the cursor goes over the boards quickly."""
         if not self.is_running:  # the app closes
             return

@@ -103,10 +103,10 @@ W TUI:
 - `r` na poleceniu, które zachowuje swój build, przy zaznaczonej płytce z twojej kolekcji, zachowuje go dla tej
   płytki, jak `--for`.
 - `R` na poleceniu, które zachowuje swój build, ma pole tag; `R` na pipeline'ie: tag uruchomienia i auto-archive.
-- Menu View, Outputs in tabs, or in Main: nowe wyjście w karcie dla każdego polecenia, a ty zostajesz w Main
-  (`[tui] outputs`).
-- Builds i historia we własnej karcie: pole always open in a new tab w ich oknie (`[tui] views_in_tab`); `x` albo
-  Esc zamyka kartę.
+- Menu View, Outputs in tabs, or in Main: nowe wyjście w karcie dla każdego polecenia i wariantu, a ty zostajesz
+  tam, gdzie jesteś (`[tui] outputs`).
+- Builds, historia i biblioteka we własnej karcie: pole tab (zawsze otwieraj w nowej karcie) na górze ich okna
+  (`[tui] views_in_tab`); `x` albo Esc zamyka kartę.
 
 ### Zmienione
 
@@ -157,7 +157,7 @@ W TUI:
 ### Znane ograniczenia
 
 - Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
-- We własnej karcie tylko Builds i historia; pozostałe okna otwierają się nad panelami.
+- We własnej karcie tylko Builds, historia i biblioteka; pozostałe okna otwierają się nad panelami.
 - `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
 - Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
   seryjnego (np. CH340).

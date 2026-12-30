@@ -314,6 +314,7 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 | `--built` | Tylko zbudowane warianty `POLECENIE`, np. `familiar run build --built`. |
 | `--dry-run` | Pokazuje kroki z wstawionymi wartościami i katalog, w którym ruszą; nic nie uruchamia. |
 | `--tag TAG` | Tag buildu, dla polecenia, które go zachowuje ([tagi](#tagi)), np. `--tag v0.1.0`; bez niego build nie ma tagu. |
+| `--for PŁYTKA` | Dla polecenia, które zachowuje swój build i nie działa na żadnej płytce: płytka z twojej kolekcji, dla której jest build. Trafia do historii płytki i do panelu Builds w TUI; rola buildu, której płytka nie ma, to ostrzeżenie. |
 | `--save [PLIK]` | Zapisuje też wyjście, każdą linię z czasem komputera ([zapisywanie](#zapisywanie-wyjścia)). |
 | `--duration CZAS` | Zatrzymuje polecenie po tym czasie: `30s`, `15m`, `2h`, `2d`. |
 | `--board NAZWA`, `--role ROLA [--extra]`, `--port PORT` | Dla polecenia, które działa na płytce: która płytka ([wybór płytki](#wybór-płytki)). |
@@ -381,10 +382,10 @@ Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` oraz uruc
 |---|---|
 | `archive info` | Katalog archiwum i skąd się wziął, katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
 | `archive list [--archived] [--tag TAG] [--runs]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar, to, czy druga część ma kopię, i uruchomienie przy buildzie z uruchomienia; `--tag`: tylko buildy z tym tagiem; `--runs`: uruchomienia pipeline'ów, według pipeline'u. |
-| `archive add ID...\|--tag TAG` | Kopiuje buildy albo uruchomienia z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build i każde uruchomienie z current z tym tagiem. |
-| `archive remove ID... [--archived]` | Usuwa buildy albo uruchomienia z current albo z archiwum; kopia w drugiej części zostaje. |
-| `archive tag ID TAG` | Nadaje buildowi tag albo z `""` go usuwa; dostaje go każda kopia buildu ([tagi](#tagi)). |
-| `archive flash ID\|latest POLECENIE [WARIANT] [--tag TAG]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); `latest --tag`: najnowszy z tym tagiem, w current albo w archiwum. |
+| `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Kopiuje buildy albo uruchomienia z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build i każde uruchomienie z current z tym tagiem; `--dry-run`: pokazuje, co by skopiował, niczego nie kopiuje; `--yes`: „tak” na ostrzeżenie o kopii w current, która nie jest zachowanym plikiem. |
+| `archive remove ID... [--archived] [--dry-run] [--yes]` | Usuwa buildy albo uruchomienia z current albo z archiwum; kopia w drugiej części zostaje. Najpierw pyta; `--yes`: bez pytania, ostrzeżenia i tak są pokazywane; `--dry-run`: pokazuje, co by usunął, niczego nie usuwa. |
+| `archive tag ID TAG [--dry-run]` | Nadaje buildowi tag albo z `""` go usuwa; dostaje go każda kopia buildu ([tagi](#tagi)). `--dry-run`: pokazuje zmianę, niczego nie zmienia. |
+| `archive flash ID\|latest POLECENIE [WARIANT] [--tag TAG] [opcje]` | Wgrywa build z current albo z archiwum poleceniem, które ma `needs` i `{file}` ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); `WARIANT`: tylko build tego wariantu, potrzebny, gdy pasuje kilka; `latest --tag`: najnowszy z tym tagiem, w current albo w archiwum. Opcje jak w `familiar run`: płytka (`--board`, `--role`, `--extra`, `--port`), `--save`, `--duration`, `--dry-run` (także build i jego plik), `--yes` (także na ostrzeżenia buildu). |
 
 ### `familiar board ...`
 
@@ -768,6 +769,8 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | `[archive] folder` | `~/.local/share/familiar/archive` | Gdzie są zachowane buildy ([archiwum](#zachowane-buildy-archiwum)). Pełna ścieżka albo zaczynająca się od `~`; katalog musi istnieć. |
 | `[monitor] reconnect` | bez limitu | Jak długo monitor czeka na płytkę, która zniknęła: czas, np. `10s` albo `5m`. W TUI czeka każdy monitor; w wierszu poleceń tylko z `--reconnect`. |
 | `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
+| `[tui] outputs` | `"main"` | Gdzie otwiera się nowe wyjście: `"main"`, kafel w Main, albo `"tabs"`, karta dla każdego polecenia i wariantu. Ustawia je TUI: View → Outputs in tabs, or in Main. |
+| `[tui] views_in_tab` | `[]` | Widoki, które otwierają się we własnej karcie: `"builds"`, `"history"`, `"library"`. Ustawia je TUI: pole tab, czyli zawsze otwieraj w nowej karcie ([buildy w TUI](#buildy-w-tui)). |
 
 ### Gdzie są pliki
 
@@ -1183,6 +1186,11 @@ familiar run build nrf52840
 - **ID buildu**: jego wariant i to, kiedy się zaczął, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` dla kolejnego buildu
   w tej samej sekundzie; `no-variant-…` dla polecenia bez wariantu; `ZESTAW.WARIANT-…`, gdy nazwa wariantu jest
   w kilku zestawach. To nazwa jego katalogu i nigdy się nie zmienia.
+- **Build dla płytki:** polecenie, które nie działa na żadnej płytce, jak `build` wyżej, zachowuje build bez niej.
+  `--for PŁYTKA` podaje płytkę z twojej kolekcji, dla której jest: `familiar run build nrf52840 --for nrf-1`. Wtedy
+  ma go historia tej płytki ([historia](#historia-płytek)), a panel Builds w TUI pokazuje go przy tej płytce. Gdy
+  rola płytki nie jest rolą buildu, familiar ostrzega; build i tak jest zachowany. `--for` z poleceniem, które
+  działa na płytce albo nie zachowuje buildu, to błąd.
 - **current** trzyma ostatnie 25 buildów każdej roli i wariantu; gdy dochodzi kolejny, najstarszy znika, a familiar
   mówi który; ich kopie w archiwum zostają. Samo archiwum nie ma limitu.
 - Build zapisuje się w ukrytym katalogu i dostaje swoją nazwę dopiero, gdy jest cały: build przerwany w połowie nigdy
@@ -1244,8 +1252,8 @@ Każdy build pod swoim ID, potem polecenie, wynik, tag, rozmiar i `archived`, gd
 odczytać, jest na liście pod swoim ID, z dopiskiem `build.json unreadable`. Rozmiary to rozmiary plików, tak jak
 w `familiar output list`.
 
-W TUI uruchomienie też zachowuje build, a katalog jest w Settings → Paths; same buildy (`archive info`,
-`list`, `add`, `remove`, `tag`, `flash`) są w wierszu poleceń.
+W TUI uruchomienie też zachowuje build, a katalog jest w Settings → Paths; same buildy są w panelu i w oknie
+Builds ([buildy w TUI](#buildy-w-tui)); `archive info` jest w wierszu poleceń.
 
 ### Build zachowany na stałe
 
@@ -1264,6 +1272,7 @@ familiar archive remove nrf52840-2026-12-28T14-02-11 --archived
 - `archive add` kopiuje buildy z current do `<archiwum>/<projekt>/archive/…/<ID>/`, z tym samym ID; current
   zachowuje swój. Każdy plik kopii jest odczytywany ponownie i sprawdzany, zanim kopia dostanie swoją nazwę: kopia
   niecała albo inna nigdy nie zostaje. Build, który już jest w archiwum, jest zgłaszany i pomijany.
+  `--dry-run` pokazuje, co by skopiował, i niczego nie kopiuje.
 - Kopia w current, która nie jest zachowanym plikiem (jej SHA-256 nie jest tym z `build.json`), to ostrzeżenie,
   a decydujesz ty; `--yes` odpowiada „tak”. Bez ostrzeżenia nic nie jest pytane: kopia niczego nie zabiera.
 - `archive remove` usuwa z current, a z `--archived` z archiwum; kopia w drugiej części zostaje. Pokazuje buildy
@@ -1343,6 +1352,8 @@ keep = ["v?.?.?"]   # v0.1.0, nie v0.1.0-rc1
 - Bez `[archive] keep` żaden build nie trafia do archiwum sam. `archive info` pokazuje wzorce i linię, w której są
   zapisane.
 
+W TUI: `t` w panelu albo w oknie Builds ([buildy w TUI](#buildy-w-tui)).
+
 ### Wgranie zachowanego buildu
 
 Polecenie z `needs`, które przekazuje `{file}` swoim krokom, wgrywa też build z archiwum: `{file}` to wtedy kopia
@@ -1383,6 +1394,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 - `west flash` czyta katalog buildu, więc polecenie, które wgrywa zachowany build, wywołuje narzędzie samo. Polecenia
   `flash-*-file` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) robią to esptoolem, JLinkExe
   i OpenOCD z Zephyr SDK, a to, czego potrzebuje każda płytka, jest w kluczu `device` jej wariantu.
+
+W TUI: `f` w panelu albo w oknie Builds ([buildy w TUI](#buildy-w-tui)).
 
 ### Zaufanie
 
@@ -1657,7 +1670,8 @@ familiar archive remove run.check-2026-12-29T13-40-02
   i `archive tag` je znajdują. Uruchomienie dostaje tag wtedy, gdy działa: `archive tag` jest dla buildów.
 - `archive info` pokazuje uruchomienia każdego pipeline'u, w current i w archiwum.
 
-W TUI uruchomienie pipeline'u jest zachowywane tak samo; `--tag` i `--auto-archive` są w wierszu poleceń.
+W TUI uruchomienie pipeline'u jest zachowywane tak samo; `R` na pipeline'ie pyta o jego tag i auto-archive
+([buildy w TUI](#buildy-w-tui)).
 
 ## 9. Płytki
 
@@ -1863,7 +1877,8 @@ familiar board history --this-project
 - **Jedna historia dla wszystkich profili**, bo płytki są w nich te same. Każda linia podaje projekt i profil, w którym
   to zrobiono.
 - **Co w niej jest:** polecenia na płytce, monitor i `board identify`, każde z tym, jak się skończyło; wgranie
-  zachowanego buildu z jego ID ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); dodanie, zmiana nazwy
+  zachowanego buildu z jego ID ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); build zachowany przez
+  uruchomienie na płytce albo dla niej z `--for` (`build xiao for the board, kept ID`); dodanie, zmiana nazwy
   i usunięcie płytki; zmiana jej roli. Historia idzie za płytką pod nową nazwę.
 - **Czego nie ma:** notatek, identyfikatorów, argumentów po `--`, katalogów. Płytka spoza kolekcji nie ma historii.
 - familiar wie, co uruchomił, a nie co jest teraz na płytce: od tego czasu mogło ją wgrać inne narzędzie.
@@ -1872,7 +1887,8 @@ familiar board history --this-project
   umieszcza go gdzie indziej.
 
 `familiar board list` pokazuje ostatnie polecenie na każdej płytce: `last run: flash blinky (failed), 2026-12-15 12:41`.
-W TUI: kolumna Last run, `h` na płytce i menu Boards.
+W TUI: kolumna Last run, `h` na płytce i menu Boards; historia płytki otwiera się we własnej karcie, gdy zaznaczone
+jest pole tab ([buildy w TUI](#buildy-w-tui)).
 
 ### Biblioteka
 
@@ -2117,6 +2133,7 @@ kliknięcie pokazuje szczegóły.
   `ttyACM0  monitor here` to akcja tego TUI. Płytka z kilkoma portami albo połączonymi urządzeniami ma strzałkę `▸`:
   strzałka w prawo albo kliknięcie w `▸` otwiera wiersz dla każdego portu, strzałka w lewo je zamyka. `(3)` po nazwie to
   liczba portów, a `(1/2)` mówi, że jedno z dwóch urządzeń płytki nie jest podłączone.
+- **Builds**, pod Boards: buildy z current, w All, Single i Pipelines (`B`) ([buildy w TUI](#buildy-w-tui)).
 - **Po prawej jeden z trzech**, zmieniany przez `c` albo kliknięcie w tytuł:
   - **Commands** w swoich grupach ([grupy](#grupy)), a pod nimi **Variants**: co jest zbudowane (czas, rozmiar) albo
     gotowe;
@@ -2144,6 +2161,7 @@ zamyka.
 | | New command | Okno, które dodaje polecenie ([niżej](#nowe-polecenie-w-tui)). |
 | | New pipeline | Okno, które tworzy pipeline ([niżej](#skrypty-i-pipeliney-w-tui)). |
 | | Outputs (list, remove) | Katalogi utworzone przez polecenia, do zaznaczenia i usunięcia. |
+| | Builds | Buildy i uruchomienia z current i z archiwum (`b`, [niżej](#buildy-w-tui)). |
 | Profile | Show the profile | Dlaczego został wybrany, jego pliki, log i ścieżki. |
 | | Switch profile | Inny profil, tylko dla tego okna (`p`). |
 | | Create a profile | Jak `familiar profile create`; potem pyta, czy się na niego przełączyć. |
@@ -2153,6 +2171,7 @@ zamyka.
 | Library | | Twoje płytki i moduły ze wszystkich twoich projektów ([niżej](#projekt-i-biblioteka)). |
 | View | Refresh, Zoom the output, Move the output to a tab, Close what ended, Scripts, pipelines | To samo co `F5`, `z`, `t`, `X`, `c`. |
 | | Rename the tab | Nowa nazwa pokazanej karty (nie dla Main). |
+| | Outputs in tabs, or in Main | Nowe wyjście w karcie dla każdego polecenia i wariantu albo znowu w Main; zapisane w `config.toml` (`[tui] outputs`). |
 | Settings | Paths | Każdy katalog używany przez familiar, gdzie jest ustawiony, i jego zmiana. |
 | | Check the configuration | Czyta pliki konfiguracji od nowa i je pokazuje, jak `familiar config check`. |
 | | Trust the configuration | Jak `familiar config trust`. |
@@ -2162,13 +2181,13 @@ zamyka.
 
 ### Klawisze
 
-Klawisze działające na podświetlonym wierszu (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`) nic nie robią, gdy
-paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
+Klawisze działające na podświetlonym wierszu (`r`, `R`, `d`, `m`, `M`, `o`, `a`, `h`, `c`, `Delete`, a w panelu
+Builds `Spacja`, `t`, `f`) nic nie robią, gdy paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
 
 | Klawisz | Co robi |
 |---|---|
 | **Ogólne** | |
-| `q` | Kończy TUI. Gdy działają akcje, pyta raz, czy zatrzymać je wszystkie. |
+| `q` | Kończy TUI. Gdy działają akcje, pyta raz, czy zatrzymać je wszystkie; gdy otwarte są kafle albo widoki w karcie, też pyta: to, co pokazują, znika. |
 | `F1`, `F2`, `F5` | Klawisze; menu; odświeżenie. |
 | `p` | Przełącza profil tego okna (nie w trakcie działania akcji). |
 | `Tab`, `Shift+Tab` | Następny element, poprzedni. |
@@ -2177,7 +2196,7 @@ paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
 | **Uruchamianie** | |
 | `c` | Po prawej Commands, potem Scripts, potem Pipelines. |
 | `r` | Uruchamia podświetlone polecenie (jego podświetlony wariant, na podświetlonej płytce), skrypt albo pipeline. |
-| `R` | Uruchamia polecenie albo skrypt z opcjami (Shift+r). |
+| `R` | Uruchamia polecenie albo skrypt z opcjami (Shift+r); pipeline z jego tagiem i auto-archive. |
 | `d` | Próba na sucho: co by ruszyło, w nowym kaflu; nic nie rusza. |
 | `s` | Zatrzymuje akcję wybranego kafla, tak jak Ctrl+C w terminalu. |
 | **Płytki** | |
@@ -2188,11 +2207,17 @@ paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
 | `a` | Dodaje podświetloną nieznaną płytkę do twojej kolekcji. |
 | `h` | Historia podświetlonej płytki. |
 | `Delete` | Usuwa podświetloną płytkę z twojej kolekcji (najpierw pyta). |
+| **Buildy** | |
+| `b` | Okno Builds: buildy i uruchomienia z current i z archiwum. |
+| `B` | Następna zakładka panelu Builds: All, Single, Pipelines (Shift+b). |
+| `Spacja` | W panelu Builds (gdy ma fokus) i w oknie Builds: zaznacza podświetlony build albo uruchomienie, albo zdejmuje zaznaczenie. Tam działają też `a`, `Delete`, `t` i `f` poniżej. |
+| `a`, `Delete` | Kopiuje zaznaczone (gdy żadne: podświetlone) do archiwum; usuwa je (najpierw pyta). |
+| `t`, `f` | Tag podświetlonego buildu; wgrywa go na podświetloną płytkę. |
 | **Widok** | |
 | `0` do `9` | Pokazuje kartę z tym numerem. |
 | `z` | Wybrany kafel w całym oknie; znowu `z`: powrót. |
 | `t` | Przenosi wybrany kafel do innej karty albo do nowej. |
-| `x`, `X` | Zamyka wybrany kafel; zamyka wszystkie zakończone kafle karty (Shift+x). |
+| `x`, `X` | Zamyka wybrany kafel, a na karcie widoku widok i jego kartę; zamyka wszystkie zakończone kafle karty (Shift+x). |
 
 ### Uruchomienia w TUI
 
@@ -2203,8 +2228,8 @@ paneli nie widać: w innej karcie niż Main albo przy powiększonym kaflu.
   `asked by: run flash hello_world on xiao-1`.
 - **Z opcjami** (`R` dla uruchomienia, `o` dla monitora): argumenty po `--`, zapis wyjścia, czas, po którym się
   zatrzyma; dla monitora także restart na początku. Okno pamięta je dla tego polecenia, skryptu albo płytki do
-  zamknięcia TUI. Puste pole argumentów oznacza brak argumentów, a nie `default_args`. Pipeline nie ma tu opcji: są w
-  jego pliku.
+  zamknięcia TUI. Puste pole argumentów oznacza brak argumentów, a nie `default_args`. Polecenie, które
+  zachowuje swój build, ma też pole tag; pipeline: swój tag i auto-archive ([buildy w TUI](#buildy-w-tui)).
 - **Programy nie dostają wejścia.** Skrypt, który o coś pyta, trzeba uruchomić w terminalu.
 - **Znak na kaflu** mówi, co się dzieje: `…` działa, `↻` czeka na płytkę, `✓` zrobione, `✗` nieudane, `■` zatrzymane.
 - Kafel trzyma ostatnie 10 000 linii. Żeby mieć całe wyjście, zapisz je do pliku ([zapisywanie](#zapisywanie-wyjścia)).
@@ -2238,6 +2263,10 @@ twoim „tak”, i nie wraca.
 - **`t` przenosi kafel** do innej karty albo do nowej, np. `monitors`; to, co w nim działa, działa dalej. Nazwa może być
   pusta: wtedy karta ma tylko numer.
 - **Kropka** przy karcie: coś w niej działa. Czerwona: coś się nie udało; miga, dopóki tam nie przejdziesz.
+- **Wyjścia w kartach** (View → Outputs in tabs, or in Main): nowe wyjście trafia do karty swojego polecenia i
+  wariantu, po jednej dla każdego, a ty zostajesz tam, gdzie jesteś. Zapisuje to `[tui] outputs` w config.toml.
+- **Widok w karcie:** Builds, historia i biblioteka we własnej karcie ([buildy w TUI](#buildy-w-tui)). `t` nie
+  przenosi tam kafla; `x` albo Esc ją zamyka.
 - Przejście do innej karty ani powiększenie niczego nie zatrzymuje.
 
 ### Skrypty i pipeline'y w TUI
@@ -2245,8 +2274,8 @@ twoim „tak”, i nie wraca.
 **Skrypty** (`c`): `r` uruchamia podświetlony, `R` z argumentami i opcjami, `d` pokazuje, co by ruszyło. Gdy panel jest
 pusty, bo żaden katalog nie jest ustawiony, podaj go w Settings → Paths, `+ new path`, z nazwą `scripts`.
 
-**Pipeline'y** (znowu `c`): `r` uruchamia podświetlony po jednym pytaniu, `d` pokazuje każdy krok i jego płytki. Enter
-pokazuje, co uruchamia każdy krok, i historię pipeline'u.
+**Pipeline'y** (znowu `c`): `r` uruchamia podświetlony po jednym pytaniu, `R` z jego tagiem i auto-archive, `d`
+pokazuje każdy krok i jego płytki. Enter pokazuje, co uruchamia każdy krok, i historię pipeline'u.
 
 Pipeline ma swoją kartę. Jeden kafel pokazuje cały przebieg, a na końcu podsumowanie. Kroki, które działają naraz
 (`parallel`), mają też kafel na każdą płytkę albo pipeline. `s` na dowolnym z tych kafli zatrzymuje cały pipeline.
@@ -2303,6 +2332,66 @@ polecenie wpisz w pliku, z `shell = true`. Reszta jest taka jak w wierszu polece
 - **Historia** (`h`): co robiono z płytką w tym projekcie, a w drugiej zakładce we wszystkich, po 100 ostatnich wpisów
   ([historia](#historia-płytek)).
 
+### Buildy w TUI
+
+Buildy i uruchomienia, które familiar zachowuje ([archiwum](#zachowane-buildy-archiwum)), są w dwóch miejscach: w
+panelu Builds pod Boards i w oknie Builds.
+
+**Panel Builds** pokazuje buildy z current, pogrupowane według roli i wariantu, od najnowszego: ID, polecenie, wynik,
+tag, rozmiar, Run (w All i Pipelines: uruchomienie, z którego jest build pipeline'u) i Archived (`yes`, gdy archiwum
+ma kopię). Ma trzy zakładki: `B` przechodzi do następnej, można też kliknąć jej nazwę w tytule.
+
+- **All:** każdy build z current.
+- **Single:** buildy zachowane poza pipeline'ami.
+- **Pipelines:** buildy z uruchomień pipeline'ów, z ich uruchomieniem.
+
+Single i Pipelines pokazują buildy zaznaczonej płytki z twojej kolekcji: zachowane przez uruchomienie na niej,
+zachowane dla niej (`--for`) albo wgrane na nią z archiwum. Tytuł kończy się jej nazwą. Gdy żadna taka płytka nie jest
+zaznaczona, pokazują wszystkie buildy.
+
+**Okno Builds** (`b` albo Project → Builds) ma cztery zakładki: Current builds, Current runs, Archive builds, Archive
+runs. Każda pokazuje, ile zawiera. Nad nimi jest jedna linia: wyszukiwanie, only failed, pole tab (niżej) i na końcu
+Close. Historia i biblioteka mają na górze taką samą linię.
+
+- `/` przechodzi do wyszukiwania. Zostają wiersze, które mają ten tekst, we wszystkich zakładkach: ID, rola, nazwa
+  płytki z tą rolą, wariant, polecenie, wynik, tag, pipeline.
+- **only failed** zostawia te, które nie skończyły się dobrze.
+- Strzałki w górę i w dół wybierają wiersz, w lewo i w prawo zakładkę.
+- **Enter** pokazuje, co zawiera build albo uruchomienie: ID, tag, polecenie, wynik, czas, rozmiar, kroki i pliki.
+  **Show the log** pokazuje koniec logu. Przy uruchomieniu **Show a log** pyta, którego kroku.
+
+**Klawisze w panelu i w oknie:**
+
+- **Spacja** zaznacza wiersz albo zdejmuje zaznaczenie (`●`).
+- **`a`** kopiuje zaznaczone buildy (gdy żaden nie jest zaznaczony: ten podświetlony) do archiwum, jak
+  `familiar archive add`. Te, które już są w archiwum, są pomijane.
+- **`Delete`** je usuwa, po pytaniu z listą i ich rozmiarem. W current, gdy któryś nie ma kopii w archiwum, **Copy to
+  the archive first** najpierw je kopiuje, a potem usuwa.
+- **`t`** zmienia tag podświetlonego buildu; pusty tag go zdejmuje. Uruchomienie dostaje tag wtedy, gdy działa
+  ([tagi](#tagi)).
+- **`f`** wgrywa podświetlony build na płytkę zaznaczoną w panelu Boards, poleceniem, które może go wgrać. Gdy może
+  kilka, familiar pyta które. Przedtem padają te same pytania co przy `familiar archive flash`
+  ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). Okno się zamyka, a wyjście jest w kaflu w Main
+  (przy wyjściach w kartach: w karcie jego polecenia).
+
+`t` i `f` działają na jednym buildzie. Gdy są zaznaczone wiersze, i tak biorą podświetlony i o tym mówią.
+
+**Zachowanie buildu:**
+
+- **`r` na poleceniu, które zachowuje swój build** i nie działa na żadnej płytce, przy zaznaczonej płytce z twojej
+  kolekcji, zachowuje build dla tej płytki, tak jak `--for`. Kafel ma w tytule `for PŁYTKA`.
+- **`R`** na takim poleceniu ma też pole tag.
+- **`R` na pipeline'ie** pyta o tag uruchomienia i o to, czy na końcu skopiować je do archiwum (auto-archive).
+  **Dry run** pokazuje, co by uruchomił.
+
+**We własnej karcie:** okno Builds, historia (`h` na płytce albo menu Boards → History) i biblioteka mają w linii na
+górze pole **tab**. Oznacza ono: zawsze otwieraj w nowej karcie. Gdy jest zaznaczone, od tej pory otwierają się we
+własnej karcie, a nie nad panelami. familiar zapisuje
+to w [config.toml](#konfiguracja-użytkownika-configfamiliarconfigtoml) (`[tui] views_in_tab`). Każde ma jedną kartę:
+otwarte ponownie, np. historia innej płytki, pojawia się w niej zamiast poprzedniego, z odczytanymi na nowo danymi.
+Otwarte z innego okna, np. ze szczegółów płytki, nadal pojawiają się w oknie, tak samo gdy nie ma już wolnego numeru
+karty. `x` albo Esc zamyka kartę.
+
 ### Projekt i biblioteka
 
 - **Project → Show the project** albo kliknięcie projektu na górze: karta projektu ([karta](#karta-projektu)) w
@@ -2312,9 +2401,11 @@ polecenie wpisz w pliku, z `shell = true`. Reszta jest taka jak w wierszu polece
   plikiem, proponuje utworzenie profilu dla nowego.
 - **Project → Outputs** wypisuje katalogi utworzone przez polecenia, z rozmiarem. Zaznacz te do usunięcia; najpierw
   pyta. Nie w trakcie działania polecenia; monitor nie przeszkadza.
-- **Library** ([biblioteka](#biblioteka)): zakładki Boards i Modules. To, co wpisujesz, szuka w obu, a nazwa każdej
-  zakładki mówi, ile znaleziono. Strzałki w górę i w dół wybierają, Enter pokazuje, gdzie to jest używane. Zakładka
-  Warnings jest tylko wtedy, gdy jakiegoś pliku nie da się przeczytać.
+- **Library** ([biblioteka](#biblioteka)): zakładki Boards i Modules, a na górze jedna linia: wyszukiwanie, pole tab
+  ([we własnej karcie](#buildy-w-tui)) i Close. `/` przechodzi do wyszukiwania, które szuka w obu; Enter wraca do
+  listy. Nazwa każdej zakładki mówi, ile znaleziono. Strzałki w górę i w dół wybierają, w lewo i w prawo zakładkę,
+  Enter pokazuje, gdzie to jest używane. Zakładka Warnings jest tylko wtedy, gdy jakiegoś pliku nie da się
+  przeczytać.
 
 ### Profile i ustawienia
 
@@ -2523,6 +2614,8 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `the TUI needs Textual, which is not installed` | `pip install -e "ImpFamiliar[tui]"` ([instalacja](#2-instalacja)) albo `mode = "cli"` w konfiguracji użytkownika. |
 | `[familiar] mode must be "cli" or "tui"` | Popraw `mode` w `~/.config/familiar/config.toml`. |
 | `[tui] boards_refresh must be a time of at least 1s` | Podaj czas, np. `2s` albo `1m`. |
+| `[tui] outputs must be "main" ... or "tabs" ...` | Popraw `outputs` w `[tui]` w `~/.config/familiar/config.toml` albo wybierz View → Outputs in tabs, or in Main. |
+| `[tui] views_in_tab is a list of the views that open in a tab of their own: ...` | Tylko `"builds"`, `"history"` i `"library"`, np. `views_in_tab = ["builds"]`. |
 | `port ... is in use here by ...: wait until it ends` | Inna akcja tego TUI używa portu (np. wgrywanie): poczekaj, aż się skończy, albo ją zatrzymaj (`s`). |
 | `... is running: wait until it ends` | Ta sama akcja już działa w tym TUI: jedna naraz. |
 | `group must be a name` | Litery, cyfry, `-` i `_`, np. `group = "checks"` ([grupy](#grupy)). |
