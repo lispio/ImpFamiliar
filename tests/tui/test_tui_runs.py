@@ -240,6 +240,26 @@ def test_q_while_a_run_goes_on_asks_and_no_keeps_it(open_ctx, runs):
     drive(open_ctx(), scenario)
 
 
+def test_q_with_a_tile_open_asks_first_and_no_has_the_focus(open_ctx, runs):
+    async def scenario(app, pilot):
+        await highlight(app, pilot, "commands", "talk")
+        await pilot.press("r")
+        await ended(pilot, app)
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == ("1 tile(s) open in 1 tab(s): what they show goes when familiar closes (only a "
+                                       "save keeps it). Quit?")
+        await pilot.press("enter")  # No
+        await until(pilot, lambda: not isinstance(app.screen, ConfirmScreen))
+        assert app.return_code is None
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: app.return_code == 0)
+
+    drive(open_ctx(), scenario)
+
+
 def test_x_closes_a_tab_that_ended_but_not_one_that_runs(open_ctx, runs):
     async def scenario(app, pilot):
         await highlight(app, pilot, "commands", "long")

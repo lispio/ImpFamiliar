@@ -10,7 +10,8 @@ def _keys(title, *rows):
 
 KEYS = (  # a tab for each
     _keys("General",
-          ("q", "quit"),
+          ("q", "quit (Ctrl+Q too); asks first while something runs or a tile is open: what it shows goes "
+                "with familiar, only a save keeps it"),
           ("F1", "this window"),
           ("F2", "the menu (Right or Enter: go in, Left: back)"),
           ("F5", "refresh the boards, what is built, the scripts, and how the pipelines ended last (the boards also by "

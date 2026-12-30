@@ -312,8 +312,11 @@ class Runs:
         self.notify(f"stopping {output.ui.name}")
 
     async def action_quit(self):
+        """q, Quit in the menu, Ctrl+Q: asks first while something runs, or while a tile is open (what it shows goes
+        with familiar); No has the focus."""
         names = [ui.name for ui in self.running]
-        if not names:
+        tiles = self.outputs
+        if not names and not tiles:
             self.exit()
             return
 
@@ -325,6 +328,10 @@ class Runs:
 
         if len(names) == 1:
             question = f"{names[0]} is running. Stop it and quit?"
-        else:
+        elif names:
             question = f"{len(names)} actions are running ({', '.join(names)}). Stop them and quit?"
+        else:
+            shown = [tab for tab in self.tabs if tab.outputs]
+            question = (f"{len(tiles)} tile(s) open in {len(shown)} tab(s): what they show goes when familiar closes "
+                        "(only a save keeps it). Quit?")
         self.push_screen(ConfirmScreen(question), answered)
