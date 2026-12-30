@@ -107,6 +107,13 @@ def test_the_role_of_the_step_goes_before_the_role_of_the_variant(open_ctx, lab,
     assert plan(open_ctx())["steps"][0]["role"] == "hub"
 
 
+def test_a_step_takes_the_role_of_its_command_when_the_variant_has_none(open_ctx, lab, home):
+    write(home, 'run = "flash", variant = "plain"')
+    (home / "work" / "familiar.toml").write_text(
+        LAB.replace('board = true\nrun = ["echo", "flash"', 'board = true\nrole = "hub"\nrun = ["echo", "flash"'))
+    assert plan(open_ctx())["steps"][0]["role"] == "hub"
+
+
 def test_a_board_that_does_not_present_itself_is_asked_about_once(open_ctx, lab, home):
     profiles.set_role("default", "old", "hub")
     lab.append(UART)

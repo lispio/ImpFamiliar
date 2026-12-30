@@ -5,7 +5,7 @@ the TUI), what the steps of a new one may be made of, and a new one written at t
 from ...boards import inventory, usb
 from ...common.errors import ConfigError, FamiliarError, UsageError
 from ...config.writing import set_value
-from ...project import pipeline
+from ...project import fill, pipeline
 from ...project.model import BUILTINS
 from .. import act_board, act_config, act_pipeline_history, act_script
 from .planning import _commands, _find, _of, _step_data
@@ -41,8 +41,9 @@ def choices(ctx):
     """What the steps of a new pipeline may be made of, for a form: the commands with their variants, the scripts, the
     pipelines another one can run, and the boards of the collection with their roles in this profile."""
     proj = act_config.need_project(ctx)
-    commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args,
-                 "variants": [{"name": v.name, "role": v.values.get("role")} for v in proj.variants[c.variant].values()]
+    commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args, "role": c.role,
+                 "variants": [{"name": v.name, "role": fill.role_of(c, v)}
+                              for v in proj.variants[c.variant].values()]
                  if c.variant else []} for c in proj.commands.values()]
     found = proj.pipelines.by_name.values() if proj.pipelines else ()
     collection = inventory.load()

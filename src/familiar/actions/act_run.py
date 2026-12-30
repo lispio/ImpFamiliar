@@ -18,7 +18,7 @@ OTHER = "other"  # the group of the commands without one, when others have one
 
 def _row(proj, command):
     return {"name": command.name, "help": command.help, "variant": command.variant, "group": command.group,
-            "board": command.board, "args": command.args,
+            "board": command.board, "role": command.role, "args": command.args,
             "paths": [{"name": name, "path": str(proj.paths[name]), "from": proj.paths_from[name],
                        "exists": proj.paths[name].is_dir()} for name in fill.paths_used(proj, command)]}
 
@@ -156,18 +156,23 @@ def plan(ctx, name, variant=None, board_name=None, role=None, port=None, extra=N
     label = " ".join(p for p in (command.name, chosen.name if chosen else None) if p)
     if build is not None:
         label += f" (build {build.id})"
-    for_warnings = _for_warnings(ctx, chosen, for_board) if for_board else ()
+    for_warnings = _for_warnings(ctx, command, chosen, for_board) if for_board else ()
     return Planned(command, chosen, on_board, steps, label, shown, build, tag, tag_warnings, for_board, for_warnings)
 
 
-def _for_warnings(ctx, variant, board):
+def _built(command, variant):
+    """What has the role, in a warning: the build of the variant, or the command without one."""
+    return f"The build {variant.name}" if variant else f"The command {command.name}"
+
+
+def _for_warnings(ctx, command, variant, board):
     """The build is for a role the board of --for does not have: said, as on a flash."""
-    build_role = variant.values.get("role") if variant else None
+    build_role = fill.role_of(command, variant)
     main, extra = profiles.roles(ctx.profile).get(board), profiles.extra_roles(ctx.profile).get(board, [])
     if not build_role or build_role in (main, *extra):
         return ()
     has = f"is {main}" if main else "has no role"
-    return (f"The build {variant.name} is for {build_role}, the board {board} {has}"
+    return (f"{_built(command, variant)} is for {build_role}, the board {board} {has}"
             f"{''.join(f' +{r}' for r in extra)}.",)
 
 
@@ -197,11 +202,11 @@ def warnings_of(ctx, command, variant, on_board):
     """What the user must know before the command touches the board."""
     warnings = [command.interrupts] if command.interrupts else []
     warnings += act_board.which_board_warnings(ctx, command, on_board)
-    build_role = variant.values.get("role") if variant else None
+    build_role = fill.role_of(command, variant)
     if build_role and build_role not in (on_board.main, *on_board.extra_roles):
         extra = "".join(f" +{r}" for r in on_board.extra_roles)
         has = f"is {on_board.main}" if on_board.main else "has no role"
-        warnings.append(f"The build {variant.name} is for {build_role}, this board {has}{extra}.")
+        warnings.append(f"{_built(command, variant)} is for {build_role}, this board {has}{extra}.")
     return warnings
 
 

@@ -94,7 +94,7 @@ def start(ctx, planned, under=None):
     pipeline it is a step of (its builds are in it)."""
     proj = ctx.project
     variant = planned.variant
-    role, variant_name = (variant.values.get("role"), variant.name) if variant else (None, None)
+    role, variant_name = fill.role_of(planned.command, variant), variant.name if variant else None
     top, _ = folder(ctx)
     project = proj.card.name or proj.folder.name
     where = (store.run_builds_dir(under, role, variant_name) if under is not None
@@ -134,7 +134,7 @@ def _record(ctx, planned, build, result):
         "command": command.name,
         "variant": variant.name if variant else None,
         "variant_values": dict(variant.values) if variant else {},
-        "role": variant.values.get("role") if variant else None,
+        "role": fill.role_of(command, variant),
         "tag": planned.tag,
         "steps": _steps(planned),
     }

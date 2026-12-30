@@ -44,6 +44,7 @@ class CommandDef:
     group: str | None = None  # the section it is shown in (familiar run, the TUI); None: none given
     archive_flash: tuple = ()  # templates: the files to flash, kept in the archive (files/) after every run
     archive_info: tuple = ()  # templates: the files that say how it was built, kept in the archive (config/)
+    role: str | None = None  # the role of the board it is for, when its variant gives none (fill.role_of)
 
 
 @dataclass(frozen=True)

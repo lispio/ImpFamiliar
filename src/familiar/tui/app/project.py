@@ -13,6 +13,7 @@ from ...common.errors import FamiliarError
 from ...config import profiles, reading
 from ...utils import context
 from ..dialogs import library
+from ..dialogs.board import NEW_ROLE
 from ..dialogs.common import OutputsScreen, ProfileScreen
 from ..dialogs.new_command import CommandScreen
 from ..dialogs.new_pipeline import PipelineScreen
@@ -95,8 +96,10 @@ class Project:
 
         self.push_screen(NewProjectScreen(typed), answered)
 
-    def action_command_create(self, kind="build"):
-        """familiar command create: the command pasted in a window, then what would be written, then a yes."""
+    def action_command_create(self, kind="build", role=None):
+        """familiar command create: the command pasted in a window, then what would be written, then a yes; role:
+        the one chosen at the start (that of the board, from its details). A new role is defined only with the
+        command, after the yes."""
         try:
             proj = actions.act_config.need_project(self.ctx)
         except FamiliarError as e:
@@ -104,10 +107,17 @@ class Project:
             return
 
         def save(fields, written):
+            if fields["role"] == NEW_ROLE:
+                self._new_role(screen.add_role)
+                return
+
             def create(yes):
                 if not yes:
                     return
                 try:
+                    meaning = screen.new_roles_chosen.get(fields["role"])
+                    if meaning is not None and fields["role"] not in actions.act_role.allowed_roles(self.ctx):
+                        actions.act_role.add_role(self.ctx, fields["role"], meaning)
                     data = actions.act_command.create(self.ctx, **fields)
                 except FamiliarError as e:
                     self._failed("command create", e)
@@ -130,7 +140,9 @@ class Project:
                                            [*(f"warning: {text}" for text in data["warnings"]), tilde(first), *entry]),
                              create)
 
-        screen = CommandScreen(proj.workdir, save, kind)
+        own = bool(proj.roles)  # the roles of the project: only those, no new one in the profile
+        roles = dict(proj.roles) if own else actions.act_role.allowed_roles(self.ctx)
+        screen = CommandScreen(proj.workdir, save, kind, roles, not own, role)
         self.push_screen(screen)
 
     def action_pipeline_create(self):

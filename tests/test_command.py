@@ -8,7 +8,7 @@ import pytest
 from familiar import actions
 from familiar.project import loading
 from familiar.cli.main import main
-from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, UsageError
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE, ConfigError, UsageError
 from familiar.config import trust
 
 LAB = """[familiar]
@@ -68,11 +68,32 @@ def test_a_command_works_on_a_board_when_it_uses_one(capfd, lab, options, run, b
     (("new", "--", "echo", "{nope}"), "unknown value {nope}"),
     (("new", "--"), "give the command after --"),
     (("new",), "give the command after --"),
+    (("new", "--role", "hub", "--", "echo"), "no role 'hub' (roles: node)"),
 ])
 def test_a_wrong_command_is_not_written(capfd, lab, argv, message):
     code, out, err = cli(capfd, "command", "create", *argv)
     assert code == EXIT_USAGE and message in err and out == ""
     assert lab.read_text() == LAB
+
+
+def test_a_command_gets_the_role_of_the_board_it_is_for(capfd, lab, open_ctx):
+    code, out, err = cli(capfd, "command", "create", "put", "--role", "node", "--", "flash", "{port}")
+    assert code == EXIT_OK and 'role = "node"' in lab.read_text()
+    assert loading.load(lab).commands["put"].role == "node"
+    rows = {row["name"]: row for row in actions.act_run.commands(open_ctx())}
+    assert rows["put"]["role"] == "node" and rows["hello"]["role"] is None
+
+
+@pytest.mark.parametrize("line, message", [
+    ('role = "hub"', "command 'new': no role 'hub' (roles: node)"),
+    ("role = 5", "command 'new': role must be a string"),
+    ('role = "a b"', "command 'new': role must be the name of a role"),
+])
+def test_the_role_of_a_command_in_the_file_is_checked(lab, line, message):
+    lab.write_text(LAB + f'\n\n[[commands]]\nname = "new"\n{line}\nrun = ["true"]\n')
+    with pytest.raises(ConfigError) as e:
+        loading.load(lab)
+    assert message in str(e.value)
 
 
 def test_a_dry_run_shows_what_would_be_written(capfd, lab):

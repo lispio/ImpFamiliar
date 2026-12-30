@@ -178,7 +178,8 @@ def run(ctx, args):
 
 
 def command_create(ctx, args):
-    data = actions.act_command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    data = actions.act_command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.role,
+                                      args.dry_run)
     for warning in data["warnings"]:
         ctx.ui.notice(f"warning: {warning}")
     ctx.emit(data, "\n".join(actions.act_command.create_lines(data)))
@@ -646,6 +647,8 @@ COMMANDS = (
                 Param("--about", "what it does, in quotes", default="", metavar="HELP"),
                 Param("--interrupts", "for a command that stops what runs on the board (a flash): what happens to it, "
                                       "in quotes; shown, and asked before each run", metavar="TEXT"),
+                Param("--role", "the role of the board it is for: on a board with another role it is a warning "
+                                "before it runs", metavar="ROLE"),
                 Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
             ), extra=True),
     Command("script list", "the scripts of the scripts folders, with what each does", script_list),

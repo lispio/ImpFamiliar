@@ -334,6 +334,7 @@ Dodaje polecenie na końcu konfiguracji projektu; to, co już w niej jest, zosta
 | `--group GRUPA` | Grupa, w której polecenie jest na liście. |
 | `--about OPIS` | Jedna linia do listy poleceń. |
 | `--interrupts TEKST` | Dla polecenia, które zatrzymuje to, co działa na płytce, np. wgrywania: co się z nią stanie; pokazywane, z pytaniem, przed każdym uruchomieniem. |
+| `--role ROLA` | Rola płytki, dla której jest polecenie: na płytce z inną rolą przed uruchomieniem jest ostrzeżenie i pytanie ([inna rola](#polecenia-na-płytce)). Projekt z `[[roles]]` przyjmuje tylko jedną z nich. |
 | `--dry-run` | Sprawdza i pokazuje, co zostałoby zapisane; niczego nie zapisuje. |
 
 ### `familiar script list`, `familiar script run NAZWA [opcje] [-- ARGUMENTY]`
@@ -883,6 +884,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `archive_info` | Pliki, które mówią, jak build powstał, np. `.config`; zachowywane z każdym buildem. |
 | `board` | `true`: polecenie działa na płytce ([polecenia na płytce](#polecenia-na-płytce)). |
 | `interrupts` | Z `board`: co stanie się z płytką, np. `"The board restarts with the new firmware."`; pokazywane, z pytaniem, zanim polecenie ruszy. |
+| `role` | Rola płytki, dla której jest polecenie, np. `"nrf5340"`: na płytce z inną rolą jest ostrzeżenie i pytanie ([inna rola](#polecenia-na-płytce)). `role` wariantu ma pierwszeństwo. Gdy projekt ma `[[roles]]`, jedna z nich. |
 | `low_priority` | `true`: uruchamia z najniższym priorytetem CPU. |
 | `endless` | `true`: polecenie samo się nie kończy (monitor, `tail -f`); dla ostrzeżenia przy zapisie. |
 | `args` | `true`: polecenie przyjmuje argumenty po `--` ([argumenty](#argumenty-po---)). |
@@ -916,7 +918,7 @@ Polecenie możesz wpisać w pliku albo podać po `--` tak, jak uruchamiasz je w 
 
 ```sh
 familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
-familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+familiar command create nrf-flash --group nordic --role nrf5340 --interrupts "The board restarts." \
     -- west flash -d build/nrf --runner jlink --dev-id {probe}
 familiar run nrf-flash
 ```
@@ -926,6 +928,8 @@ familiar run nrf-flash
 - Rusza w `workdir`, a nie w katalogu, w którym teraz jesteś.
 - `board = true` dopisuje się samo, gdy polecenie używa `{port}`, `{probe}`, `{board}` albo `{role}` lub ma
   `--interrupts`.
+- `--role` zapisuje `role`: uruchomienie na płytce z inną rolą to ostrzeżenie i pytanie
+  ([inna rola](#polecenia-na-płytce)).
 - Plik się zmienił, więc przed następnym uruchomieniem familiar pyta o [zaufanie](#zaufanie).
 - **Ostrzeżenia**, a polecenie i tak zostaje zapisane: port wpisany na stałe (`/dev/ttyACM3` może następnym razem być
   inną płytką); `--dev-id {port}` zamiast `{probe}`; polecenie na płytce bez `--interrupts`, czyli bez pytania przed
@@ -1182,7 +1186,8 @@ familiar run build nrf52840
 - Gdzie: `<archiwum>/<projekt>/<część>/builds/<rola>/<wariant>/<ID>/`. `<część>` to `current`, ostatnie buildy, albo
   `archive`, buildy zachowane na stałe ([build zachowany na stałe](#build-zachowany-na-stałe)). `<projekt>` to nazwa
   z [karty](#karta-projektu), a bez niej nazwa katalogu projektu; znak, który nie jest literą, cyfrą, `.`, `-`
-  ani `_`, zamienia się w `-`. Wariant bez roli trafia do `no-role/`, polecenie bez wariantu do `no-variant/`.
+  ani `_`, zamienia się w `-`. Rola to rola wariantu, a gdy jej nie ma, rola polecenia; build bez roli trafia do
+  `no-role/`, polecenie bez wariantu do `no-variant/`.
 - **ID buildu**: jego wariant i to, kiedy się zaczął, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` dla kolejnego buildu
   w tej samej sekundzie; `no-variant-…` dla polecenia bez wariantu; `ZESTAW.WARIANT-…`, gdy nazwa wariantu jest
   w kilku zestawach. To nazwa jego katalogu i nigdy się nie zmienia.
@@ -1522,7 +1527,7 @@ familiar pipeline run check
 |---|---|
 | `variant` | Wariant, dla polecenia, które go wymaga. |
 | `args` | Lista argumentów, dla skryptu i dla polecenia z `args = true`. Można w niej użyć [wartości](#8-uruchamianie-poleceń), np. `{project}` i `{builds}`, oraz `"{saved}"` (niżej). |
-| `role` | Płytki, na których działa krok. Bez niego: rola wariantu. |
+| `role` | Płytki, na których działa krok. Bez niego: rola wariantu, a gdy jej nie ma, rola polecenia. |
 | `extra` | `true`: także płytki, które mają tę rolę jako dodatkową. |
 | `reset` | `true`: monitor najpierw restartuje płytkę, jak `--reset`. |
 | `duration` | Kończy krok po tym czasie, np. `"20s"`. |
@@ -1965,7 +1970,8 @@ podaje poleceniu `{port}` albo `{probe}`.
 
 - **Inna rola.** Gdy wariant ma `role`, której płytka nie ma ani jako swojej roli, ani jako roli dodatkowej,
   familiar to mówi („The build node is for il-th1, this board is nexus.”) i pyta. Nie odmawia: decydujesz ty.
-  Tak samo przy płytce bez roli („…, this board has no role.”).
+  Tak samo przy płytce bez roli („…, this board has no role.”). Polecenie bez wariantów albo takie, którego wariant
+  nie ma `role`, może mieć własną `role`: „The command nrf-flash is for nrf5340, this board is nexus.”
 - **Zajęty port.** Z portu szeregowego może naraz korzystać tylko jeden program. Przed poleceniem na płytce
   familiar sprawdza, kto ma port otwarty (pokazuje to `familiar board list`: `in use by picocom`). Inny program:
   familiar mówi który i nic nie robi („close it first”). `familiar board monitor` w innym terminalu: familiar
@@ -2306,7 +2312,9 @@ Pipeline'y, które już są w pliku, zmienia się ręcznie ([pipeline'y](#pipeli
 Project → New command albo New command w szczegółach płytki (wtedy okno zaczyna od wgrywania):
 
 1. Podaj nazwę, [grupę](#grupy), w której polecenie jest na liście, i to, co robi. Przy pustej grupie build trafia do
-   `build`, a wgrywanie do `flash`.
+   `build`, a wgrywanie do `flash`. **Role**: rola płytki, dla której jest polecenie (`role`), `(no role)` albo
+   `+ new role`, która definiuje nową rolę w profilu, razem z poleceniem, po twoim „tak”. Gdy projekt ma
+   `[[roles]]`, tylko jego role, bez `+ new role`. Ze szczegółów płytki okno zaczyna od roli tej płytki.
 2. Wybierz `build`, `flash` albo `other`. Wgrywanie ma jeszcze jedno pole: co stanie się z płytką. familiar pokazuje to
    i pyta przed każdym uruchomieniem.
 3. Wklej polecenie tak, jak działa w terminalu, także w kilku liniach zakończonych `\`. Okno mówi, w którym katalogu

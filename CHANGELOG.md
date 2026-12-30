@@ -22,6 +22,9 @@ command line does. Described in [getting started](doc/getting-started.md).
 - **`{probe}` in a command:** the USB serial number of the board, so J-Link and ST-LINK take the right one of several.
   familiar shows `{probe}`, not the number.
 - **`familiar command create NAME -- COMMAND`:** a new command at the end of `familiar.toml`; the rest stays as it is.
+- **The role of a command:** `role = "nrf5340"` in a command, `familiar command create --role ROLE`, the field Role
+  of New command in the TUI: on a board with another role it is a warning and a question, as for the role of a
+  variant, which goes first. A step of a pipeline without `role`, and a build in the archive, take it too.
 - The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
   boards](doc/tested-boards.md)).
 - A warning before a command that does not say which board it works on, when another one of the same USB maker is
@@ -127,8 +130,8 @@ In the TUI:
 - `q` in the TUI also asks while a tile is open, or a view in a tab: what they show goes when familiar closes.
 - `R` on a pipeline in the TUI opens its options, no longer only a message.
 - JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
-  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path` (`script list`), `pipelines_config`,
-  `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file` (`config trust`), `kept`
+  `serial_port` (`board types`), `args` and `role` (`run --list`), `folder` and `path` (`script list`),
+  `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file` (`config trust`), `kept`
   (`pipeline history`), `tag` and `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept` and the
   event `built` (`board history`). The fields that were there stay as they were.
 
@@ -152,7 +155,7 @@ In the TUI:
 - familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
   of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe` or `file`.
-- familiar 0.0.3 also refuses a command with `archive_flash` or `archive_info`, a user configuration with
+- familiar 0.0.3 also refuses a command with `archive_flash`, `archive_info` or `role`, a user configuration with
   `[archive]` or with `outputs` or `views_in_tab` in `[tui]`, a command with `{probe}` or `{file}`, a board type with
   `monitor_port` or `serial_port`, and a `boards.toml` in which a port was set or a device linked.
 

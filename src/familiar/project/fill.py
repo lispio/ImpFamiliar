@@ -35,6 +35,12 @@ def uses(command, *names):
     return any(name in placeholders(template) for template, _ in templates(command) for name in names)
 
 
+def role_of(command, variant):
+    """The role of the board command is for in variant: that of the variant, or when it gives none, of the
+    command; None: none."""
+    return (variant.values.get("role") if variant else None) or command.role
+
+
 def needs_board(run):
     """Whether these arguments use a value of the board, like {port}: then the command works on one."""
     return any(key in BOARD_VALUES for argument in run for key in placeholders(argument))

@@ -702,6 +702,24 @@ def test_a_build_for_an_extra_role_of_the_board_is_not_warned_about(open_ctx, la
     assert not any("is for" in d for d in details)
 
 
+def test_a_command_without_variants_for_another_role_is_warned_about(open_ctx, lab):
+    with (lab / "familiar.toml").open("a") as f:
+        f.write('\n[[commands]]\nname = "put"\nboard = true\nrole = "node"\ninterrupts = "The board restarts."\n'
+                'run = ["true", "{port}"]\n')
+    ctx = open_ctx(True, True)
+    actions.act_run.run(ctx, actions.act_run.plan(ctx, "put"))
+    assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The command put is for node, this board is nexus."
+
+
+def test_the_role_of_the_variant_goes_before_the_role_of_the_command(open_ctx, lab):
+    path = lab / "familiar.toml"
+    path.write_text(path.read_text().replace('board = true\ninterrupts', 'board = true\nrole = "node"\ninterrupts'))
+    _built(lab, "small")
+    ctx = open_ctx(True, True)
+    actions.act_run.run(ctx, actions.act_run.plan(ctx, "flash", "small"))
+    assert not any("is for" in d for d in ctx.ui.asked[1][1])
+
+
 def test_a_build_for_a_role_the_board_does_not_have_names_its_extra_roles(open_ctx, lab):
     _built(lab, "small")
     profiles.set_role("default", "desk", "node")

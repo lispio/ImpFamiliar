@@ -22,6 +22,9 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 - **`{probe}` w poleceniu:** numer seryjny USB płytki, dzięki któremu J-Link i ST-LINK trafiają we właściwą z kilku.
   familiar pokazuje `{probe}`, a nie numer.
 - **`familiar command create NAZWA -- POLECENIE`:** nowe polecenie na końcu `familiar.toml`; reszta zostaje bez zmian.
+- **Rola polecenia:** `role = "nrf5340"` w poleceniu, `familiar command create --role ROLA`, pole Role w New
+  command w TUI: na płytce z inną rolą jest ostrzeżenie i pytanie, tak jak przy roli wariantu, która ma
+  pierwszeństwo. Biorą ją też krok pipeline'u bez `role` i build w archiwum.
 - Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
   płytki](tested-boards.pl.md)).
 - Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego
@@ -128,7 +131,7 @@ W TUI:
 - `q` w TUI pyta też, gdy otwarty jest kafel albo widok w karcie: to, co pokazują, znika po zamknięciu familiar.
 - `R` na pipeline'ie w TUI otwiera jego opcje, a nie tylko komunikat.
 - JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
-  `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
+  `serial_port` (`board types`), `args` i `role` (`run --list`), `folder` i `path` (`script list`),
   `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`),
   `kept` (`pipeline history`), `tag` i `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept`
   i zdarzenie `built` (`board history`). Dotychczasowe pola zostają bez zmian.
@@ -153,9 +156,9 @@ W TUI:
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
   0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe` ani `file`.
-- familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`
-  albo z `outputs` lub `views_in_tab` w `[tui]`, polecenie z `{probe}` albo `{file}`, typ płytki z `monitor_port`
-  albo `serial_port` oraz `boards.toml`, w którym ustawiono port albo połączono urządzenie.
+- familiar 0.0.3 odrzuca też polecenie z `archive_flash`, `archive_info` albo `role`, konfigurację użytkownika z
+  `[archive]` albo z `outputs` lub `views_in_tab` w `[tui]`, polecenie z `{probe}` albo `{file}`, typ płytki z
+  `monitor_port` albo `serial_port` oraz `boards.toml`, w którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia
 

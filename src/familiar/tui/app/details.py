@@ -84,7 +84,7 @@ class Details:
             elif choice == "ports":
                 self._board_ports(data)
             elif choice == "command":
-                self.action_command_create("flash")
+                self.action_command_create("flash", data["role"])
             elif choice == "rename":
                 self.push_screen(RenameScreen(name), lambda new: self._rename_board(name, new))
             elif choice == "remove":

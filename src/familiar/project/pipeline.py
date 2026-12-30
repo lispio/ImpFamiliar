@@ -78,7 +78,7 @@ from ..common.errors import UsageError
 from ..common.template import placeholders
 from ..config import reading, schema, writing
 from ..config.validate import fail, known, named
-from . import card
+from . import card, fill
 
 SAVED = "{saved}"  # in args: the files saved by the last step before that saves
 _KINDS = {  # what a step may say, by what it is
@@ -182,8 +182,8 @@ def _run(path, where, entry, project, values, saved):
     return variant, args, command.board, not command.endless
 
 
-def _role(path, where, entry, variant, roles):
-    role = entry.get("role") or (variant.values.get("role") if variant else None)
+def _role(path, where, entry, command, variant, roles):
+    role = entry.get("role") or (fill.role_of(command, variant) if command else None)
     if not role:
         fail(path, where, "role is required: the step works on the connected boards with this role")
     if roles and role not in roles:
@@ -228,7 +228,8 @@ def _step(path, where, entry, number, last, saved, project, values, group=None):
         on_board, ends = True, False
     if not on_board and ("role" in entry or "extra" in entry):
         fail(path, where, f"role and extra are for a command with board = true, '{entry['run']}' is not one")
-    role = _role(path, where, entry, variant, project.roles) if on_board else None
+    command = project.commands[entry["run"]] if kind == "run" else None
+    role = _role(path, where, entry, command, variant, project.roles) if on_board else None
     if entry.get("parallel") and not on_board:
         fail(path, where, "parallel = true is for a step on boards: all of them at once; "
              "several steps at once: { parallel = [{ ... }, { ... }] }")

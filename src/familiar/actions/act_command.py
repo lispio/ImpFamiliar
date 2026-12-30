@@ -49,16 +49,21 @@ def _warnings(run, interrupts):
     return found
 
 
-def create(ctx, name, run, about="", group=None, interrupts=None, dry_run=False):
-    """familiar command create; run: the program and its arguments, as they are. The trust does not change: familiar
-    asks about a changed file before the next run. warnings: for the user, the command is written all the same."""
+def create(ctx, name, run, about="", group=None, interrupts=None, role=None, dry_run=False):
+    """familiar command create; run: the program and its arguments, as they are; role: the role of the board it is
+    for. The trust does not change: familiar asks about a changed file before the next run. warnings: for the
+    user, the command is written all the same."""
     proj = act_config.need_project(ctx)
     if not run:
         raise UsageError("give the command after --, e.g. familiar command create NAME -- west build -b BOARD APP")
+    role = role or None
+    if role is not None and proj.roles and role not in proj.roles:
+        raise UsageError(f"no role '{role}' (roles: {', '.join(proj.roles)}): the roles of the project are in "
+                         "[[roles]] of its file")
     try:
-        text = adding.added(proj, proj.path.read_bytes().decode(), name, list(run), about, group, interrupts)
-        data = {"name": name, "file": str(proj.path), "workdir": str(proj.workdir), "written": not dry_run,
-                "text": text, "warnings": _warnings(run, interrupts)}
+        text = adding.added(proj, proj.path.read_bytes().decode(), name, list(run), about, group, interrupts, role)
+        data = {"name": name, "file": str(proj.path), "workdir": str(proj.workdir), "role": role,
+                "written": not dry_run, "text": text, "warnings": _warnings(run, interrupts)}
         if dry_run:
             return data
         with proj.path.open("a", encoding="utf-8") as f:  # at the end: the rest of the file is not written again

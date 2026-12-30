@@ -5,7 +5,11 @@ import pytest
 
 pytest.importorskip("textual")
 
-from textual.widgets import Button, Input, OptionList, RadioButton, Static, TabbedContent, TextArea  # noqa: E402
+from textual.widgets import (Button, Input, OptionList, RadioButton, Select, Static, TabbedContent,  # noqa: E402
+                             TextArea)
+
+from familiar import actions  # noqa: E402
+from familiar.tui.dialogs.board import NEW_ROLE, NO_ROLE, RoleDefScreen  # noqa: E402
 
 from familiar.tui.dialogs.new_command import FLASH_STOPS, CommandScreen  # noqa: E402
 from familiar.tui.dialogs.new_pipeline import PipelineScreen, StepScreen, WhatScreen  # noqa: E402
@@ -243,6 +247,7 @@ def test_a_flash_from_the_details_of_a_board_asks_before_it_runs(open_ctx, runs)
         await until(pilot, lambda: len(app.screen_stack) == 1)
         command = app.ctx.project.commands["put"]
         assert command.board and command.interrupts == FLASH_STOPS and command.group == "nordic"
+        assert command.role == "nexus"  # the role of the board, chosen at the start
 
     drive(open_ctx(), scenario)
 
@@ -283,6 +288,50 @@ def test_an_error_stays_in_the_new_command_and_esc_asks(open_ctx, runs):
 
     drive(open_ctx(), scenario)
     assert (runs / "familiar.toml").read_text() == before
+
+
+def test_the_role_of_a_new_command_is_one_of_the_project_and_goes_to_the_file(open_ctx, runs):
+    async def scenario(app, pilot):
+        await new_command(app, pilot)
+        choice = app.screen.query_one("#role", Select)
+        assert [value for _, value in choice._options] == [NO_ROLE, "nexus", "node"]  # no new one: of the project
+        await fill(app, pilot, name="put", role="node")
+        app.screen.query_one(TextArea).text = "flash {port}"
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert 'role = "node"' in app.screen.details
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        assert app.ctx.project.commands["put"].role == "node"
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_new_role_of_a_new_command_is_defined_with_it(open_ctx, runs):
+    path = runs / "familiar.toml"
+    roles = '[[roles]]\nname = "nexus"\nhelp = "the hub"\n\n[[roles]]\nname = "node"\n'
+    assert roles in path.read_text()
+    path.write_text(path.read_text().replace(roles, ""))
+
+    async def scenario(app, pilot):
+        await new_command(app, pilot)
+        await fill(app, pilot, name="put", role=NEW_ROLE)
+        app.screen.query_one(TextArea).text = "flash {port}"
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, RoleDefScreen))
+        await fill(app, pilot, **{"role-name": "spare", "role-help": "the spare one"})
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        assert app.screen.query_one("#role", Select).value == "spare"
+        assert "spare" not in actions.act_role.allowed_roles(app.ctx)  # not yet: only with the command
+        await press_button(app, pilot, "save")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        await pilot.press("y")
+        await until(pilot, lambda: len(app.screen_stack) == 1)
+        assert actions.act_role.allowed_roles(app.ctx) == {"spare": "the spare one"}
+        assert app.ctx.project.commands["put"].role == "spare"
+
+    drive(open_ctx(), scenario)
 
 
 def test_the_buttons_of_a_new_command_are_in_sight_in_a_small_terminal(open_ctx, runs):

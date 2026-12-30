@@ -335,6 +335,7 @@ Adds a command to the project configuration, at its end; what is there stays as 
 | `--group GROUP` | The group it is listed in. |
 | `--about HELP` | One line for the list of commands. |
 | `--interrupts TEXT` | For a command that stops what runs on the board, e.g. a flash: what happens to it; shown, and asked before each run. |
+| `--role ROLE` | The role of the board it is for: on a board with another role it is a warning and a question before it runs ([another role](#commands-on-a-board)). A project with `[[roles]]` takes only one of them. |
 | `--dry-run` | Checks it and shows what would be written; writes nothing. |
 
 ### `familiar script list`, `familiar script run NAME [options] [-- ARGS]`
@@ -884,6 +885,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `archive_info` | The files that say how a build was made, e.g. `.config`; kept with every build. |
 | `board` | `true`: the command works on a board ([commands on a board](#commands-on-a-board)). |
 | `interrupts` | With `board`: what happens to the board, e.g. `"The board restarts with the new firmware."`; shown and asked before the command runs. |
+| `role` | The role of the board the command is for, e.g. `"nrf5340"`: on a board with another role it is a warning and a question ([another role](#commands-on-a-board)). The `role` of its variant goes first. With `[[roles]]` in the project, one of them. |
 | `low_priority` | `true`: run with the lowest CPU priority. |
 | `endless` | `true`: the command never ends by itself (a monitor, `tail -f`); for the warning on saving. |
 | `args` | `true`: the command takes arguments after `--` ([arguments](#arguments-after---)). |
@@ -916,7 +918,7 @@ You can write a command in the file, or give it as you would run it in the termi
 
 ```sh
 familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
-familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+familiar command create nrf-flash --group nordic --role nrf5340 --interrupts "The board restarts." \
     -- west flash -d build/nrf --runner jlink --dev-id {probe}
 familiar run nrf-flash
 ```
@@ -926,6 +928,8 @@ familiar run nrf-flash
 - It runs in `workdir`, not in the folder you are in now.
 - `board = true` is added by itself when the command uses `{port}`, `{probe}`, `{board}` or `{role}`, or has
   `--interrupts`.
+- `--role` writes `role`: a run on a board with another role is a warning and a question
+  ([another role](#commands-on-a-board)).
 - The file has changed, so familiar asks about [trust](#trust) before the next run.
 - **Warnings**, and the command is written all the same: a port written as it is (`/dev/ttyACM3` may be another board
   next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a
@@ -1177,8 +1181,8 @@ familiar run build nrf52840
 - Where: `<archive>/<project>/<part>/builds/<role>/<variant>/<ID>/`. `<part>` is `current`, the last builds, or
   `archive`, the builds you keep for good ([keeping a build for good](#keeping-a-build-for-good)). `<project>` is the
   name on the [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter,
-  a digit, `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
-  `no-variant/`.
+  a digit, `.`, `-` or `_` becomes `-`. The role is that of the variant, else that of the command; a build without
+  one goes to `no-role/`, a command without a variant to `no-variant/`.
 - **The ID of a build**: its variant and when it began, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` for another build
   in the same second; `no-variant-…` for a command without a variant; `SET.VARIANT-…` when the name of the variant is
   in several sets. It is the name of its folder and never changes.
@@ -1517,7 +1521,7 @@ familiar pipeline run check
 |---|---|
 | `variant` | The variant, for a command that needs one. |
 | `args` | A list of arguments, for a script and for a command with `args = true`. The [values](#8-running-commands) such as `{project}` and `{builds}` may be used, and `"{saved}"` (below). |
-| `role` | The boards the step works on. Without it: the role of the variant. |
+| `role` | The boards the step works on. Without it: the role of the variant, else that of the command. |
 | `extra` | `true`: also the boards that have this role as an extra one. |
 | `reset` | `true`: the monitor restarts the board first, as `--reset`. |
 | `duration` | Ends the step after this time, e.g. `"20s"`. |
@@ -1958,7 +1962,8 @@ asks, and gives the command `{port}` or `{probe}`.
 
 - **Another role.** When the variant has a `role` that the board has neither as its role nor as an extra role,
   familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
-  The same for a board without a role ("…, this board has no role.").
+  The same for a board without a role ("…, this board has no role."). A command without variants, or whose
+  variant has no `role`, can have its own `role`: "The command nrf-flash is for nrf5340, this board is nexus."
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
   checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
   says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers
@@ -2301,7 +2306,9 @@ Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 Project → New command, or New command in the details of a board (then it starts as a flash):
 
 1. Give its name, the [group](#groups) it is listed in and what it does. With an empty group a build goes to `build`, and
-   a flash to `flash`.
+   a flash to `flash`. **Role**: the role of the board it is for (`role`), `(no role)`, or `+ new role`, which
+   defines one in the profile, together with the command after your yes. With `[[roles]]` in the project, only
+   its roles, without `+ new role`. From the details of a board the window starts with the role of the board.
 2. Choose `build`, `flash` or `other`. A flash has one more field: what happens to the board. familiar shows it and asks
    before each run.
 3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which
