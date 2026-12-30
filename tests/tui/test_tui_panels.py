@@ -263,8 +263,9 @@ def test_enter_on_a_board_shows_its_details_without_its_id(open_ctx, lab):
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         assert screen.title_text == "board desk" and screen.buttons == [
-            ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("rename", "Rename"),
-            ("remove", "Remove"), ("command", "New command")]
+            ("role", "Set role"), ("extra", "Extra roles"), ("edit", "Edit note"), ("tools", "Tools"),
+            ("rename", "Rename"), ("remove", "Remove"), ("command", "New command")]
+        assert "tools: none: any command fits it" in screen.lines
         assert "role: nexus" in screen.lines
         assert "extra roles: -" in screen.lines
         assert "state: connected" in screen.lines and "USB: 303a:1001" in screen.lines
@@ -437,7 +438,7 @@ def test_the_buttons_of_the_details_are_in_two_rows_and_fit_in_80_columns(open_c
     async def scenario(app, pilot):
         screen = await open_board(app, pilot, "desk")
         rows = [[button.id for button in row.query("Button")] for row in screen.query(".buttons")]
-        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "history", "command", "close"]]
+        assert rows == [["role", "extra", "edit", "rename", "remove"], ["show-id", "history", "tools", "command", "close"]]
         box = screen.query_one("Vertical").content_region
         assert all(box.contains_region(button.region) for button in screen.query("Button"))
         for button in screen.query("Button"):  # a frame that is not in the colour of the background

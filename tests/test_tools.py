@@ -187,6 +187,19 @@ def test_a_board_with_the_tools_and_a_fitting_variant_are_not_warned_about(capfd
     assert code == EXIT_OK and "This board uses" not in err and "is flashed with" not in err
 
 
+def test_why_a_command_does_not_fit_is_said_in_a_few_words(open_ctx, lab):
+    from familiar import actions
+    ctx = open_ctx()
+    unfit = actions.act_run.unfit
+    assert unfit(ctx, "flash", "desk", ("jlink",)) == "needs west, jlink; desk uses jlink"
+    assert unfit(ctx, "flash", "desk", ("jlink",), "stm") == ("needs west, jlink; desk uses jlink; "
+                                                              "stlink: not with west, jlink")
+    assert unfit(ctx, "flash", "desk", ("west", "jlink"), "nrf") == ""
+    assert unfit(ctx, "flash", None, (), "stm") == "stlink: not with west, jlink"  # no board: only the build
+    assert unfit(ctx, "flash", "desk", (), "gone") == ""  # a variant that is not there any more
+    assert unfit(ctx, "plain", "desk", ("jlink",)) == ""  # it works on no board
+
+
 def test_the_list_says_the_tools_and_which_variants_fit(capfd, lab):
     rows = {r["name"]: r for r in json.loads(cli(capfd, "--json", "run", "--list")[1])}
     assert rows["flash"]["tools"] == ["west", "jlink"] and rows["plain"]["tools"] == []

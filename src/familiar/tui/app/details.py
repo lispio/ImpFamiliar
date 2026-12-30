@@ -3,8 +3,8 @@
 
 from ... import actions
 from ...common.errors import FamiliarError
-from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
-                             history_parts, history_screen)
+from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, ToolsScreen,
+                             board_sections, history_parts, history_screen)
 from ..info import ActionsScreen, InfoScreen
 from ..view import InfoView
 from ..panels import BoardsPanel, Panel, board_key, command_sections, is_port, script_details, script_path
@@ -57,7 +57,7 @@ class Details:
             self._tell("command details", e)
             return
         buttons = [("edit", "Edit"), ("remove", "Remove")]
-        self.push_screen(ActionsScreen(f"command {name}", command_sections(data), buttons),
+        self.push_screen(ActionsScreen(f"command {name}", command_sections(data, self.command_unfit(name)), buttons),
                          lambda chosen: self._entry_chosen("command", name, chosen))
 
     def _entry_chosen(self, kind, name, chosen):
@@ -78,6 +78,8 @@ class Details:
         def answered(choice):
             if choice == "edit":
                 self.push_screen(NoteScreen(name, data["note"] or ""), lambda text: self._save_note(name, text))
+            elif choice == "tools":
+                self.push_screen(ToolsScreen(name, data["tools"]), lambda text: self._save_tools(name, text))
             elif choice == "role":
                 self.push_screen(RoleScreen(name, self._roles(), data["role"]), lambda role: self._set_role(name, role))
             elif choice == "extra":
@@ -111,7 +113,7 @@ class Details:
         can_show = data["has_id"] and data["id"] is None
         if name:
             buttons = [("role", "Set role")] + ([("extra", "Extra roles")] if data["role"] else []) + [
-                ("edit", "Edit note"), ("rename", "Rename"), ("remove", "Remove")]
+                ("edit", "Edit note"), ("tools", "Tools"), ("rename", "Rename"), ("remove", "Remove")]
             if len(data["ports"]) > 1 or data["links"]:
                 buttons.append(("ports", "Ports"))
             if self.ctx.project:

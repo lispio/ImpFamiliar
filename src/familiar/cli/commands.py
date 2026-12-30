@@ -144,7 +144,7 @@ def _list(ctx, name, built_only=False):
 
     def about(row):
         """Its help, and when its build is flashed with none of the tools of the command: with what it is."""
-        unfit = "" if row["fits"] else f"({', '.join(row['programmer'])}: not with {', '.join(command.tools)})"
+        unfit = "" if row["fits"] else f"({actions.act_run.not_with(command, row['programmer'])})"
         return " ".join(part for part in (row["help"], unfit) if part)
 
     if kind == "none":

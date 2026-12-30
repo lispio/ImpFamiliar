@@ -6,7 +6,7 @@ from ... import actions
 from ...boards import catalog, inventory
 from ...config import profiles
 from ...common.errors import FamiliarError
-from ..dialogs.board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options
+from ..dialogs.board import NEW_ROLE, AddBoardScreen, LinkScreen, PortScreen, RoleDefScreen, part_options, tool_list
 from ..info import InfoScreen, Row, tilde
 from ..panels import BoardsPanel, is_port
 from ..ui import ChooseScreen
@@ -55,15 +55,19 @@ class Boards:
             def action(ctx):
                 if role:
                     inventory.check_name(role, "role")  # before it is added: a wrong role adds nothing
+                for tool in fields["tools"]:
+                    inventory.check_name(tool, "tool")  # as the role: before a new role is defined
                 if meaning is not None:  # a new role: defined first, so a wrong one adds nothing
                     actions.act_role.add_role(ctx, role, meaning)
-                data = actions.act_board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None)
+                data = actions.act_board.add(ctx, fields["name"], port, fields["type"], fields["id"] or None,
+                                             fields["tools"])
                 if role:
                     actions.act_board.set_role(ctx, fields["name"], role)
                 return data
 
             def done(data):
-                self.notify(f"board '{data['name']}' added ({data['type']})" + (f", role {role}" if role else ""))
+                self.notify(f"board '{data['name']}' added ({data['type']})" + (f", role {role}" if role else "")
+                            + (f", tools {', '.join(data['tools'])}" if data["tools"] else ""))
                 self.refresh_boards()
 
             self.work("board add", action, done)
@@ -314,3 +318,17 @@ class Boards:
             self.show_board(name)
 
         self.work("board note", lambda ctx: actions.act_board.set_note(ctx, name, text or None, clear=not text), done)
+
+    def _save_tools(self, name, text):
+        """The tools of the window Tools (ToolsScreen): written; empty takes them away; None (Esc) changes nothing."""
+        if text is None:
+            return
+        tools = tool_list(text)
+
+        def done(data):
+            self.notify(f"board '{name}': " + (f"tools {', '.join(data['tools'])}" if data["tools"]
+                                               else "no tools: any command fits it"))
+            self.refresh_boards()
+            self.show_board(name)
+
+        self.work("board tools", lambda ctx: actions.act_board.set_tools(ctx, name, tools, clear=not tools), done)

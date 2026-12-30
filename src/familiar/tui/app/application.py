@@ -106,6 +106,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         self.before_hide = None  # the widget that had the focus before the panels were hidden
         self.side = SIDES[0]  # what the right side shows (c)
         self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.act_pipeline.listing.list_all)
+        self.command_list = ([], "")  # (the rows of actions.act_run.commands, the note of the panel): read, then shown
         self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
         self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
         self.outputs_in_tabs = ctx.outputs == "tabs"  # a new output in a tab for each command ([tui] outputs)
@@ -181,6 +182,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
             self.boards_error, self.connected = str(e), None
             self._show_state()
             panel.show_boards([], str(e))
+            self.show_commands()
             return
         self.boards_error, self.connected = None, sum(1 for r in rows if r["port"])
         self._show_state()
@@ -195,31 +197,61 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
                         row["in_use"] = row["in_use"] + [f"{ui.here} here"]
         panel.show_boards(rows, "" if self.connected else "no USB serial port connected")
         self.fill_builds()  # the role of the highlighted board may have changed
+        self.show_commands()  # and its tools
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
         if not self.is_running:  # the app closes
             return
         self.read_builds()
-        self.refresh_boards()
-        panel = self.query_one("#commands", Panel)
         try:
             rows = actions.act_run.commands(self.ctx)
         except FamiliarError as e:
             self._failed("commands", e)
-            panel.show([], str(e))
+            self.command_list = ([], str(e))
         else:
-            panel.show(command_rows(rows), "" if rows else "no commands")
-        self.show_variants(panel.current())
+            self.command_list = (rows, "" if rows else "no commands")
+        self.refresh_boards()  # it shows the commands too, for the highlighted board
+        self.show_variants(self.query_one("#commands", Panel).current())
         self.show_scripts()
         self.show_pipelines()
 
+    def board_tools(self):
+        """(name, tools) of the highlighted board of the collection; None when it is not one, or has no tools: then
+        every command fits it."""
+        panel = self.query_one(BoardsPanel)
+        key = panel.board()
+        row = next((r for r in panel.read if r["board"] is not None and r["board"] == key), None)
+        return (row["board"], tuple(row["tools"])) if row is not None and row["tools"] else None
+
+    def command_unfit(self, name, variant=None):
+        """Why the command name does not fit the highlighted board (or the build of variant), "" when it does."""
+        board, tools = self.board_tools() or (None, ())
+        if board is None and variant is None:
+            return ""
+        try:
+            return actions.act_run.unfit(self.ctx, name, board, tools, variant)
+        except FamiliarError:  # no project, no such command: nothing to say
+            return ""
+
+    def show_commands(self):
+        """The commands as read last, those that do not fit the highlighted board greyed, with why; the title says
+        which board, when it has tools."""
+        if not self.is_running:
+            return
+        rows, note = self.command_list
+        self.query_one("#commands", Panel).show(command_rows(rows, self.command_unfit), note)
+        self._title_panels()
+
     def _title_panels(self):
-        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it."""
+        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it. The
+        commands are for the highlighted board, when it has tools: " · for nordic-1 (jlink)"."""
+        found = self.board_tools()
+        board = f" · for {found[0]} ({', '.join(found[1])})" if found else ""  # names: no [ ] in them
         for name in SIDES:
             words = [f"[{'bold reverse ' if which == name else ''}@click=app.show_panel('{which}')]{which.title()}[/]"
                      for which in SIDES]
-            self.query_one(f"#{name}", Panel).border_title = " | ".join(words)
+            self.query_one(f"#{name}", Panel).border_title = " | ".join(words) + (board if name == "commands" else "")
 
     def show_scripts(self):
         """The scripts of every folder, under its name, and the ones used last."""
@@ -308,6 +340,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
             return
         if panel.id == "boards":
             self.fill_builds()
+            self.show_commands()  # greyed for this board
         elif panel.id == "commands":  # a heading never comes here: the panel stops it
             self.show_variants(panel.current())
         elif panel.id == "scripts":

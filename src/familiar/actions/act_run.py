@@ -69,6 +69,25 @@ def _tools(command, variant):
     return {"programmer": list(variant.programmer), "fits": fill.fits_variant(command, variant)}
 
 
+def not_with(command, programmer):
+    """"stlink: not with west, jlink": why a variant flashed with programmer does not fit the command."""
+    return f"{', '.join(programmer)}: not with {', '.join(command.tools)}"
+
+
+def unfit(ctx, name, board=None, tools=(), variant=None):
+    """Why the command name does not fit the board (its name and tools) or the build of the variant (its name), in
+    a few words; "" when it fits. Said, never hidden: a run asks with the warnings of warnings_of."""
+    proj = act_config.need_project(ctx)
+    command = act_output.command_of(proj, name)
+    why = []
+    if board and not fill.fits_board(command, tools):
+        why.append(f"needs {', '.join(command.tools)}; {board} uses {', '.join(tools)}")
+    chosen = proj.variants[command.variant].get(variant) if command.variant and variant else None
+    if chosen is not None and not fill.fits_variant(command, chosen):
+        why.append(not_with(command, chosen.programmer))
+    return "; ".join(why)
+
+
 def variants(ctx, name, built_only=False):
     """The variants of a command, as (command, kind, rows). kind: "none" (it takes no variant), "built" (it makes
     an output: built time and size, or None), "ready" (it needs a file: the variants where it is there) or "all".
