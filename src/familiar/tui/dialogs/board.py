@@ -84,10 +84,10 @@ def history_rows(events, with_board, with_project):
     return tuple(rows)
 
 
-def history_screen(events, project, name=None, runs=None):
-    """The window of the history: what was done with the boards in the project of now, then everything, in a tab each;
-    without a project only everything. name: the board, None: all of them. runs: those of the pipelines of the project
-    (actions.act_pipeline_history.show), a tab more; None: no such tab."""
+def history_parts(events, project, name=None, runs=None):
+    """The history: (title, body, end): what was done with the boards in the project of now, then everything, in a
+    tab each; without a project only everything. name: the board, None: all of them. runs: those of the pipelines of
+    the project (actions.act_pipeline_history.show), a tab more; None: no such tab."""
     full = history_rows(events, name is None, True) or ("nothing yet",)
     if project is None:
         body = full
@@ -100,9 +100,14 @@ def history_screen(events, project, name=None, runs=None):
     more = [f"familiar board history{f' {name}' if name else ''} --last N"] if len(events) > HISTORY_SHOWN else []
     if len(runs or ()) > RUNS_SHOWN:
         more.append("familiar pipeline history --last N")
-    return InfoScreen(f"history of board {name}" if name else "history", body,
-                      end=(f"the last {HISTORY_SHOWN} are shown; more: {', '.join(more)}", "hint") if more else None,
-                      tabs=True)
+    return (f"history of board {name}" if name else "history", body,
+            (f"the last {HISTORY_SHOWN} are shown; more: {', '.join(more)}", "hint") if more else None)
+
+
+def history_screen(events, project, name=None, runs=None):
+    """The window of the history (history_parts), with the box always open in a new tab."""
+    title, body, end = history_parts(events, project, name, runs)
+    return InfoScreen(title, body, end=end, tabs=True, view="history")
 
 
 NO_ROLE = ".none"  # the id of the option "(no role)": a role name never has a dot

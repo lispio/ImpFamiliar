@@ -97,6 +97,17 @@ def set_outputs(ctx, where):
     return {"outputs": where, "file": str(context.user_file())}
 
 
+def set_view_in_tab(ctx, name, on, listed):
+    """[tui] views_in_tab in the user configuration: the view name in it (on) or not; listed: the list of now. The
+    new list; an empty one takes the key away. Only that line of the file changes."""
+    if name not in context.VIEWS:
+        raise UsageError(f"views_in_tab: {', '.join(context.VIEWS)}")
+    found = [view for view in listed if view != name] + ([name] if on else [])
+    writing.set_value(context.user_file(), "user", "tui", "views_in_tab", found or None)
+    ctx.log.info("config: [tui] views_in_tab %s", ", ".join(found) or "none")
+    return tuple(found)
+
+
 def path_lines(data):
     """The result of set_path as lines to read (the command line and the TUI)."""
     lines = [f"{data['name']} folder: {data['path']} (from {data['from']}), for every profile"]

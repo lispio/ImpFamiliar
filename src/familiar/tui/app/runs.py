@@ -312,11 +312,11 @@ class Runs:
         self.notify(f"stopping {output.ui.name}")
 
     async def action_quit(self):
-        """q, Quit in the menu, Ctrl+Q: asks first while something runs, or while a tile is open (what it shows goes
-        with familiar); No has the focus."""
+        """q, Quit in the menu, Ctrl+Q: asks first while something runs, or while a tile or a view in a tab is open
+        (what it shows goes with familiar); No has the focus."""
         names = [ui.name for ui in self.running]
-        tiles = self.outputs
-        if not names and not tiles:
+        tiles, views = self.outputs, self.views_open()
+        if not names and not tiles and not views:
             self.exit()
             return
 
@@ -330,8 +330,11 @@ class Runs:
             question = f"{names[0]} is running. Stop it and quit?"
         elif names:
             question = f"{len(names)} actions are running ({', '.join(names)}). Stop them and quit?"
-        else:
+        elif tiles:
             shown = [tab for tab in self.tabs if tab.outputs]
-            question = (f"{len(tiles)} tile(s) open in {len(shown)} tab(s): what they show goes when familiar closes "
-                        "(only a save keeps it). Quit?")
+            more = f", and {len(views)} view(s) in a tab" if views else ""
+            question = (f"{len(tiles)} tile(s) open in {len(shown)} tab(s){more}: what they show goes when familiar "
+                        "closes (only a save keeps it). Quit?")
+        else:
+            question = f"{len(views)} view(s) open in a tab ({', '.join(t.name for t in views)}). Quit?"
         self.push_screen(ConfirmScreen(question), answered)

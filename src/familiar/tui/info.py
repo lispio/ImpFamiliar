@@ -10,7 +10,7 @@ from typing import NamedTuple
 from textual.app import ComposeResult
 from textual.containers import Horizontal, HorizontalScroll, Vertical, VerticalScroll
 from textual.content import Content
-from textual.widgets import Button, Static, TabbedContent, TabPane, Tabs
+from textual.widgets import Button, Checkbox, Static, TabbedContent, TabPane, Tabs
 
 from .window import Window
 
@@ -46,6 +46,8 @@ def tilde(text):
     return re.sub(rf"(?<![\w/.~-]){re.escape(home)}(?![\w.-])", "~", str(text))
 
 
+IN_TAB = "always open in a new tab"  # the box of a view, in its window and in its tab (familiar.tui.view)
+
 # how the rows of sections look, in the window and in the widget of its sections: {0} is the name of either
 _ROWS_CSS = """
 {0} VerticalScroll, {0} TabbedContent, {0} ContentSwitcher {{ height: auto; }}
@@ -74,6 +76,22 @@ def sections_of(body):
 
 def value_text(row):
     return "-" if row.value is None else tilde(row.value)
+
+
+def lines_of(sections, end=None):
+    """What sections say, and the end under them, as text (for the tests)."""
+    found = []
+    for row in (row for section in sections for row in section.rows):
+        if isinstance(row, str):
+            found.append(row)
+            continue
+        if isinstance(row, Drawing):
+            found.extend(row.text.split("\n"))
+            continue
+        found.append(f"{row.label}: {value_text(row)}")
+        if row.hint:
+            found.extend(tilde(row.hint).split("\n"))
+    return found + ([end[0]] if end else [])
 
 
 class InfoBody(Vertical):
@@ -136,7 +154,8 @@ class InfoScreen(Window):
     section in a tab (Left, Right, a click). Closed with Close, Esc or Enter; what does not fit scrolls (Left, Right
     for a Drawing in a window without tabs).
     For a window made from it: button_rows and pressed (buttons of its own, BoardScreen), FIRST and fit (another focus,
-    another height, LibraryScreen), BODY (the widget of its sections, ProjectScreen)."""
+    another height, LibraryScreen), BODY (the widget of its sections, ProjectScreen).
+    view: the name of the view it shows (familiar.tui.view): it has the box "always open in a new tab"."""
 
     BINDINGS = [("escape", "dismiss", "Close"), ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"),
                 ("pageup", "scroll(-10)", "Page up"), ("pagedown", "scroll(10)", "Page down"),
@@ -150,32 +169,22 @@ class InfoScreen(Window):
     InfoScreen .buttons { height: auto; margin-top: 1; }
     InfoScreen Button { margin-right: 1; min-width: 0; }  /* as wide as its label */
     """ + _ROWS_CSS.format("InfoScreen")  # also for the windows made from it that draw their own rows
-    # lines of the window that are not its text: the border and the title; the end; the tabs; a row of buttons
-    FRAME, END, TABS, BUTTONS = 6, 2, 3, 4
+    # lines of the window that are not its text: the border and the title; the end; the tabs; a row of buttons; the
+    # box "always open in a new tab"
+    FRAME, END, TABS, BUTTONS, IN_TAB = 6, 2, 3, 4, 3
     FIRST = "#close"  # what has the focus when the window opens
     BODY = InfoBody  # the widget of the sections
 
-    def __init__(self, title, body, end=None, tabs=False):
+    def __init__(self, title, body, end=None, tabs=False, view=None):
         super().__init__()
-        self.title_text, self.end = title, end
+        self.title_text, self.end, self.view_name = title, end, view
         self.sections = sections_of(body)
         self.tabs = tabs and len(self.sections) > 1
 
     @property
     def lines(self):
         """What the window says, as text (for the tests)."""
-        found = []
-        for row in (row for section in self.sections for row in section.rows):
-            if isinstance(row, str):
-                found.append(row)
-                continue
-            if isinstance(row, Drawing):
-                found.extend(row.text.split("\n"))
-                continue
-            found.append(f"{row.label}: {value_text(row)}")
-            if row.hint:
-                found.extend(tilde(row.hint).split("\n"))
-        return found + ([self.end[0]] if self.end else [])
+        return lines_of(self.sections, self.end)
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -184,6 +193,8 @@ class InfoScreen(Window):
             if self.end:
                 text, kind = self.end
                 yield Static(text, classes=f"end {kind}", markup=False)
+            if self.view_name:
+                yield Checkbox(IN_TAB, self.view_name in self.app.views_in_tab, id="in-tab")
             for buttons in self.button_rows():
                 yield Horizontal(*(Button(label, id=button_id) for button_id, label in buttons), classes="buttons")
 
@@ -211,7 +222,7 @@ class InfoScreen(Window):
     def fit(self, height):
         """The text as high as the window of height lines leaves place for."""
         around = (self.FRAME + (self.END if self.end else 0) + (self.TABS if self.tabs else 0)
-                  + self.BUTTONS * len(self.button_rows()))
+                  + self.BUTTONS * len(self.button_rows()) + (self.IN_TAB if self.view_name else 0))
         for text in self.query("VerticalScroll, OptionList"):
             text.styles.max_height = max(3, height - around)
 
@@ -230,3 +241,7 @@ class InfoScreen(Window):
 
     async def on_button_pressed(self, event):  # not for a subclass: Textual would call both; pressed is
         await self.pressed(event.button.id)
+
+    def on_checkbox_changed(self, event):
+        if event.checkbox.id == "in-tab":
+            self.app.keep_view_in_tab(self.view_name, event.value)

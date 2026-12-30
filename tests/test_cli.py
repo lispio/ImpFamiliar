@@ -226,6 +226,21 @@ def test_outputs_are_in_main_or_in_tabs_and_set_outputs_writes_only_that(open_ct
     assert code == EXIT_CONFIG and '[tui] outputs must be "main"' in err
 
 
+def test_the_views_in_a_tab_are_kept_in_one_line_of_the_user_configuration(open_ctx, capsys):
+    assert open_ctx().views_in_tab == ()
+    path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "builds", True, ())
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "history", True, listed)  # the line changes
+    assert open_ctx().views_in_tab == ("builds", "history") and 'boards_refresh = "1m"  # mine' in path.read_text()
+    listed = actions.act_config.set_view_in_tab(open_ctx(), "builds", False, listed)
+    assert open_ctx().views_in_tab == ("history",)
+    actions.act_config.set_view_in_tab(open_ctx(), "history", False, listed)  # none: the key goes
+    assert "views_in_tab" not in path.read_text()
+    user_config('[tui]\nviews_in_tab = ["builds", "keys"]\n')
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "[tui] views_in_tab is a list of the views that open in a tab" in err
+
+
 def test_reconnect_is_a_time_or_not_set(open_ctx, capsys):
     assert open_ctx().reconnect == ""
     user_config('[monitor]\nreconnect = "10s"\n')

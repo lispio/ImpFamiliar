@@ -10,9 +10,11 @@ from textual.widgets import Button, DataTable  # noqa: E402
 
 from familiar.history import board_history  # noqa: E402
 from familiar.boards import inventory, ports, usb  # noqa: E402
+from familiar import actions  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.tui.dialogs.board import BoardScreen, NoteScreen, RenameScreen  # noqa: E402
 from familiar.tui.info import InfoScreen  # noqa: E402
+from familiar.tui.view import InfoView  # noqa: E402
 
 from data import CH, ESP, ESP2, ESP_ID, ROLES_PROJECT, USB  # noqa: E402
 from tui_helpers import drive, ended, from_menu, highlight, open_board, panel, shown_tab, until  # noqa: E402
@@ -483,6 +485,26 @@ def test_h_shows_the_history_in_this_project_and_the_full_one(open_ctx, past):
         assert [(r.value, r.hint, r.kind) for r in full.rows] == [
             ("flash small: ok", "work, profile default", "ok"),
             ("flash nexus: failed", "Imp [x] Lab, profile lab", "problem")]
+
+    drive(open_ctx(), scenario)
+
+
+def test_the_history_opens_in_a_tab_but_from_the_window_of_a_board_in_a_window(open_ctx, past):
+    actions.act_config.set_view_in_tab(open_ctx(), "history", True, ())
+
+    async def scenario(app, pilot):
+        await from_menu(app, pilot, "history")
+        await until(pilot, lambda: isinstance(app.tab.view, InfoView))
+        assert app.tab.name == "history" and len(app.screen_stack) == 1
+        assert [section.title for section in app.tab.view.sections] == ["work", "Full history", "Pipelines"]
+        assert any(line.endswith(": desk  flash small: ok") for line in app.tab.view.lines)
+        await pilot.press("escape")  # Esc closes it, and its tab
+        await until(pilot, lambda: len(app.tabs) == 1)
+        screen = await open_board(app, pilot, "desk")
+        await pilot.press("h")
+        await until(pilot, lambda: isinstance(app.screen, InfoScreen) and app.screen is not screen)
+        assert app.screen.title_text == "history of board desk" and app.screen.query_one("#in-tab").value
+        assert len(app.tabs) == 1
 
     drive(open_ctx(), scenario)
 

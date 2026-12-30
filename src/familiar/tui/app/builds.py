@@ -2,7 +2,7 @@
 """The builds and the runs of the pipelines kept in the archive, for FamiliarApp: the panel Builds under the boards
 (All | Single | Pipelines, B), their window (b, the menu Project), what one of them holds, the end of its logs; a
 copy to the archive (a) and a removal (Delete) of the marked ones (Space), the tag (t) of a build and its flash (f),
-from the panel and from the window."""
+from the panel and from the window (or the tab of the view Builds)."""
 
 from textual.markup import escape
 
@@ -208,9 +208,12 @@ class Builds:
         self.work("archive flash", lambda ctx: actions.act_archive.flash_commands(ctx, row["path"]), found)
 
     def _flash_with(self, row, command):
-        """The build flashed with the command: the same questions first as with archive flash."""
+        """The build flashed with the command: the same questions first as with archive flash. The window Builds
+        closes; from the tab Builds, Main is shown."""
         while isinstance(self.screen, builds.BuildsScreen):
             self.pop_screen()
+        if isinstance(self.tab.view, builds.BuildsView):
+            self.call_later(self._show_tab, self.tabs[0])
         board = port = None
         if self.ctx.project.commands[command].board:
             key = self.query_one(BoardsPanel).board()
@@ -234,16 +237,23 @@ class Builds:
         return f"{text.format(actions.act_archive.count_text(rows))}, {total}"
 
     def _builds_changed(self, text):
-        """After a copy or a removal: the marks go, the panel and the window are read again."""
+        """After a copy, a removal or a tag: the marks go, the panel and the view Builds (its window or its tab) are
+        read again."""
         self.marked_builds = set()
         self.notify(text)
         self.refresh_panels()
-        screen = next((s for s in self.screen_stack if isinstance(s, builds.BuildsScreen)), None)
-        if screen is not None:
+        view = self._builds_view()
+        if view is not None:
             try:
-                screen.reload(self._builds_data(self.ctx))
+                view.reload(self._builds_data(self.ctx))
             except FamiliarError as e:
                 self._tell("builds", e)
+
+    def _builds_view(self):
+        """The view Builds open now, in its window or in its tab, or None."""
+        found = next((t.view for t in self.tabs if isinstance(t.view, builds.BuildsView)), None)
+        screen = next((s for s in self.screen_stack if isinstance(s, builds.BuildsScreen)), None)
+        return found or (screen.view_widget if screen is not None else None)
 
     # --- the window Builds -------------------------------------------------------------------------------------------
 
@@ -254,8 +264,9 @@ class Builds:
                 "archive-builds": actions.act_archive.list_all(ctx, archived=True),
                 "archive-runs": actions.act_archive.list_runs(ctx, archived=True)}
 
-    def action_builds(self):
-        """The builds and the runs of current and of the archive, a tab each."""
+    async def action_builds(self):
+        """The builds and the runs of current and of the archive, a tab each; in a window, or in a tab of its own
+        ([tui] views_in_tab)."""
         ctx = self.ctx
         try:
             data = self._builds_data(ctx)
@@ -266,7 +277,11 @@ class Builds:
         for board, role in profiles.roles(ctx.profile).items():
             boards.setdefault(role, []).append(board)
         title = f"builds of {actions.act_history.project_name(ctx)}"
-        self.push_screen(builds.BuildsScreen(title, data, boards, self._build_opened, self._act_on_builds))
+
+        def view():
+            return builds.BuildsView(title, data, boards, self._build_opened, self._act_on_builds)
+
+        await self.open_view("builds", view(), lambda: builds.BuildsScreen(view()))
 
     def _build_opened(self, kind, row):
         """What a build or a run holds, in a window over the list; its button shows a log."""

@@ -106,6 +106,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
         self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
         self.outputs_in_tabs = ctx.outputs == "tabs"  # a new output in a tab for each command ([tui] outputs)
+        self.views_in_tab = ctx.views_in_tab  # the views that open in a tab of their own ([tui] views_in_tab)
         self.kept_builds, self.builds_error = [], None  # the builds of current (actions.act_archive.list_all)
         self.marked_builds = set()  # the folders of the builds marked in the panel Builds (Space)
         self.board_builds = {}  # board -> the IDs of its builds (actions.act_history.builds_of), while the same

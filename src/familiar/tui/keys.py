@@ -84,7 +84,8 @@ KEYS = (  # a tab for each
                 "menu View, Rename the tab)"),
           ("z", "zoom: the tile chosen in the whole window, again z: back; the other actions go on, the keys "
                 "of the panels (r, d, m, a, ...) do nothing meanwhile"),
-          ("x", "close the tile chosen (not while it runs); a tab goes with its last one"),
+          ("x", "close the tile chosen (not while it runs); a tab goes with its last one. On a tab with a view "
+                "(Builds, the history): the view and its tab"),
           ("X", "close every tile of the tab that ended (Shift+x)")),
     _keys("Windows",
           ("Up, Down", "scroll what does not fit (PageUp, PageDown: ten lines)"),
@@ -97,5 +98,8 @@ KEYS = (  # a tab for each
                 "Enter: back to the list. Left, Right: current and the archive, the builds and the runs; Enter: what "
                 "one holds, and its log (the last 500 lines)"),
           ("Enter", "close it; on a device of the project: its parts and its wiring"),
-          ("Esc", "close it")),
+          ("Esc", "close it"),
+          ("Space", "Builds and the history: on the box always open in a new tab, from now on they open in a tab of "
+                    "their own, not in a window (config.toml: [tui] views_in_tab); b and the history go to that tab "
+                    "again; from the window of a board the history is always a window")),
 )

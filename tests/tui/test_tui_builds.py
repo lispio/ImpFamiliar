@@ -11,15 +11,18 @@ pytest.importorskip("textual")
 from textual.content import Content  # noqa: E402
 from textual.widgets import Checkbox, Input, OptionList, TabbedContent  # noqa: E402
 
+from familiar import actions  # noqa: E402
 from familiar.archive import store, transfer  # noqa: E402
 from familiar.boards import inventory, ports, usb  # noqa: E402
 from familiar.cli.main import main  # noqa: E402
 from familiar.config import profiles  # noqa: E402
 from familiar.history import board_history  # noqa: E402
-from familiar.tui.dialogs.builds import BuildsScreen, DetailsScreen, LogScreen, RemoveScreen, TagScreen  # noqa: E402
+from familiar.tui.dialogs.builds import (BuildsScreen, BuildsView, DetailsScreen, LogScreen,  # noqa: E402
+                                         RemoveScreen, TagScreen)
 from familiar.tui.dialogs.common import OptionsScreen, PipelineOptionsScreen  # noqa: E402
 from familiar.tui.panels import BoardsPanel, Panel  # noqa: E402
-from familiar.tui.ui import ChooseScreen  # noqa: E402
+from familiar.tui.ui import ChooseScreen, ConfirmScreen  # noqa: E402
+from familiar.utils import context  # noqa: E402
 
 from tui_helpers import drive, ended, from_menu, to_pipelines, until  # noqa: E402
 
@@ -616,3 +619,47 @@ def test_big_r_with_a_control_character_in_the_tag_runs_nothing(open_ctx, kept):
 
     drive(open_ctx(), scenario)
     assert store.builds(where) == before
+
+
+def test_the_box_of_the_window_keeps_builds_in_a_tab_and_b_goes_there_again(open_ctx, kept):
+    async def scenario(app, pilot):
+        await open_builds(app, pilot)
+        app.screen.query_one("#in-tab", Checkbox).value = True
+        await until(pilot, lambda: app.views_in_tab == ("builds",))
+        assert 'views_in_tab = ["builds"]' in context.user_file().read_text()
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, BuildsScreen))
+        await pilot.press("b")
+        await until(pilot, lambda: isinstance(app.tab.view, BuildsView))
+        view = app.tab.view
+        assert app.tab.name == "builds of Lab" and len(app.screen_stack) == 1 and view.query_one("#in-tab").value
+        await pilot.press("right")  # its keys work in the tab
+        await until(pilot, lambda: view.query_one(TabbedContent).active == "current-runs")
+        await pilot.press("0")
+        await until(pilot, lambda: app.tab is app.tabs[0])
+        await pilot.press("b")  # the same tab, not one more
+        await until(pilot, lambda: isinstance(app.tab.view, BuildsView))
+        assert len(app.tabs) == 2
+        await pilot.press("x")
+        await until(pilot, lambda: len(app.tabs) == 1 and app.tab is app.tabs[0])
+
+    drive(open_ctx(), scenario)
+
+
+def test_a_copy_in_the_tab_of_builds_reads_it_again_and_q_asks_first(open_ctx, kept):
+    actions.act_config.set_view_in_tab(open_ctx(), "builds", True, ())
+
+    async def scenario(app, pilot):
+        await pilot.press("b")
+        await until(pilot, lambda: isinstance(app.tab.view, BuildsView))
+        view = app.tab.view
+        await pilot.pause()
+        await pilot.press("down", "a")  # broken
+        await until(pilot, lambda: "copied 1 build(s) to the archive, 0.0 MiB" in app.notified)
+        await until(pilot, lambda: str(view.query_one(TabbedContent).get_tab("archive-builds").label)
+                    == "Archive builds (2)")
+        await pilot.press("q")
+        await until(pilot, lambda: isinstance(app.screen, ConfirmScreen))
+        assert app.screen.question == "1 view(s) open in a tab (builds of Lab). Quit?"
+
+    drive(open_ctx(), scenario)

@@ -8,7 +8,7 @@ highlighted build, f flashes it: the app does it."""
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.content import Content
-from textual.widgets import Button, Checkbox, Input, OptionList, Static, TabbedContent, TabPane
+from textual.widgets import Button, Checkbox, Input, OptionList, Static, TabbedContent, TabPane, Tabs
 from textual.widgets.option_list import Option
 
 from ... import actions
@@ -16,6 +16,7 @@ from ...project import fill, pipeline
 from ..info import Drawing, InfoScreen, Row, Section
 from ..panels import SECTION, Panel
 from ..ui import ConfirmScreen
+from ..view import View
 from .common import Dialog
 
 # the tabs of the panel Builds (B: the next one): every build of current, those of their own, those of runs
@@ -243,46 +244,54 @@ def run_sections(row, found, logs):
     ]
 
 
-class BuildsScreen(InfoScreen):
+class BuildsView(View):
     """The builds and the runs of current and of the archive, a tab each, as archive list shows them. / goes to the
     search: it leaves the rows with that text (an ID, a role, the name of a board of the role, a variant, a tag, a
     pipeline) in every tab; only failed: the ones that did not end ok. Up and Down choose a row, Left and Right the
     tab; Enter or a click calls opened(kind, row). Space marks a row of a tab; a and Delete call act("copy" or
     "remove", kind, rows): the marked rows of the tab shown, none: the highlighted one; t and f call act("tag" or
-    "flash", kind, [the highlighted row]). data: {kind: rows}; boards: {role: [the boards that have it]}."""
+    "flash", kind, [the highlighted row]). data: {kind: rows}; boards: {role: [the boards that have it]}. In its
+    window (BuildsScreen) or in a tab of its own."""
 
     BINDINGS = [("slash", "search", "Search"), Binding("space", "mark", "Mark"), ("a", "copy", "Copy to the archive"),
-                ("delete", "remove", "Remove"), ("t", "tag", "Tag"), ("f", "flash", "Flash")]
+                ("delete", "remove", "Remove"), ("t", "tag", "Tag"), ("f", "flash", "Flash"),
+                ("up", "scroll(-1)", "Up"), ("down", "scroll(1)", "Down"), ("pageup", "scroll(-10)", "Page up"),
+                ("pagedown", "scroll(10)", "Page down"), ("left", "sideways(-1)", "Tab before"),
+                ("right", "sideways(1)", "Next tab")]
     DEFAULT_CSS = """
-    BuildsScreen > Vertical { width: 130; }
-    BuildsScreen OptionList { border: none; padding: 0; background: $surface; }
-    BuildsScreen .filters { height: auto; }
-    BuildsScreen Input { width: 1fr; }
+    BuildsView OptionList { border: none; padding: 0; background: $surface; }
+    BuildsView .filters { height: auto; }
+    BuildsView Input { width: 1fr; }
+    BuildsView TabbedContent, BuildsView ContentSwitcher, BuildsView TabPane { height: auto; }
+    BuildsView.in-tab TabbedContent, BuildsView.in-tab ContentSwitcher, BuildsView.in-tab TabPane { height: 1fr; }
+    BuildsView.in-tab OptionList { height: 1fr; }
     """
-    FRAME = InfoScreen.FRAME + 3  # the search
-    FIRST = "#current-builds-list"
 
     def __init__(self, title, data, boards, opened, act):
-        super().__init__(title, ())
-        self.tabs = True
+        super().__init__("builds", title)
         self.data, self.boards, self.opened, self.act = data, boards, opened, act
         self.shown = {kind: list(data[kind]) for kind, _ in KINDS}
         self.marked = {kind: set() for kind, _ in KINDS}  # the folders of the marked rows of each tab
 
     def compose(self):
-        with Vertical():
-            yield Static(self.title_text, classes="title", markup=False)
-            with Horizontal(classes="filters"):
-                yield Input(placeholder="/ search: an ID, a role, a board, a variant, a tag, a pipeline", id="search")
-                yield Checkbox("only failed", id="failed")
-            with TabbedContent():
-                for kind, label in KINDS:
-                    with TabPane(label, id=kind):
-                        yield OptionList(id=f"{kind}-list")
-            yield Horizontal(Button("Close", id="close"), classes="buttons")
+        yield Static(self.title_text, classes="title", markup=False)
+        with Horizontal(classes="filters"):
+            yield Input(placeholder="/ search: an ID, a role, a board, a variant, a tag, a pipeline", id="search")
+            yield Checkbox("only failed", id="failed")
+        with TabbedContent():
+            for kind, label in KINDS:
+                with TabPane(label, id=kind):
+                    yield OptionList(id=f"{kind}-list")
+        yield self.in_tab_box()
+        yield self.close_button()
 
-    def on_mount(self):  # the one of InfoScreen is called too: the focus
+    def on_mount(self):
+        for tabs in self.query(Tabs):
+            tabs.can_focus = False  # Left and Right work from the lists
         self.show()
+
+    def focus_first(self):
+        self._list().focus()
 
     def show(self, keep=False):
         """The rows that the search and only failed leave; the titles of the tabs say how many. keep: the highlighted
@@ -310,7 +319,7 @@ class BuildsScreen(InfoScreen):
         return (MARK if str(rows[index]["path"]) in self.marked[kind] else "  ") + line
 
     def reload(self, data):
-        """The data read again, after a copy or a removal: the marks go."""
+        """The data read again, after a copy, a removal or a tag: the marks go."""
         self.data = data
         self.marked = {kind: set() for kind, _ in KINDS}
         self.show(keep=True)
@@ -356,8 +365,9 @@ class BuildsScreen(InfoScreen):
     def on_input_changed(self, event):
         self.show()
 
-    def on_checkbox_changed(self, event):
-        self.show()
+    def on_checkbox_changed(self, event):  # the one of View is called too: always open in a new tab
+        if event.checkbox.id == "failed":
+            self.show()
 
     def on_input_submitted(self, event):
         self._list().focus()
@@ -366,14 +376,8 @@ class BuildsScreen(InfoScreen):
         self.query_one("#search", Input).focus()
 
     def on_tabbed_content_tab_activated(self, event):
-        if not isinstance(self.focused, Input):
+        if not isinstance(self.screen.focused, Input):
             self._list().focus()
-
-    def fit(self, height):
-        super().fit(height)
-        most = max(len(lines(kind, self.data[kind])) for kind, _ in KINDS)
-        for shown in self.query(OptionList):  # the same height for every tab, also while the search leaves fewer
-            shown.styles.height = max(3, min(most, shown.styles.max_height.value))
 
     def _list(self):
         return self.query_one(f"#{self.query_one(TabbedContent).active}-list", OptionList)
@@ -383,10 +387,42 @@ class BuildsScreen(InfoScreen):
         if shown.highlighted is not None:
             shown.highlighted = min(max(shown.highlighted + lines, 0), shown.option_count - 1)
 
+    def action_sideways(self, step):
+        for tabs in self.query(Tabs):
+            tabs.action_next_tab() if step > 0 else tabs.action_previous_tab()
+
     def on_option_list_option_selected(self, event):
-        if self.is_active:  # a double click comes twice: one window
+        if self.screen.is_active:  # a double click comes twice: one window
             kind = event.option_list.id.removesuffix("-list")
             self.opened(kind, self.shown[kind][int(event.option.id)])
+
+
+class BuildsScreen(InfoScreen):
+    """The window of BuildsView (its keys and its parts are there); view: the BuildsView."""
+
+    DEFAULT_CSS = """
+    BuildsScreen > Vertical { width: 130; }
+    """
+    FRAME = InfoScreen.FRAME + 3 + InfoScreen.IN_TAB  # the search, the box always open in a new tab
+    FIRST = "#current-builds-list"
+
+    def __init__(self, view):
+        super().__init__(view.title_text, ())
+        self.tabs = True
+        self.view_widget = view
+
+    def compose(self):
+        with Vertical():
+            yield self.view_widget
+
+    def reload(self, data):
+        self.view_widget.reload(data)
+
+    def fit(self, height):
+        super().fit(height)
+        most = max(len(lines(kind, self.view_widget.data[kind])) for kind, _ in KINDS)
+        for shown in self.query(OptionList):  # the same height for every tab, also while the search leaves fewer
+            shown.styles.height = max(3, min(most, shown.styles.max_height.value))
 
 
 class DetailsScreen(InfoScreen):

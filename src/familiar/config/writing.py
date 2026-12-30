@@ -38,7 +38,8 @@ def _changed(text, table, key, value):
     lines = text.splitlines(keepends=True)
     number = find_line(text, table, key)
     if number:
-        m = re.fullmatch(r"""(\s*\w+\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*')(.*)""", lines[number - 1], re.DOTALL)
+        m = re.fullmatch(r"""(\s*\w+\s*=\s*)("(?:[^"\\]|\\.)*"|'[^']*'|\[[^\]\n]*\])(.*)""", lines[number - 1],
+                         re.DOTALL)  # a string, or a list in one line
         if value is None:
             del lines[number - 1]
         elif m:
@@ -55,8 +56,9 @@ def _changed(text, table, key, value):
 
 
 def set_value(path, kind, table, key, value):
-    """Set a string in a file the user writes (value None: take the key away). All the rest of the file stays, the
-    comments too: one line changes. When the result would not say exactly that, nothing is written: ConfigError."""
+    """Set a string, or a list of them, in a file the user writes (value None: take the key away). All the rest of the
+    file stays, the comments too: one line changes. When the result would not say exactly that, nothing is written:
+    ConfigError."""
     path = Path(path)
     try:
         text = path.read_bytes().decode() if path.exists() else f'[familiar]\nformat = "{FORMAT_TEXT}"\n'

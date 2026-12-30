@@ -4,8 +4,9 @@
 from ... import actions
 from ...common.errors import FamiliarError
 from ..dialogs.board import (BoardScreen, ExtraRolesScreen, NoteScreen, RenameScreen, RoleScreen, board_sections,
-                             history_screen)
+                             history_parts, history_screen)
 from ..info import InfoScreen
+from ..view import InfoView
 from ..panels import BoardsPanel, Panel, board_key, command_sections, is_port, script_details, script_path
 from ..pipeline import pipeline_sections
 
@@ -125,6 +126,8 @@ class Details:
         self._history(None)
 
     def _history(self, name):
+        """The history, in a window, or in a tab of its own ([tui] views_in_tab; from the window of a board: always a
+        window)."""
         try:
             events = actions.act_history.show(self.ctx, name, last=None)
             runs = (actions.act_pipeline_history.show(self.ctx, last=None)
@@ -132,7 +135,10 @@ class Details:
         except FamiliarError as e:
             self._tell("board history", e)
             return
-        self.push_screen(history_screen(events, actions.act_history.project_name(self.ctx), name, runs))
+        project = actions.act_history.project_name(self.ctx)
+        title, body, end = history_parts(events, project, name, runs)
+        self.call_later(self.open_view, "history", InfoView("history", title, body, end, tabs=True),
+                        lambda: history_screen(events, project, name, runs))
 
     def _roles(self):
         """The roles defined, of the project and of the profile, {name: what it means}; empty: any name."""
