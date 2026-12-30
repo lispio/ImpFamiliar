@@ -121,8 +121,8 @@ In the TUI:
 - After the start of the TUI the panel Commands has the focus.
 - `familiar config check` shows the file of the pipelines and the folders `save` and `history`; `familiar config trust`
   asks about the file of the pipelines too.
-- A board with several ports is one entry in `board list` (also with `--json`), not one for each port. When none of them is
-  set for the monitor, familiar asks which one.
+- A board with several ports is one entry in `board list` (also with `--json`), not one for each port. When none of them
+  is set for the monitor, familiar asks which one.
 - The panel Boards has other columns: name, role, port, last run, note, type.
 - `q` in the TUI also asks while a tile is open, or a view in a tab: what they show goes when familiar closes.
 - `R` on a pipeline in the TUI opens its options, no longer only a message.

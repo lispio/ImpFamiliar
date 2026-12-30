@@ -984,9 +984,9 @@ Każda ścieżka pochodzi z ostatniego miejsca, które ją podaje:
    logs=/media/card run check-card`.
 
 Nazwy: małe litery, cyfry i `_`, nie nazwa innej wartości (`project`, `workdir`, `cpus`, `cpus_half`, `port`,
-`board`, `role`, `probe`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil). `familiar config check`
-pokazuje każdą ścieżkę i to, skąd się wzięła. Katalog buildów, który jest `/` albo zawiera twój katalog domowy,
-jest odrzucany.
+`board`, `role`, `probe`). Polecenie może używać tylko ścieżek, które podaje projekt (albo profil).
+`familiar config check` pokazuje każdą ścieżkę i to, skąd się wzięła. Katalog buildów, który jest `/` albo zawiera twój
+katalog domowy, jest odrzucany.
 
 ### Argumenty po `--`
 
@@ -1223,7 +1223,9 @@ familiar archive info
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
+#    config/ {builds}/{board.name}/zephyr/zephyr.dts
 #    config/ {builds}/{board.name}/build_info.yml
+#    config/ {builds}/{board.name}/zephyr/runners.yaml
 #  flash from the archive (familiar archive flash ID|latest COMMAND):
 #    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
 #    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
@@ -1232,6 +1234,8 @@ familiar archive info
 #    nrf52840/nrf52840  3  12.4 MiB
 #  builds in the archive: 1
 #    nrf52840/nrf52840  1  4.1 MiB
+#  runs of pipelines in current: 0 (the last 25 of each pipeline, with their builds; the oldest go)
+#  runs of pipelines in the archive: 0
 ```
 
 Plik i linia to miejsce, w którym polecenie jest zapisane; przy katalogu ustawionym przez ciebie linia w `config.toml`:
@@ -2571,6 +2575,11 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `no build in current fits 'X'` | Żaden build jego wariantów w current nie ma jego pliku (`latest` bez `--tag` dotyczy tylko current): zbuduj jeden albo podaj ID buildu z archiwum (`familiar archive list --archived`). |
 | `no build ID in current or in the archive` | Zobacz `familiar archive list` i `familiar archive list --archived`. |
 | `--tag is for a command that keeps its build` | Daj poleceniu `archive_flash` albo `archive_info` albo uruchom je bez `--tag`. |
+| `--for is for a command that keeps its build` | Daj poleceniu `archive_flash` albo `archive_info` albo uruchom je bez `--for`. |
+| `command 'X' works on a board: its build is of the board it runs on; give that one with --board` | `--for` jest dla polecenia, które nie działa na płytce; to dostaje płytkę przez `--board`. |
+| `no board 'x' in the collection; see: familiar board list` | Podaj w `--for` nazwę płytki z twojej kolekcji. |
+| `The build X is for R, the board B is ...` (`--for`) | To tylko ostrzeżenie, decydujesz ty. Rolę płytce daje: `familiar board role B R`. |
+| `WARNING: the copy takes X MiB, the disk of the archive has Y GiB free: it may stop half way` | Zwolnij miejsce na dysku albo trzymaj archiwum na innym: `familiar config path archive FOLDER`. |
 | `a tag cannot hold a control character (U+…)` | Zapisz tag bez tego znaku. |
 | `WARNING: the tag 'X' is not a name git takes for a tag (...)` | To tylko ostrzeżenie. Jeśli tag ma zostać tagiem gita, zmień go: `familiar archive tag ID TAG`. |
 | `no build tagged T in current or in the archive fits 'X'` | Zobacz `familiar archive list --tag T`, także z `--archived`. |

@@ -93,8 +93,8 @@ The same boards, commands and pipelines are in the TUI (`familiar tui`), where s
 - **Pipelines:** steps one after another or at once, with a history of how each run ended.
 - **Builds kept:** the files to flash and what a build was made from, with a tag if you like; the last ones in
   current, those you keep for good in the archive, and one of them flashed again later, also from the TUI.
-- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports, two
-  cables or no serial port is still one board.
+- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports,
+  two cables or no serial port is still one board.
 - **A monitor that waits:** it can go on when the board is back, in the same file.
 - **What is what:** the card of the project, the library of boards and modules, the history of each board.
 - **Nothing interrupts a board without your yes:** a flash, a restart, reading the identifier.

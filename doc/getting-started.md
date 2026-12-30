@@ -928,8 +928,8 @@ familiar run nrf-flash
   `--interrupts`.
 - The file has changed, so familiar asks about [trust](#trust) before the next run.
 - **Warnings**, and the command is written all the same: a port written as it is (`/dev/ttyACM3` may be another board
-  next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a question
-  before it runs.
+  next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a
+  question before it runs.
 
 Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand, and so is every change of
 a command that is there. In the TUI: [New command](#a-new-command-in-the-tui).
@@ -1219,7 +1219,9 @@ familiar archive info
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
+#    config/ {builds}/{board.name}/zephyr/zephyr.dts
 #    config/ {builds}/{board.name}/build_info.yml
+#    config/ {builds}/{board.name}/zephyr/runners.yaml
 #  flash from the archive (familiar archive flash ID|latest COMMAND):
 #    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
 #    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
@@ -1228,6 +1230,8 @@ familiar archive info
 #    nrf52840/nrf52840  3  12.4 MiB
 #  builds in the archive: 1
 #    nrf52840/nrf52840  1  4.1 MiB
+#  runs of pipelines in current: 0 (the last 25 of each pipeline, with their builds; the oldest go)
+#  runs of pipelines in the archive: 0
 ```
 
 The file and line are where the command is written; for a folder you set, the line in `config.toml`:
@@ -1776,8 +1780,8 @@ familiar board monitor --board nordic-1 --port 00        # another one, this tim
 ```
 
 `monitor_port = "04"` in the [board type](#board-types) says it for every board of the type; what you set for a board goes
-first. When nothing is set, familiar asks which port. When the port that is set is not there, it says so, and never takes
-another one instead. The same port is `{port}` in a command.
+first. When nothing is set, familiar asks which port. When the port that is set is not there, it says so, and never
+takes another one instead. The same port is `{port}` in a command.
 
 **A second cable, or a USB-UART adapter.** For the computer it is a separate device. Link it with the board once:
 
@@ -1960,8 +1964,8 @@ asks, and gives the command `{port}` or `{probe}`.
   says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers
   to stop it, after your yes; its saved output stays. Within the TUI a monitor is not stopped: it gives the port to the
   command and goes on after it ([the monitor](#the-monitor)).
-- **A command that does not say which board.** When it uses no value of the board and another board of the same USB maker
-  is connected, familiar warns that the tool may take that one.
+- **A command that does not say which board.** When it uses no value of the board and another board of the same USB
+  maker is connected, familiar warns that the tool may take that one.
 
 ### Boards of other makers with Zephyr
 
@@ -2129,8 +2133,8 @@ shows the details.
 - **Boards**, on the left: name, role, port, the last run, the start of the note and type, in sections: connected, busy,
   unknown, not connected. Next to the port of a busy board is what uses it: `ttyACM0  picocom` is another program,
   `ttyACM0  monitor here` an action of this TUI. A board with several ports or linked devices has an arrow, `▸`: Right
-  or a click on it opens a row for each port, Left closes them. `(3)` after the name is the number of ports, `(1/2)` says
-  that one of its two devices is not connected.
+  or a click on it opens a row for each port, Left closes them. `(3)` after the name is the number of ports, `(1/2)`
+  says that one of its two devices is not connected.
 - **Builds**, under Boards: the builds of current, in All, Single and Pipelines (`B`)
   ([builds in the TUI](#builds-in-the-tui)).
 - **On the right one of three**, changed with `c` or a click on its title:
@@ -2300,9 +2304,9 @@ Project → New command, or New command in the details of a board (then it start
    a flash to `flash`.
 2. Choose `build`, `flash` or `other`. A flash has one more field: what happens to the board. familiar shows it and asks
    before each run.
-3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which folder
-   it will run. **Insert {port}** and **Insert {probe}** put the value of the board at the cursor: the port for esptool,
-   the number of the programmer for J-Link and ST-Link.
+3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which
+   folder it will run. **Insert {port}** and **Insert {probe}** put the value of the board at the cursor: the port for
+   esptool, the number of the programmer for J-Link and ST-Link.
 4. **Save** checks it, shows what would be written, with the warnings, and asks. At an error the window stays, with all
    that is in it.
 
@@ -2533,8 +2537,8 @@ Error messages go to stderr as one line starting with `familiar:`.
 - With `--json` the output of the programs goes to stderr, so stdout has only the result. Error messages are not JSON:
   look at the exit code.
 - The times in the results are in UTC (`2026-12-15T12:50:41+00:00`); the lists for people show the time of the computer.
-- `board list` gives a row for every board. `port` is the one for the monitor, or the first when that is not known; for a
-  board without a serial port it is its place, `usb:3-6.2`. `ports` are all its serial ports, each with `port`,
+- `board list` gives a row for every board. `port` is the one for the monitor, or the first when that is not known; for
+  a board without a serial port it is its place, `usb:3-6.2`. `ports` are all its serial ports, each with `port`,
   `interface` (its number), `name`, `monitor` and `in_use`. `links` are its linked devices (`name`, `connected`), and
   `main_connected` says whether its main USB device is there.
 - `command create` gives the `text` of the entry, whether it was `written`, and the `warnings`.
@@ -2566,6 +2570,11 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `no build in current fits 'X'` | No build of its variants in current holds its file (`latest` without `--tag` is only of current): build one, or give the ID of one in the archive (`familiar archive list --archived`). |
 | `no build ID in current or in the archive` | See `familiar archive list` and `familiar archive list --archived`. |
 | `--tag is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--tag`. |
+| `--for is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--for`. |
+| `command 'X' works on a board: its build is of the board it runs on; give that one with --board` | `--for` is for a command that works on no board; this one takes the board with `--board`. |
+| `no board 'x' in the collection; see: familiar board list` | Give `--for` the name of a board of your collection. |
+| `The build X is for R, the board B is ...` (`--for`) | Only a warning, you decide. To give the board the role: `familiar board role B R`. |
+| `WARNING: the copy takes X MiB, the disk of the archive has Y GiB free: it may stop half way` | Make space on the disk, or keep the archive on another one: `familiar config path archive FOLDER`. |
 | `a tag cannot hold a control character (U+…)` | Write the tag without it. |
 | `WARNING: the tag 'X' is not a name git takes for a tag (...)` | Only a warning. If the tag is to become a git tag, change it: `familiar archive tag ID TAG`. |
 | `no build tagged T in current or in the archive fits 'X'` | See `familiar archive list --tag T`, and with `--archived`. |
