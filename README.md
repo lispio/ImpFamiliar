@@ -148,8 +148,8 @@ Every command, option and file: [the whole guide](doc/getting-started.md).
 
 ## Status
 
-0.0.3, released 2026-12-10: the command line and the TUI, with roles of your own and extra roles of a board, and
-Twister in the example ([changelog](CHANGELOG.md)). Linux only. The boards it
+0.1.0, released 2026-12-31: the command line and the TUI, with the archive of the builds and their tags, and
+commands and pipelines changed or taken away in both ([changelog](CHANGELOG.md)). Linux only. The boards it
 has been checked with: [tested boards](doc/tested-boards.md).
 
 ## License

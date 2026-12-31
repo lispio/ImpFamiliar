@@ -110,7 +110,7 @@ pip install -e "ImpFamiliar[dev,tui]"    # [tui]: także TUI
 gdy środowisko jest aktywne (`source ~/src/.venv/bin/activate`), albo jako `~/src/.venv/bin/familiar`. Działa też
 `python -m familiar`.
 
-Tylko do używania familiar, bez pracy nad jego kodem: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.3`
+Tylko do używania familiar, bez pracy nad jego kodem: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.1.0`
 (pipx tworzy własne środowisko); dla TUI potem `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. Jak działa jedno uruchomienie
@@ -137,7 +137,7 @@ Podaje się je **przed** poleceniem: `familiar --profile lab config check`, a ni
 | Opcja | Co robi |
 |---|---|
 | `--help`, `-h` | Pomoc. Także po poleceniu albo grupie: `familiar profile --help`, `familiar profile create -h`. |
-| `--version` | Wypisuje `familiar 0.0.3`. |
+| `--version` | Wypisuje `familiar 0.1.0`. |
 | `--profile NAZWA` | Używa tego profilu tylko w tym uruchomieniu. Profil musi istnieć. |
 | `--config PLIK` | Plik konfiguracji projektu w tym uruchomieniu, o dowolnej nazwie. Musi istnieć i być poprawną konfiguracją. |
 | `--path NAZWA=KATALOG` | Ścieżka tylko w tym uruchomieniu, ważniejsza od projektu i profilu, np. `--path logs=/media/card` ([ścieżki](#ścieżki)). `KATALOG` względem bieżącego katalogu. Można podać kilka razy. |
@@ -396,7 +396,7 @@ Buildy zachowane przez polecenia z `archive_flash` albo `archive_info` oraz uruc
 
 | Polecenie | Co robi |
 |---|---|
-| `archive info` | Katalog archiwum i skąd się wziął, wolne miejsce na jego dysku (w GiB; w JSON `free`, w bajtach), katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:88`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
+| `archive info` | Katalog archiwum i skąd się wziął, wolne miejsce na jego dysku (w GiB; w JSON `free`, w bajtach), katalogi projektu, current i archiwum z ich rozmiarem, limit current, polecenia, które zachowują swoje buildy, z ich plikami, polecenia, które wgrywają z archiwum, wzorce `[archive] keep`; każde polecenie, wzorce, a katalog ustawiony przez ciebie też, z plikiem i linią, w której jest zapisany (`familiar.toml:94`); buildy w current i w archiwum według roli i wariantu oraz uruchomienia każdego pipeline'u. |
 | `archive list [--archived] [--tag TAG] [--runs]` | Buildy w current albo w archiwum według roli i wariantu, od najnowszego: ID, polecenie, wynik, tag, rozmiar, to, czy druga część ma kopię, i uruchomienie przy buildzie z uruchomienia; `--tag`: tylko buildy z tym tagiem; `--runs`: uruchomienia pipeline'ów, według pipeline'u. |
 | `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Kopiuje buildy albo uruchomienia z current do archiwum, gdzie zostają, dopóki ich nie usuniesz ([build zachowany na stałe](#build-zachowany-na-stałe)); `--tag`: każdy build i każde uruchomienie z current z tym tagiem; `--dry-run`: pokazuje, co by skopiował, niczego nie kopiuje; `--yes`: „tak” na ostrzeżenie o kopii w current, która nie jest zachowanym plikiem. |
 | `archive remove ID... [--archived] [--dry-run] [--yes]` | Usuwa buildy albo uruchomienia z current albo z archiwum; kopia w drugiej części zostaje. Najpierw pyta; `--yes`: bez pytania, ostrzeżenia i tak są pokazywane; `--dry-run`: pokazuje, co by usunął, niczego nie usuwa. |
@@ -2655,7 +2655,7 @@ Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektór
 pojawia się w logu innego.
 
 ```text
-2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.3, run, profile lab (chosen by project folder)
+2026-12-06T18:02:11+01:00 INFO start: familiar 0.1.0, run, profile lab (chosen by project folder)
 2026-12-06T18:02:11+01:00 INFO project configuration: familiar.toml
 2026-12-06T18:02:14+01:00 INFO configuration trusted: familiar.toml
 2026-12-06T18:02:14+01:00 INFO run: build big (1 step)
