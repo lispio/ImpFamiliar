@@ -110,7 +110,7 @@ pip install -e "ImpFamiliar[dev,tui]"    # [tui]: also the TUI
 the environment is active (`source ~/src/.venv/bin/activate`), or as `~/src/.venv/bin/familiar`.
 `python -m familiar` works too.
 
-Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.0.3`
+Only to use familiar, without working on its code: `pipx install git+https://github.com/lispio/ImpFamiliar@v0.1.0`
 (pipx makes its own environment); for the TUI then `pipx inject imp-familiar "textual>=8.2,<9"`.
 
 ## 3. How a run works
@@ -136,7 +136,7 @@ They go **before** the command: `familiar --profile lab config check`, not `fami
 | Option | What it does |
 |---|---|
 | `--help`, `-h` | Help. Also after a command or a group: `familiar profile --help`, `familiar profile create -h`. |
-| `--version` | Prints `familiar 0.0.3`. |
+| `--version` | Prints `familiar 0.1.0`. |
 | `--profile NAME` | Uses this profile for this run only. The profile must exist. |
 | `--config FILE` | The project configuration file for this run, with any name. It must exist and be a valid configuration. |
 | `--path NAME=DIR` | A path for this run only, over the project and the profile, e.g. `--path logs=/media/card` ([paths](#paths)). `DIR` is relative to the current folder. May be given several times. |
@@ -396,7 +396,7 @@ archive](#keeping-the-builds-the-archive), [the runs of a pipeline](#the-runs-of
 
 | Command | What it does |
 |---|---|
-| `archive info` | The folder of the archive and where it comes from, the free space on its disk (in GiB; `free` in JSON, in bytes), the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:88`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
+| `archive info` | The folder of the archive and where it comes from, the free space on its disk (in GiB; `free` in JSON, in bytes), the folders of the project, of current and of the archive with their size, the limit of current, the commands that keep their builds with their files, the commands that flash from the archive, the patterns of `[archive] keep`; each command, the patterns, and the folder when you set it, with the file and line it is written in (`familiar.toml:94`); the builds in current and in the archive by role and variant, and the runs of each pipeline. |
 | `archive list [--archived] [--tag TAG] [--runs]` | The builds in current, or in the archive, by role and variant, the newest first: ID, command, result, tag, size, whether the other has a copy, and the run of a build of a run; `--tag`: only the builds of that tag; `--runs`: the runs of the pipelines, by pipeline. |
 | `archive add ID...\|--tag TAG [--dry-run] [--yes]` | Copy builds or runs of current to the archive, where they stay until you remove them ([keeping a build for good](#keeping-a-build-for-good)); `--tag`: every build and run of current of that tag; `--dry-run`: shows what would be copied, copies nothing; `--yes`: says yes to the warning of a copy in current that is not the file kept. |
 | `archive remove ID... [--archived] [--dry-run] [--yes]` | Remove builds or runs from current, or from the archive; a copy in the other stays. Asks first; `--yes`: without asking, the warnings are shown all the same; `--dry-run`: shows what would go, removes nothing. |
@@ -2649,7 +2649,7 @@ The same core is under both, so the rules, questions and log are the same; some 
 shows up in the log of another.
 
 ```text
-2026-12-06T18:02:11+01:00 INFO start: familiar 0.0.3, run, profile lab (chosen by project folder)
+2026-12-06T18:02:11+01:00 INFO start: familiar 0.1.0, run, profile lab (chosen by project folder)
 2026-12-06T18:02:11+01:00 INFO project configuration: familiar.toml
 2026-12-06T18:02:14+01:00 INFO configuration trusted: familiar.toml
 2026-12-06T18:02:14+01:00 INFO run: build big (1 step)
