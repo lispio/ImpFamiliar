@@ -12,7 +12,7 @@ four tiles: a finished flash and a running monitor for each board](doc/media/tui
 
 <div align="center">
 
-[ImpFamiliar showcase](https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e)
+[ImpFamiliar showcase](https://github.com/user-attachments/assets/33b74c88-1084-4611-b569-2c5e2f8d9fdf)
 
 </div>
 
