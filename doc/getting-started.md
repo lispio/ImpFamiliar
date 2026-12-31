@@ -1441,7 +1441,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
   file.
 - `west flash` reads the build folder, so a command that flashes a kept build calls the tool itself. The
   `flash-*-file` commands of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) do it with esptool,
-  JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant.
+  JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant
+  ([without west](#flashing-without-west-j-link-and-openocd)).
 
 In the TUI: `f` in the panel or the window Builds ([builds in the TUI](#builds-in-the-tui)).
 
@@ -2051,6 +2052,71 @@ the board types, and a pipeline that builds, flashes and watches all of them. Wh
 modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`. Its flash commands
 have `tools` and its variants `programmer`: give your boards their tools with `familiar board tools`
 ([tools](#which-commands-fit-a-board-tools)).
+
+### Flashing without west: J-Link and OpenOCD
+
+`west flash` needs a build folder of Zephyr. A file from anywhere (another build system, a build of the archive) is
+flashed by the tool itself. familiar gives it the file and the board; the rest is the command line of the tool.
+
+```toml
+[paths]
+openocd = "/usr"                # where OpenOCD is: bin/openocd and share/openocd/scripts under it
+
+[[variants.app]]
+name = "nrf52840"
+device = "nRF52840_xxAA"        # what JLinkExe -device calls the chip
+programmer = "jlink"
+
+[[variants.app]]
+name = "stm32"
+device = "board/stm32f429discovery.cfg"   # a board file of OpenOCD
+programmer = "stlink"
+
+[[commands]]
+name = "flash-jlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["jlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["sh", "-c", '''s=$(mktemp --suffix=.jlink) && trap 'rm -f "$s"' EXIT &&
+printf 'ExitOnError 1\nr\nloadfile "%s"\nr\ng\nq\n' "$0" > "$s" &&
+JLinkExe -device "$1" -if SWD -speed 4000 -USB "$2" -autoconnect 1 -NoGui 1 -CommanderScript "$s"''',
+       "{file}", "{app.device}", "{probe}"]
+
+[[commands]]
+name = "flash-stlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["stlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["{openocd}/bin/openocd", "-s", "{openocd}/share/openocd/scripts", "-f", "{app.device}",
+       "-c", "adapter serial {probe}", "-c", "program {file} verify reset exit"]
+```
+
+```sh
+familiar run flash-stlink-file stm32 --dry-run
+#  in /home/you/src/lab (board: disco-1 (role stm32)):
+#    /usr/bin/openocd -s /usr/share/openocd/scripts -f board/stm32f429discovery.cfg -c 'adapter serial {probe}' -c 'program /home/you/src/lab/build/stm32/app.hex verify reset exit'
+```
+
+- **JLinkExe** reads its commands only from a file: the command writes a temporary one and removes it when it ends
+  (`trap`). The file holds only the path of the image; the number of the J-Link goes as `-USB {probe}`, so with
+  several connected each board gets its own image. `ExitOnError 1`: a step that fails ends JLinkExe with an error,
+  so familiar sees a failed run, not `ok`. With `--dry-run` this command shows its whole script, in quotes.
+- **OpenOCD** takes the programmer by `adapter serial {probe}`. `-f` is the board file of the variant; `program
+  {file} verify reset exit` flashes, checks and restarts. On a board where a running program makes connecting fail,
+  add `-c "reset_config srst_only srst_nogate connect_assert_srst"` before `program`
+  ([common problems](#13-common-problems)).
+- **`{file}`** is the file of `needs`, or with `familiar archive flash` its copy in the archive
+  ([flashing a kept build](#flashing-a-kept-build)). **`{probe}`** is the USB serial number of the board: familiar
+  shows `{probe}`, not the number.
+- `device` is a key of the variant like any other (`{app.device}`); `programmer` and `tools` tell you when a command
+  does not fit the board ([tools](#which-commands-fit-a-board-tools)).
+- The tools themselves (J-Link Software, OpenOCD, udev rules for the programmers) you install yourself; familiar runs
+  them, it does not bring them. [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) has both for its
+  boards, with the OpenOCD of the Zephyr SDK.
 
 ### Which commands fit a board: tools
 
@@ -2710,6 +2776,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `the main USB device of ... is not connected` | `{probe}` is the number of the programmer on the main device of the board: connect this cable. |
 | A board is in the list after its socket in a USB hub was switched off | Some hubs turn off only the power, not the data lines, and a board with a second cable stays on: take the cable out. |
 | `DP initialisation failed` (OpenOCD, STM32) | The running program makes connecting fail: hold the processor in reset meanwhile, as `flash-stlink` of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) does (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| A flash with JLinkExe ends `ok`, but the board has the old firmware | Without `ExitOnError 1` in its script JLinkExe ends with 0 also when a step fails: put it first, as in [without west](#flashing-without-west-j-link-and-openocd). |
 | `Failed to read memory` at the end of a flash (OpenOCD, STM32) | Seen on an STM32F429I-DISCO after a flash that worked: look at the exit code, 0 is a success. |
 | `... in the command needs a shell` (New command) | Put the character in single quotes, or write the command in the file, with `shell = true` ([adding a command](#adding-a-command)). |
 | `this name is used twice; nothing was written` | The project has a command with this name: give another one, or change that one in the file. |

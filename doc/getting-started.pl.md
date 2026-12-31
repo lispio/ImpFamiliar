@@ -1448,7 +1448,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
 - `{file}` w poleceniu bez `needs` albo w `output`, `needs`, `archive_flash` lub `archive_info` to błąd pliku.
 - `west flash` czyta katalog buildu, więc polecenie, które wgrywa zachowany build, wywołuje narzędzie samo. Polecenia
   `flash-*-file` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) robią to esptoolem, JLinkExe
-  i OpenOCD z Zephyr SDK, a to, czego potrzebuje każda płytka, jest w kluczu `device` jej wariantu.
+  i OpenOCD z Zephyr SDK, a to, czego potrzebuje każda płytka, jest w kluczu `device` jej wariantu
+  ([bez west](#wgrywanie-bez-west-j-link-i-openocd)).
 
 W TUI: `f` w panelu albo w oknie Builds ([buildy w TUI](#buildy-w-tui)).
 
@@ -2060,6 +2061,71 @@ każdego z trzech sposobów oraz `flash-*-file`, które wgrywają bez west, tak�
 i podgląda. Co trzeba najpierw zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego
 notatki: `familiar project --notes`. Jego polecenia wgrywania mają `tools`, a warianty `programmer`: daj swoim
 płytkom ich narzędzia przez `familiar board tools` ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)).
+
+### Wgrywanie bez west: J-Link i OpenOCD
+
+`west flash` potrzebuje katalogu buildu Zephyra. Plik skądkolwiek (z innego systemu budowania, build z archiwum)
+wgrywa samo narzędzie. familiar daje mu plik i płytkę; reszta to wiersz poleceń narzędzia.
+
+```toml
+[paths]
+openocd = "/usr"                # gdzie jest OpenOCD: pod nim bin/openocd i share/openocd/scripts
+
+[[variants.app]]
+name = "nrf52840"
+device = "nRF52840_xxAA"        # jak JLinkExe -device nazywa układ
+programmer = "jlink"
+
+[[variants.app]]
+name = "stm32"
+device = "board/stm32f429discovery.cfg"   # plik płytki OpenOCD
+programmer = "stlink"
+
+[[commands]]
+name = "flash-jlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["jlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["sh", "-c", '''s=$(mktemp --suffix=.jlink) && trap 'rm -f "$s"' EXIT &&
+printf 'ExitOnError 1\nr\nloadfile "%s"\nr\ng\nq\n' "$0" > "$s" &&
+JLinkExe -device "$1" -if SWD -speed 4000 -USB "$2" -autoconnect 1 -NoGui 1 -CommanderScript "$s"''',
+       "{file}", "{app.device}", "{probe}"]
+
+[[commands]]
+name = "flash-stlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["stlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["{openocd}/bin/openocd", "-s", "{openocd}/share/openocd/scripts", "-f", "{app.device}",
+       "-c", "adapter serial {probe}", "-c", "program {file} verify reset exit"]
+```
+
+```sh
+familiar run flash-stlink-file stm32 --dry-run
+#  in /home/you/src/lab (board: disco-1 (role stm32)):
+#    /usr/bin/openocd -s /usr/share/openocd/scripts -f board/stm32f429discovery.cfg -c 'adapter serial {probe}' -c 'program /home/you/src/lab/build/stm32/app.hex verify reset exit'
+```
+
+- **JLinkExe** czyta polecenia tylko z pliku: polecenie zapisuje tymczasowy i usuwa go na końcu (`trap`). Plik ma
+  tylko ścieżkę obrazu; numer J-Linka idzie jako `-USB {probe}`, więc przy kilku podłączonych każda płytka dostaje swój
+  obraz. `ExitOnError 1`: krok, który się nie uda, kończy JLinkExe błędem, więc familiar widzi nieudane uruchomienie,
+  a nie `ok`. Z `--dry-run` to polecenie pokazuje cały swój skrypt, w cudzysłowach.
+- **OpenOCD** wybiera programator przez `adapter serial {probe}`. `-f` to plik płytki z wariantu; `program {file}
+  verify reset exit` wgrywa, sprawdza i restartuje. Na płytce, na której działający program psuje połączenie, dodaj
+  `-c "reset_config srst_only srst_nogate connect_assert_srst"` przed `program`
+  ([typowe problemy](#13-typowe-problemy)).
+- **`{file}`** to plik z `needs`, a z `familiar archive flash` jego kopia w archiwum
+  ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). **`{probe}`** to numer seryjny USB płytki: familiar
+  pokazuje `{probe}`, a nie numer.
+- `device` to klucz wariantu jak każdy inny (`{app.device}`); `programmer` i `tools` mówią, gdy polecenie nie pasuje do
+  płytki ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)).
+- Same narzędzia (J-Link Software, OpenOCD, reguły udev dla programatorów) instalujesz osobno; familiar je uruchamia,
+  ale ich nie przynosi. [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ma oba dla swoich płytek, z
+  OpenOCD z Zephyr SDK.
 
 ### Które polecenia pasują do płytki: narzędzia
 
@@ -2715,6 +2781,7 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `the main USB device of ... is not connected` | `{probe}` to numer programatora na głównym urządzeniu płytki: podłącz ten kabel. |
 | Płytka jest na liście, choć jej gniazdo w hubie USB zostało wyłączone | Niektóre huby odcinają tylko zasilanie, bez linii danych, a płytka z drugim kablem działa dalej: wyjmij kabel. |
 | `DP initialisation failed` (OpenOCD, STM32) | Działający program przeszkadza w połączeniu: przytrzymaj wtedy procesor w resecie, tak jak `flash-stlink` z [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| Wgrywanie JLinkExe kończy się `ok`, ale płytka ma stary program | Bez `ExitOnError 1` w skrypcie JLinkExe kończy się kodem 0 także wtedy, gdy krok się nie uda: daj go na początek, jak w [bez west](#wgrywanie-bez-west-j-link-i-openocd). |
 | `Failed to read memory` na końcu wgrywania (OpenOCD, STM32) | Zdarza się na STM32F429I-DISCO po udanym wgraniu: sprawdź kod wyjścia, 0 to sukces. |
 | `... in the command needs a shell` (New command) | Ujmij znak w pojedyncze cudzysłowy albo wpisz polecenie w pliku, z `shell = true` ([dodawanie polecenia](#dodawanie-polecenia)). |
 | `this name is used twice; nothing was written` | Projekt ma już polecenie o tej nazwie: podaj inną albo zmień tamto w pliku. |
