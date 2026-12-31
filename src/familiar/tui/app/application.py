@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from textual import constants
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -111,6 +112,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
         self.outputs_in_tabs = ctx.outputs == "tabs"  # a new output in a tab for each command ([tui] outputs)
         self.views_in_tab = ctx.views_in_tab  # the views that open in a tab of their own ([tui] views_in_tab)
+        self.started_theme = None  # the colour theme it started with ([tui] theme); None: not started yet
         self.kept_builds, self.builds_error = [], None  # the builds of current (actions.act_archive.list_all)
         self.marked_builds = set()  # the folders of the builds marked in the panel Builds (Space)
         self.board_builds = {}  # board -> the IDs of its builds (actions.act_history.builds_of), while the same
@@ -142,11 +144,36 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         yield Footer()
 
     def on_mount(self):
+        self._start_theme()
         self._title_panels()
         self._show_tabs()
         self.refresh_panels()
         self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the top bar: the arrows work at once
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
+
+    def _start_theme(self):
+        """The colour theme of [tui] theme, when it is one of Textual: the palette (ctrl+p) and its themes are of
+        Textual, familiar only keeps the name of the one chosen (keep_theme)."""
+        wanted = self.ctx.theme
+        if wanted and wanted in self.available_themes:
+            self.theme = wanted
+        elif wanted:
+            self.notify(f"[tui] theme '{wanted}' is not a theme of this Textual: the default one", severity="warning",
+                        timeout=10)
+        self.started_theme = self.theme
+
+    def keep_theme(self):
+        """After the TUI closes: the colour theme chosen (ctrl+p, Change theme) goes to [tui] theme of the user
+        configuration, when it is not the one it started with; the default one takes the key away. Why it could not
+        be kept, or None."""
+        if self.started_theme is None or self.theme == self.started_theme:
+            return None
+        try:
+            actions.act_config.set_theme(self.ctx, self.theme, constants.DEFAULT_THEME)
+        except (FamiliarError, OSError) as e:
+            self._failed("theme", e)
+            return str(e)
+        return None
 
     def notify(self, message, *, markup=False, **options):
         """The text as it is: a path or a name in it may hold [ ]."""

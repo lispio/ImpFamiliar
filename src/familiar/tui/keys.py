@@ -18,6 +18,9 @@ KEYS = (  # a tab for each
                  "themselves: [tui] boards_refresh, 2s if not set); after a change in a configuration file: the menu "
                  "Settings, Check the configuration"),
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
+          ("Ctrl+P", "the command palette of Textual, the library the TUI is made with: its commands (Theme, Keys, "
+                     "Maximize, Screenshot, Quit) and the colour themes come with Textual; familiar only keeps the "
+                     "theme chosen, for the next time ([tui] theme)"),
           ("b", "the builds and the runs of the pipelines kept in the archive, of current and of the archive (also the "
                 "menu Project)"),
           ("B", "the next tab of the panel Builds (Shift+b; a click on its title too): All (every build in "

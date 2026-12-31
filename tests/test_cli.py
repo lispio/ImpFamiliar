@@ -226,6 +226,18 @@ def test_outputs_are_in_main_or_in_tabs_and_set_outputs_writes_only_that(open_ct
     assert code == EXIT_CONFIG and '[tui] outputs must be "main"' in err
 
 
+def test_the_colour_theme_is_kept_in_one_line_and_the_default_takes_it_away(open_ctx, capsys):
+    assert open_ctx().theme is None
+    path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')
+    actions.act_config.set_theme(open_ctx(), "nord", "textual-dark")
+    assert open_ctx().theme == "nord" and 'boards_refresh = "1m"  # mine' in path.read_text()
+    actions.act_config.set_theme(open_ctx(), "textual-dark", "textual-dark")  # the default: the key goes
+    assert open_ctx().theme is None and "theme" not in path.read_text()
+    user_config("[tui]\ntheme = 3\n")
+    code, out, err = run(capsys, "profile", "list")
+    assert code == EXIT_CONFIG and "theme" in err
+
+
 def test_the_views_in_a_tab_are_kept_in_one_line_of_the_user_configuration(open_ctx, capsys):
     assert open_ctx().views_in_tab == ()
     path = user_config('[tui]\nboards_refresh = "1m"  # mine\n')

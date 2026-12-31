@@ -35,6 +35,8 @@ command line does. Described in [getting started](doc/getting-started.md).
   A board without the tools of a command, or a variant flashed with none of them, is a warning and a question,
   never a refusal; `run --list` and `pipeline run --dry-run` say it too. In the TUI what does not fit the
   highlighted board is greyed with why, never hidden; Tools in the details of a board, and in Add a board.
+- **The colour theme of the TUI is kept:** the one chosen with Theme in the palette (`Ctrl+P`) is the one it starts with
+  the next time, `[tui] theme`. The palette and the themes come with Textual.
 - The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
   boards](doc/tested-boards.md)).
 - A warning before a command that does not say which board it works on, when another one of the same USB maker is

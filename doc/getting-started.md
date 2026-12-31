@@ -790,6 +790,7 @@ Optional; without it the defaults are used.
 | `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
 | `[tui] outputs` | `"main"` | Where a new output opens: `"main"`, a tile in Main, or `"tabs"`, a tab for each command and variant. The TUI sets it: View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab` | `[]` | The views that open in a tab of their own: `"builds"`, `"history"`, `"library"`. The TUI sets it: the box tab, always open in a new tab ([builds in the TUI](#builds-in-the-tui)). |
+| `[tui] theme` | the default of Textual | The colour theme the TUI starts with, e.g. `"nord"`. The themes come with Textual, the library the TUI is made with; the TUI sets the key when it closes, after you choose one with Theme in the palette (`Ctrl+P`, [keys](#keys)). The default theme takes the key away; a name this Textual does not have is a notification, and the default one is used. |
 
 ### Where the files are
 
@@ -2350,6 +2351,7 @@ Builds `Space`, `t`, `f`) do nothing while the panels are hidden: in another tab
 | `q` | Quits. While actions run it asks once whether to stop all of them; while tiles or views in a tab are open, it asks too: what they show goes. |
 | `F1`, `F2`, `F5` | The keys; the menu; refresh. |
 | `p` | Switches the profile of this window (not while an action runs). |
+| `Ctrl+P` | The command palette. **It comes with Textual**, the library the TUI is made with, and so do its commands (Theme, Keys, Maximize, Screenshot, Quit) and every colour theme; familiar adds nothing to it. familiar only keeps the theme you choose with Theme: the TUI starts with it the next time ([`[tui] theme`](#the-user-configuration-configfamiliarconfigtoml)). |
 | `Tab`, `Shift+Tab` | The next item, the one before. |
 | `Enter`, a double click | The details of a board, a command, a script or a pipeline. |
 | `Esc` | Closes a menu or a window. |
@@ -2808,6 +2810,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `[tui] boards_refresh must be a time of at least 1s` | Give a time like `2s` or `1m`. |
 | `[tui] outputs must be "main" ... or "tabs" ...` | Fix `outputs` in `[tui]` of `~/.config/familiar/config.toml`, or choose View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab is a list of the views that open in a tab of their own: ...` | Only `"builds"`, `"history"` and `"library"`, e.g. `views_in_tab = ["builds"]`. |
+| `[tui] theme 'x' is not a theme of this Textual: the default one` | A typing error, or a theme of another version of Textual: choose one with Theme in the palette (`Ctrl+P`), or take the key away. |
 | `port ... is in use here by ...: wait until it ends` | Another action of this TUI uses the port (e.g. a flash): wait until it ends, or stop it (`s`). |
 | `... is running: wait until it ends` | The same action runs already in this TUI: one at a time. |
 | `group must be a name` | Letters, digits, `-` and `_`, e.g. `group = "checks"` ([groups](#groups)). |

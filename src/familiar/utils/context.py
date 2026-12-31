@@ -55,6 +55,7 @@ class Context:
     archive_folder: Path | None = None  # [archive] folder: where the builds are kept; None: the default one
     outputs: str = OUTPUTS[0]  # [tui] outputs: a new output in Main, or in a tab of its own (one for each command)
     views_in_tab: tuple = ()  # [tui] views_in_tab: the views that open in a tab of their own, not in a window
+    theme: str | None = None  # [tui] theme: the colour theme of the TUI (one of Textual); None: its default
 
     def emit(self, data, text):
         """Print the result: text for a person, or JSON with --json."""
@@ -205,4 +206,4 @@ def open_context(options, environ=None, cwd=None):
                    options.debug, warn_after, save_folder, history_folder, flag_paths, cwd, mode=mode,
                    reconnect=reconnect, boards_refresh=boards_refresh,
                    archive_folder=_folder(user, user_path, "archive"), outputs=_outputs(user, user_path),
-                   views_in_tab=_views_in_tab(user, user_path))
+                   views_in_tab=_views_in_tab(user, user_path), theme=user.get("tui", {}).get("theme") or None)

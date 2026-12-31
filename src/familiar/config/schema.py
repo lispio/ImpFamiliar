@@ -17,7 +17,7 @@ SCHEMAS = {
         "history": {"folder": str},
         "archive": {"folder": str},
         "monitor": {"reconnect": str},
-        "tui": {"boards_refresh": str, "outputs": str, "views_in_tab": list},
+        "tui": {"boards_refresh": str, "outputs": str, "views_in_tab": list, "theme": str},
     },
     "profile": {
         "familiar": {"format": str},

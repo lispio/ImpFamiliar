@@ -35,6 +35,8 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
   narzędzi polecenia albo wariant wgrywany żadnym z nich to ostrzeżenie i pytanie, nigdy odmowa; mówią o tym też
   `run --list` i `pipeline run --dry-run`. W TUI to, co nie pasuje do podświetlonej płytki, jest wyszarzone z powodem,
   nigdy ukryte; Tools w szczegółach płytki i w dodawaniu płytki.
+- **TUI zapamiętuje schemat kolorów:** ten wybrany przez Theme w palecie (`Ctrl+P`) jest tym, z którym startuje
+  następnym razem, `[tui] theme`. Paleta i schematy pochodzą z Textual.
 - Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
   płytki](tested-boards.pl.md)).
 - Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego

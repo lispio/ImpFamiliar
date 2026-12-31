@@ -789,6 +789,7 @@ Opcjonalna; bez niej używane są wartości domyślne.
 | `[tui] boards_refresh` | `"2s"` | Jak często TUI samo czyta płytki od nowa: czas co najmniej `1s`, np. `5s` albo `1m`. |
 | `[tui] outputs` | `"main"` | Gdzie otwiera się nowe wyjście: `"main"`, kafel w Main, albo `"tabs"`, karta dla każdego polecenia i wariantu. Ustawia je TUI: View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab` | `[]` | Widoki, które otwierają się we własnej karcie: `"builds"`, `"history"`, `"library"`. Ustawia je TUI: pole tab, czyli zawsze otwieraj w nowej karcie ([buildy w TUI](#buildy-w-tui)). |
+| `[tui] theme` | domyślny schemat Textual | Schemat kolorów, z którym startuje TUI, np. `"nord"`. Schematy pochodzą z Textual, biblioteki, z której zrobione jest TUI; TUI ustawia klucz przy zamknięciu, gdy wybierzesz schemat poleceniem Theme w palecie (`Ctrl+P`, [klawisze](#klawisze)). Domyślny schemat usuwa klucz; nazwa, której ten Textual nie ma, daje powiadomienie i używany jest domyślny. |
 
 ### Gdzie są pliki
 
@@ -2356,6 +2357,7 @@ Builds `Spacja`, `t`, `f`) nic nie robią, gdy paneli nie widać: w innej karcie
 | `q` | Kończy TUI. Gdy działają akcje, pyta raz, czy zatrzymać je wszystkie; gdy otwarte są kafle albo widoki w karcie, też pyta: to, co pokazują, znika. |
 | `F1`, `F2`, `F5` | Klawisze; menu; odświeżenie. |
 | `p` | Przełącza profil tego okna (nie w trakcie działania akcji). |
+| `Ctrl+P` | Paleta poleceń. **Pochodzi z Textual**, biblioteki, z której zrobione jest TUI, tak samo jak jej polecenia (Theme, Keys, Maximize, Screenshot, Quit) i wszystkie schematy kolorów; familiar nic do niej nie dodaje. familiar tylko zapamiętuje schemat wybrany przez Theme: TUI startuje z nim następnym razem ([`[tui] theme`](#konfiguracja-użytkownika-configfamiliarconfigtoml)). |
 | `Tab`, `Shift+Tab` | Następny element, poprzedni. |
 | `Enter`, podwójne kliknięcie | Szczegóły płytki, polecenia, skryptu albo pipeline'u. |
 | `Esc` | Zamyka menu albo okno. |
@@ -2813,6 +2815,7 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `[tui] boards_refresh must be a time of at least 1s` | Podaj czas, np. `2s` albo `1m`. |
 | `[tui] outputs must be "main" ... or "tabs" ...` | Popraw `outputs` w `[tui]` w `~/.config/familiar/config.toml` albo wybierz View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab is a list of the views that open in a tab of their own: ...` | Tylko `"builds"`, `"history"` i `"library"`, np. `views_in_tab = ["builds"]`. |
+| `[tui] theme 'x' is not a theme of this Textual: the default one` | Literówka albo schemat z innej wersji Textual: wybierz schemat poleceniem Theme w palecie (`Ctrl+P`) albo usuń klucz. |
 | `port ... is in use here by ...: wait until it ends` | Inna akcja tego TUI używa portu (np. wgrywanie): poczekaj, aż się skończy, albo ją zatrzymaj (`s`). |
 | `... is running: wait until it ends` | Ta sama akcja już działa w tym TUI: jedna naraz. |
 | `group must be a name` | Litery, cyfry, `-` i `_`, np. `group = "checks"` ([grupy](#grupy)). |
