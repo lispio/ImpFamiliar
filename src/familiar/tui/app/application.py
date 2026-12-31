@@ -66,8 +66,8 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
     #left.single #builds-single, #left.pipelines #builds-pipelines { display: block; }
     #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
     #right.scripts #scripts { display: block; }
-    #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
-    #about:focus { border: round $accent; }
+    #right #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    #right #about:focus { border: round $accent; }
     #right.scripts #about.described { display: block; }
     #right.pipelines #commands, #right.pipelines #variants, #pipelines, #steps { display: none; }
     #right.pipelines #pipelines, #right.pipelines #steps { display: block; }

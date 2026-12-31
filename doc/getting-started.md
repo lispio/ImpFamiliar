@@ -502,7 +502,7 @@ Next to them:
 | File | What is in it | Who writes it |
 |---|---|---|
 | `pipelines.toml` in the project | The pipelines: commands one after another. `familiar.toml` names it: `pipelines = "pipelines.toml"` in `[project]`. | The project |
-| `~/.config/familiar/boards.toml` | Your boards: name, type, identifier, note. One list for all the projects. | familiar |
+| `~/.config/familiar/boards.toml` | Your boards: name, type, identifier, note, tools. One list for all the projects. | familiar |
 | `~/.config/familiar/board-types.toml` | How your boards are recognised ([board types](#board-types)). | You |
 | `~/.config/familiar/trust/<profile>.json` | Which files you let run their commands ([trust](#trust)). | familiar, after your yes |
 
@@ -2782,7 +2782,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `Failed to read memory` at the end of a flash (OpenOCD, STM32) | Seen on an STM32F429I-DISCO after a flash that worked: look at the exit code, 0 is a success. |
 | `... in the command needs a shell` (New command) | Put the character in single quotes, or write the command in the file, with `shell = true` ([adding a command](#adding-a-command)). |
 | `this name is used twice; nothing was written` | The project has a command with this name: give another one, or change that one in the file. |
-| `several unknown boards connected: give --port` | Choose the board with `--port`; `familiar board list` shows the ports. |
+| `several unknown boards connected: give --port` | Choose the board with `--port` (`familiar board list` shows the ports), or give it by `--id`. |
 | `does not present itself` | Read its identifier and give it with `--id` ([adding boards](#adding-boards)). |
 | `type 'x' is defined in ... too` | The same type name in your board types and in the project: rename yours. |
 | `no role 'x' (roles: ...); add it: familiar role add x` | Roles are defined: choose one of them, or define this one ([roles](#roles)). |
@@ -2826,7 +2826,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `unknown key 'x' for a step with ...` | This kind of step does not take the key; the message lists the ones it takes ([pipelines](#pipelines)). |
 | `not a step: ...` (`pipeline create`) | Write the step as in the file, in single quotes: `--step '{ run = "build" }'`. |
 | `'x' is like that already; nothing was written` (`command edit`, `pipeline edit`) | What you gave is what the file has: nothing to change. |
-| `command 'x' has several steps: change them in familiar.toml yourself` | `-- COMMAND` changes only a command with one `run`, without a shell; its other keys change with the options. |
+| `command 'x' has several steps: change them in familiar.toml yourself; nothing was written` | `-- COMMAND` changes only a command with one `run`, without a shell (a command with a shell: `has a shell`); its other keys change with the options. |
 | `warning: pipeline x runs it: until you change that step in pipelines.toml, familiar refuses the project` | Only a warning. After your yes, change or take away that step in the file of the pipelines. |
 | `warning: its comments in the lines that change go: ...` | Only a warning: say `y` if they may go, or change the lines in the file yourself. |
 | `board x is not connected any more` | The board did not come back within 10 seconds after the step before: check the cable, and run again. |

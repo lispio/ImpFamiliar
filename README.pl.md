@@ -2,7 +2,8 @@
 
 *[English version](README.md)*
 
-**Jedno miejsce na buildy, płytki, wgrywanie i logi w twoim projekcie: z wiersza poleceń albo z okna.**
+**Buduj, wgrywaj i monitoruj płytki swojego projektu z jednego miejsca: z wiersza poleceń (CLI) albo z okna (TUI)
+w terminalu.**
 ImpFamiliar nie zastępuje twoich narzędzi (west, twoje skrypty, …), tylko je uruchamia tak, jak mówi twoja
 konfiguracja.
 
@@ -21,8 +22,8 @@ skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
 Przy jednej płytce na biurku wystarczy terminal. Przy trzech jest już okno na każdy monitor, wgrywanie, które się nie
 udaje, bo port trzyma monitor, i pytanie, która płytka jest dziś na `/dev/ttyACM1`. familiar zna twoje płytki po
-nazwach, trzyma polecenia projektu w jednym pliku i pokazuje naraz wszystko, co działa. Zanim przerwie pracę płytki,
-mówi o tym i pyta.
+nazwach, trzyma polecenia projektu w jednym pliku i pokazuje naraz wszystko, co działa. Wgrywanie, restart i
+wszystko, co przerywa pracę płytki, czeka na **twoje „tak”**.
 
 ## Jak to wygląda
 

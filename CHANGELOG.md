@@ -149,6 +149,8 @@ In the TUI:
 
 ### Fixed
 
+- The field of what a command does is shown again in New command and Edit the command of the TUI, and Tab gets
+  there. Since v0.0.4 it was hidden, so what a command does could not be written there.
 - A stop (`s`, Ctrl+C, `--duration`) also ends the programs a program has started (`west` starts `esptool`). They used
   to go on and keep the port of the board.
 - A build for a role on a board without a role: familiar now says so before the question ("The build hello_world is

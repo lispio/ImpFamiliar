@@ -501,7 +501,7 @@ Obok nich:
 | Plik | Co w nim jest | Kto go pisze |
 |---|---|---|
 | `pipelines.toml` w projekcie | Pipeline'y: polecenia jedno po drugim. Wskazuje go `familiar.toml`: `pipelines = "pipelines.toml"` w `[project]`. | Projekt |
-| `~/.config/familiar/boards.toml` | Twoje płytki: nazwa, typ, identyfikator, notatka. Jedna lista dla wszystkich projektów. | familiar |
+| `~/.config/familiar/boards.toml` | Twoje płytki: nazwa, typ, identyfikator, notatka, narzędzia. Jedna lista dla wszystkich projektów. | familiar |
 | `~/.config/familiar/board-types.toml` | Po czym rozpoznać twoje płytki ([typy płytek](#typy-płytek)). | Ty |
 | `~/.config/familiar/trust/<profil>.json` | Którym plikom pozwalasz uruchamiać ich polecenia ([zaufanie](#zaufanie)). | familiar, po twoim „tak” |
 
@@ -912,7 +912,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 
 **Domyślnie bez powłoki.** Każdy argument trafia do programu taki, jaki jest: wartość ze spacjami, `;` albo `$`
 zostaje jednym argumentem i nigdy nie jest uruchamiana jako polecenie. `shell = true` używaj tylko tam, gdzie to
-potrzebne, i sam ujmuj tam wartości w cudzysłowy.
+potrzebne, i ręcznie ujmuj tam wartości w cudzysłowy.
 
 **Wartości w argumentach:**
 
@@ -1101,7 +1101,7 @@ familiar --path scripts=~/dev/moje-skrypty script run nowe-narzedzie
   katalogów. Pliki ukryte i pliki `.pyc` są pomijane.
 - Plik wykonywalny uruchamia się taki, jaki jest; plik `.py` Pythonem familiar, plik `.sh` przez `bash`.
 - Rusza w `workdir` (bez projektu: w bieżącym katalogu). Argumenty po `--` trafiają do skryptu takie, jakie są.
-- Skrypty nie wymagają zaufania: katalog i skrypt wybierasz sam.
+- Skrypty nie wymagają zaufania: katalog i skrypt wybierasz samodzielnie.
 
 **Kilka katalogów.** Każda ścieżka o nazwie zaczynającej się od `scripts_` to jeszcze jeden katalog skryptów, np. twój
 własny obok katalogu projektu:
@@ -2787,7 +2787,7 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `Failed to read memory` na końcu wgrywania (OpenOCD, STM32) | Zdarza się na STM32F429I-DISCO po udanym wgraniu: sprawdź kod wyjścia, 0 to sukces. |
 | `... in the command needs a shell` (New command) | Ujmij znak w pojedyncze cudzysłowy albo wpisz polecenie w pliku, z `shell = true` ([dodawanie polecenia](#dodawanie-polecenia)). |
 | `this name is used twice; nothing was written` | Projekt ma już polecenie o tej nazwie: podaj inną albo zmień tamto w pliku. |
-| `several unknown boards connected: give --port` | Wybierz płytkę przez `--port`; `familiar board list` pokazuje porty. |
+| `several unknown boards connected: give --port` | Wybierz płytkę przez `--port` (`familiar board list` pokazuje porty) albo podaj ją przez `--id`. |
 | `does not present itself` | Odczytaj jej identyfikator i podaj go w `--id` ([dodawanie płytek](#dodawanie-płytek)). |
 | `type 'x' is defined in ... too` | Ta sama nazwa typu w twoich typach płytek i w projekcie: zmień nazwę swojego. |
 | `no role 'x' (roles: ...); add it: familiar role add x` | Role są zdefiniowane: wybierz jedną z nich albo zdefiniuj tę ([role](#role)). |
@@ -2831,9 +2831,9 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `unknown key 'x' for a step with ...` | Ten rodzaj kroku nie przyjmuje tego klucza; komunikat wymienia dozwolone ([pipeline'y](#pipeliney)). |
 | `not a step: ...` (`pipeline create`) | Zapisz krok jak w pliku, w pojedynczych cudzysłowach: `--step '{ run = "build" }'`. |
 | `'x' is like that already; nothing was written` (`command edit`, `pipeline edit`) | To, co podajesz, plik już ma: nie ma czego zmieniać. |
-| `command 'x' has several steps: change them in familiar.toml yourself` | `-- POLECENIE` zmienia tylko polecenie z jednym `run`, bez powłoki; jego inne klucze zmieniają opcje. |
+| `command 'x' has several steps: change them in familiar.toml yourself; nothing was written` | `-- POLECENIE` zmienia tylko polecenie z jednym `run`, bez powłoki (polecenie z powłoką: `has a shell`); jego inne klucze zmieniają opcje. |
 | `warning: pipeline x runs it: until you change that step in pipelines.toml, familiar refuses the project` | To tylko ostrzeżenie. Po twoim „tak” zmień albo usuń ten krok w pliku pipeline'ów. |
-| `warning: its comments in the lines that change go: ...` | To tylko ostrzeżenie: odpowiedz `y`, jeśli mogą zniknąć, albo zmień te linie w pliku sam. |
+| `warning: its comments in the lines that change go: ...` | To tylko ostrzeżenie: odpowiedz `y`, jeśli mogą zniknąć, albo zmień te linie w pliku ręcznie. |
 | `board x is not connected any more` | Płytka nie wróciła w ciągu 10 sekund po poprzednim kroku: sprawdź kabel i uruchom ponownie. |
 | `... cannot be asked while other boards work` | Coś zajęło port, gdy kroki działały naraz: zamknij to i uruchom pipeline ponownie. |
 | `monitor: ... did not come back within 10s` | Płytki nie było dłużej niż czas z `--reconnect` albo z `[monitor] reconnect`. |

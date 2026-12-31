@@ -362,6 +362,21 @@ def test_e_changes_the_highlighted_command_in_its_window(open_ctx, runs):
     assert 'help = "says two"\nrun = ["sh", "-c", "echo one; echo two"]' in path.read_text()
 
 
+def test_the_help_of_a_command_is_in_sight_and_tab_gets_there(open_ctx, runs):
+    async def scenario(app, pilot):  # the box of the scripts has the same id: its rules must not hide this one
+        panel(app, "commands").choose("talk")
+        await pilot.press("e")
+        await until(pilot, lambda: isinstance(app.screen, CommandScreen))
+        await pilot.pause()
+        about = app.screen.query_one("#about", Input)
+        assert about.display and about.region.width > 0
+        assert app.focused is app.screen.query_one("#group", Input)
+        await pilot.press("tab")
+        assert app.focused is about
+
+    drive(open_ctx(), scenario)
+
+
 def test_delete_takes_the_highlighted_command_out_after_a_yes(open_ctx, runs):
     async def scenario(app, pilot):
         panel(app, "commands").choose("bad")

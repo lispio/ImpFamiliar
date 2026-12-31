@@ -150,6 +150,8 @@ W TUI:
 
 ### Poprawione
 
+- Pole tego, co robi polecenie, znów jest widoczne w oknach New command i Edit the command w TUI, a Tab do niego
+  dochodzi. Od v0.0.4 było ukryte, więc nie dało się tam wpisać, co robi polecenie.
 - Zatrzymanie (`s`, Ctrl+C, `--duration`) kończy też programy uruchomione przez program (`west` uruchamia `esptool`).
   Wcześniej działały dalej i trzymały port płytki.
 - Build dla roli na płytce bez roli: familiar mówi o tym przed pytaniem („The build hello_world is for sample, this
