@@ -9,12 +9,12 @@ from ..common import paths
 from ..common.errors import UsageError
 from ..config import reading
 from ..config.schema import FORMAT_TEXT, NAME
-from ..config.validate import fail, known, named
+from ..config.validate import fail, known, named, tool_names
 from ..config.writing import toml_string
 from .catalog import HEX4, PORT_NUMBER, interface_of
 
 BOARDS_FILE = "boards.toml"
-_BOARD_KEYS = ("name", "type", "id", "note", "monitor_port", "port_names", "links")  # from note on: optional
+_BOARD_KEYS = ("name", "type", "id", "note", "tools", "monitor_port", "port_names", "links")  # from note on: optional
 NOTE_MAX = 200  # characters of a note of a board
 # A name that looks like an identifier: a MAC address, or a long hexadecimal number (a serial number).
 _LOOKS_LIKE_ID = re.compile(r"([0-9A-Fa-f]{2}[:-]?){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{8,}")
@@ -43,6 +43,7 @@ class Board:
     monitor_port: str = ""  # as in BoardType; goes before it
     port_names: dict = field(default_factory=dict)  # {the number of a port: the user's name for it}
     links: tuple = ()  # Links, several with one name: the same device as different programs show it
+    tools: tuple = ()  # the names of the tools it is flashed and debugged with, e.g. ("west", "jlink"); (): not said
 
     @property
     def link_names(self):
@@ -130,19 +131,22 @@ def load():
                 for number, text in names.items()) or len(set(names.values())) < len(names):
             fail(path, where, 'port_names are the names of its ports, each one different, e.g. { "04" = "logs" }')
         links = _parse_links(path, where, entry.get("links", []), linked)
-        collection[name] = Board(name, entry["type"], entry["id"], note, monitor, names, links)
+        tools = tool_names(path, where, "tools", entry.get("tools", []))
+        collection[name] = Board(name, entry["type"], entry["id"], note, monitor, names, links, tools)
     return collection
 
 
 def save(collection):
-    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note, port, link,",
-             "# unlink). Changes by hand are kept, comments are not.", "", "[familiar]",
+    lines = ["# The collection of boards, written by familiar (familiar board add, rename, remove, note, tools, port,",
+             "# link, unlink). Changes by hand are kept, comments are not.", "", "[familiar]",
              f"format = {toml_string(FORMAT_TEXT)}"]
     for board in collection.values():
         lines += ["", "[[boards]]", f"name = {toml_string(board.name)}",
                   f"type = {toml_string(board.type)}", f"id = {toml_string(board.id)}"]
         if board.note:
             lines.append(f"note = {toml_string(board.note)}")
+        if board.tools:
+            lines.append(f"tools = [{', '.join(toml_string(tool) for tool in board.tools)}]")
         if board.monitor_port:
             lines.append(f"monitor_port = {toml_string(board.monitor_port)}")
         if board.port_names:

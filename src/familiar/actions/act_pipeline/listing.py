@@ -4,10 +4,11 @@ the TUI), what the steps of a new one may be made of, and a new one written at t
 
 from ...boards import inventory, usb
 from ...common.errors import ConfigError, FamiliarError, UsageError
+from ...config import reading
 from ...config.writing import set_value
-from ...project import pipeline
+from ...project import fill, pipeline
 from ...project.model import BUILTINS
-from .. import act_board, act_config, act_pipeline_history, act_script
+from .. import act_board, act_command, act_config, act_pipeline_history, act_script
 from .planning import _commands, _find, _of, _step_data
 
 FILE = "pipelines.toml"  # the file made with the first pipeline of a project
@@ -41,8 +42,9 @@ def choices(ctx):
     """What the steps of a new pipeline may be made of, for a form: the commands with their variants, the scripts, the
     pipelines another one can run, and the boards of the collection with their roles in this profile."""
     proj = act_config.need_project(ctx)
-    commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args,
-                 "variants": [{"name": v.name, "role": v.values.get("role")} for v in proj.variants[c.variant].values()]
+    commands = [{"name": c.name, "help": c.help or None, "board": c.board, "args": c.args, "role": c.role,
+                 "variants": [{"name": v.name, "role": fill.role_of(c, v)}
+                              for v in proj.variants[c.variant].values()]
                  if c.variant else []} for c in proj.commands.values()]
     found = proj.pipelines.by_name.values() if proj.pipelines else ()
     collection = inventory.load()
@@ -92,6 +94,56 @@ def create(ctx, name, steps, about="", dry_run=False, yes=False):
     except OSError as e:
         raise FamiliarError(f"{path}: cannot be written ({e.strerror})") from None
     ctx.log.info("pipeline created: %s", name)
+    return data
+
+
+def _pipelines_text(proj):
+    path = proj.pipelines.path
+    try:
+        return path, path.read_bytes().decode()
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path}: not a text file (UTF-8)") from None
+
+
+def entry(ctx, name):
+    """The pipeline name as it is written in its file: {"name", "help", "steps"}, for a window that changes it."""
+    proj = act_config.need_project(ctx)
+    _find(ctx, proj, name)
+    found = reading.load(proj.pipelines.path, "pipelines").get("pipelines", [])
+    return next(e for e in found if e.get("name") == name)
+
+
+def edit(ctx, name, steps=None, about=None, dry_run=False, yes=False):
+    """familiar pipeline edit: steps (entries, as pipeline.read_step gives them) take the place of all its steps, about
+    of what it does ("" takes it away); the rest of the file stays in its lines. Shown and asked first."""
+    proj = act_config.need_project(ctx)
+    _find(ctx, proj, name)
+    changes = ({"steps": list(steps)} if steps else {}) | ({"help": about or None} if about is not None else {})
+    if not changes:
+        raise UsageError("give what changes: --step (all the steps, in their order) or --about")
+    path, text = _pipelines_text(proj)
+    found = pipeline.changed(proj, path, text, BUILTINS + tuple(proj.paths), name, changes)
+    data = {"name": name, "file": str(path), "written": not dry_run, "diff": found["diff"],
+            "warnings": act_command.lost_comments(found["comments"])}
+    if not dry_run:
+        act_command.write_changed(ctx, path, found["text"], f"Change pipeline '{name}' in {path.name}?", data, yes)
+        ctx.log.info("pipeline changed: %s", name)
+    return data
+
+
+def remove(ctx, name, dry_run=False, yes=False):
+    """familiar pipeline remove: taken out of the file of the pipelines, after a question; another pipeline that runs
+    it is a warning. Its history and the runs in the archive stay."""
+    proj = act_config.need_project(ctx)
+    _find(ctx, proj, name)
+    path, text = _pipelines_text(proj)
+    found = pipeline.removed(path, text, name)
+    used = pipeline.users(proj.pipelines.by_name, "pipeline", name)
+    warnings = [act_command.pipeline_warning(used, path.name)] if used else []
+    data = {"name": name, "file": str(path), "written": not dry_run, "diff": found["diff"], "warnings": warnings}
+    if not dry_run:
+        act_command.write_changed(ctx, path, found["text"], f"Remove pipeline '{name}' from {path.name}?", data, yes)
+        ctx.log.info("pipeline removed: %s", name)
     return data
 
 

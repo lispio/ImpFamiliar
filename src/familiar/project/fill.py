@@ -35,6 +35,24 @@ def uses(command, *names):
     return any(name in placeholders(template) for template, _ in templates(command) for name in names)
 
 
+def role_of(command, variant):
+    """The role of the board command is for in variant: that of the variant, or when it gives none, of the
+    command; None: none."""
+    return (variant.values.get("role") if variant else None) or command.role
+
+
+def fits_board(command, tools):
+    """Whether a board with these tools has all the tools of the command; a board or a command that says none, or a
+    command that works on no board, fits any."""
+    return not (command.board and tools and command.tools) or set(command.tools) <= set(tools)
+
+
+def fits_variant(command, variant):
+    """Whether the build of variant is flashed with one of the tools of the command; a variant (or None) or a command
+    that says none fits any."""
+    return not (variant and variant.programmer and command.tools) or bool(set(variant.programmer) & set(command.tools))
+
+
 def needs_board(run):
     """Whether these arguments use a value of the board, like {port}: then the command works on one."""
     return any(key in BOARD_VALUES for argument in run for key in placeholders(argument))

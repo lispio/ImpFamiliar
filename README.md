@@ -2,16 +2,18 @@
 
 *[Wersja polska](README.pl.md)*
 
-**One place for the builds, boards, flashing and logs of your project: from the command line or from a window.**
+**Build, flash and monitor the boards of your project from one place: the command line (CLI) or a window (TUI) in
+your terminal.**
 ImpFamiliar does not replace your tools (west, your scripts, …); it runs them, as your configuration says.
 
 ![The TUI of ImpFamiliar: two boards busy with their monitors, the commands of the project in their groups, and
 four tiles: a finished flash and a running monitor for each board](doc/media/tui.svg)
 
+<video src="https://github.com/user-attachments/assets/33b74c88-1084-4611-b569-2c5e2f8d9fdf" controls width="100%"></video>
 
 <div align="center">
 
-[ImpFamiliar showcase](https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e)
+[ImpFamiliar showcase](https://github.com/user-attachments/assets/33b74c88-1084-4611-b569-2c5e2f8d9fdf)
 
 </div>
 
@@ -19,8 +21,8 @@ four tiles: a finished flash and a running monitor for each board](doc/media/tui
 
 With one board on the desk, a terminal is enough. With three there is a window for each monitor, a flash that fails
 because a monitor holds the port, and the question which board is on `/dev/ttyACM1` today. familiar knows your boards by
-name, keeps the commands of the project in one file, and lets you see everything that runs at once. Before it
-interrupts a board, it says so and asks.
+name, keeps the commands of the project in one file, and lets you see everything that runs at once. A flash, a
+restart, anything that stops what runs on a board waits for **your yes**.
 
 ## How it looks
 

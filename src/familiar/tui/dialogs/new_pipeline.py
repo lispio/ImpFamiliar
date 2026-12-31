@@ -49,6 +49,18 @@ def grouped(items):
     return groups
 
 
+def items_of(steps):
+    """The Items of the steps as in the file: those of a group (parallel = [...]) start together."""
+    items = []
+    for step in steps:
+        group = step.get("parallel")
+        if isinstance(group, list):
+            items += [Item(dict(entry), together=number > 0) for number, entry in enumerate(group)]
+        else:
+            items.append(Item(dict(step)))
+    return items
+
+
 def steps_of(items):
     """The steps as in the file. In a group parallel = true is left out: there every step works on all its boards at
     once already."""
@@ -303,7 +315,8 @@ class StepScreen(Dialog):
 class PipelineScreen(Dialog):
     """A new pipeline: its name, what it does, its steps. Enter on a step changes it. save(name, about, steps,
     written): the app checks it and shows what would be written; it calls written() when it is, and the window closes.
-    An error is told here (error): nothing typed is lost."""
+    An error is told here (error): nothing typed is lost. entry: a pipeline that is there, to change ({"name",
+    "help", "steps"} as in the file); its name stays."""
 
     BINDINGS = [("escape", "leave", "Cancel"), ("delete", "remove", "Remove the step")]
     DEFAULT_CSS = """
@@ -316,17 +329,19 @@ class PipelineScreen(Dialog):
     """
     FRAME = 18  # lines of the window that are not the steps: the border, the title, the fields, an error, the buttons
 
-    def __init__(self, choices, save):
+    def __init__(self, choices, save, entry=None):
         super().__init__()
-        self.choices, self.save = choices, save
-        self.items = []
+        self.choices, self.save, self.entry = choices, save, entry
+        self.items = items_of(entry["steps"]) if entry else []
+        self.first_state = (entry.get("help", ""), steps_of(self.items)) if entry else None
 
     def compose(self):
         with Vertical():
-            yield Static("a new pipeline", classes="title", markup=False)
+            entry = self.entry or {}
+            yield Static(f"pipeline {entry['name']}" if entry else "a new pipeline", classes="title", markup=False)
             with Horizontal(classes="names"):
-                yield Input(placeholder="its name, e.g. check", id="name")
-                yield Input(placeholder="what it does (may be empty)", id="does")
+                yield Input(entry.get("name", ""), placeholder="its name, e.g. check", id="name", disabled=bool(entry))
+                yield Input(entry.get("help", ""), placeholder="what it does (may be empty)", id="does")
             yield OptionList()
             yield Static(id="error", markup=False)
             with Horizontal():
@@ -335,11 +350,12 @@ class PipelineScreen(Dialog):
                     yield Button(text, id=key)
 
     def on_mount(self):
-        self._show()
-        self.query_one("#name").focus()
+        self._show(0 if self.items else None)
+        self.query_one("#does" if self.entry else "#name").focus()
 
     def on_resize(self, event):
-        self.query_one(OptionList).styles.max_height = max(3, event.size.height - self.FRAME)
+        for steps in self.query(OptionList):  # none when it comes after the window has closed (Esc at once)
+            steps.styles.max_height = max(3, event.size.height - self.FRAME)
 
     def error(self, text):
         self.query_one("#error", Static).update(tilde(text))
@@ -403,10 +419,12 @@ class PipelineScreen(Dialog):
         self._show(number)
 
     def action_leave(self):
-        if not self.items:
+        now = (self.query_one("#does", Input).value.strip(), steps_of(self.items))
+        if (now == self.first_state) if self.entry else not self.items:
             self.dismiss(None)
             return
-        self.app.push_screen(ConfirmScreen("Leave without saving? The steps of the new pipeline are lost."),
+        lost = "The changes are lost." if self.entry else "The steps of the new pipeline are lost."
+        self.app.push_screen(ConfirmScreen(f"Leave without saving? {lost}"),
                              lambda yes: self.dismiss(None) if yes else None)
 
     def on_input_submitted(self, event):

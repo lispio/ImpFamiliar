@@ -49,7 +49,9 @@ def board_sections(data):
         Section("BOARD", (Row("board", name), Row("type", data["type"] or None, data["type_help"] or None),
                           Row("role", data["role"] or None),
                           Row("extra roles", ", ".join(data["extra_roles"]) or None),
-                          Row("note", data["note"] or None))),
+                          Row("note", data["note"] or None),
+                          *((Row("tools", ", ".join(data["tools"]) or "none: any command fits it"),)
+                            if data["board"] else ()))),
         Section("CONNECTION", (Row("state", board_state(data)), *ports, *missing,
                                Row("maker", data["manufacturer"] or None), Row("USB", data["usb"] or None))),
     ]
@@ -139,9 +141,9 @@ class BoardScreen(InfoScreen):
         self.buttons, self.reveal, self.history = list(buttons), reveal, history
 
     def button_rows(self):
-        """What changes the board in a row of its own; Ports and New command open another window, and the row has no
-        place for them."""
-        windows = [button for button in self.buttons if button[0] in ("ports", "command")]
+        """What changes the board in a row of its own; Tools, Ports and New command open another window, and the row
+        has no place for them."""
+        windows = [button for button in self.buttons if button[0] in ("tools", "ports", "command")]
         first = [button for button in self.buttons if button not in windows]
         last = ([("show-id", "Show id")] if self.reveal else []) + (
             [("history", "History")] if self.history else []) + windows + [("close", "Close")]
@@ -185,6 +187,39 @@ class NoteScreen(Dialog):
             yield Static(f"note of board {self.board_name}: one line, at most {NOTE_MAX} characters; empty takes "
                          "it away", classes="title", markup=False)
             yield Input(self.note, max_length=NOTE_MAX, placeholder="e.g. loose USB socket")
+            with Horizontal():
+                yield Button("Save", id="save")
+                yield Button("Cancel", id="cancel")
+
+    def on_mount(self):
+        self.query_one(Input).focus()
+
+    def on_input_submitted(self, event):
+        self.dismiss(event.value)
+
+    def on_button_pressed(self, event):
+        self.dismiss(self.query_one(Input).value if event.button.id == "save" else None)
+
+
+def tool_list(text):
+    """The tools written in a field, e.g. "west jlink" or "west, jlink": ["west", "jlink"]."""
+    return text.replace(",", " ").split()
+
+
+class ToolsScreen(Dialog):
+    """The tools of a board in a field, by spaces: dismissed with the text (Enter, Save; empty: none, any command fits
+    it), or None (Esc)."""
+
+    def __init__(self, name, tools):
+        super().__init__()
+        self.board_name, self.tools = name, tools
+
+    def compose(self):
+        with Vertical():
+            yield Static(f"tools of board {self.board_name}: what it is flashed and debugged with, by spaces; a "
+                         "command with tools fits it only when it has them all; empty: any command fits it",
+                         classes="title", markup=False)
+            yield Input(" ".join(self.tools), placeholder="e.g. west jlink")
             with Horizontal():
                 yield Button("Save", id="save")
                 yield Button("Cancel", id="cancel")
@@ -314,8 +349,9 @@ class AddBoardScreen(Dialog):
     """An unknown board: its name and role, its type when several fit, and its identifier when it may not present
     itself. Dismissed with (what, fields), or None (Esc, Cancel). what: "add" (Add, Enter in the last field, a role
     chosen in the list) or "read" (Read id); fields: name, role ("" for no role, NEW_ROLE for a new one), type, id (""
-    for none given). types: the rows of actions.act_board.type_rows that fit it; has_serial: it has a USB serial number;
-    values: the fields of the last time; said: the lines the program of Read id wrote."""
+    for none given), tools (a list, maybe empty). types: the rows of actions.act_board.type_rows that fit it;
+    has_serial: it has a USB serial number; values: the fields of the last time; said: the lines the program of Read
+    id wrote."""
 
     DEFAULT_CSS = """
     AddBoardScreen > Vertical { max-height: 100%; overflow-y: auto; }
@@ -325,7 +361,7 @@ class AddBoardScreen(Dialog):
     def __init__(self, port, roles, types, has_serial=True, values=None, said=()):
         super().__init__()
         self.port, self.roles, self.types, self.said = port, roles, types, list(said)
-        self.values = values or {"name": "", "role": "", "type": types[0]["name"], "id": ""}
+        self.values = values or {"name": "", "role": "", "type": types[0]["name"], "id": "", "tools": []}
         self.asks_id = not has_serial or any(t["id"] == "ask" for t in types)
         self.id_may_be_empty = has_serial and any(t["id"] == "usb-serial" for t in types)
 
@@ -350,6 +386,9 @@ class AddBoardScreen(Dialog):
                     yield VerticalScroll(Static("\n".join(self.said), markup=False))
             yield Static("role in this profile:", classes="label", markup=False)
             yield OptionList(*role_options(self.roles), id="roles")
+            yield Static("tools it is flashed and debugged with, by spaces (may be left empty):", classes="label",
+                         markup=False)
+            yield Input(" ".join(self.values.get("tools", [])), placeholder="e.g. west jlink", id="tools")
             with Horizontal():
                 yield Button("Add", id="add")
                 if self.asks_id and any(t["read_id"] for t in self.types):
@@ -373,7 +412,8 @@ class AddBoardScreen(Dialog):
         role = self.query_one("#roles", OptionList).get_option_at_index(self._highlighted("#roles"))
         fields = {"name": self.query_one("#name", Input).value.strip(), "role": role_of(role),
                   "type": self.types[self._highlighted("#types") if len(self.types) > 1 else 0]["name"],
-                  "id": self.query_one("#board-id", Input).value.strip() if self.asks_id else ""}
+                  "id": self.query_one("#board-id", Input).value.strip() if self.asks_id else "",
+                  "tools": tool_list(self.query_one("#tools", Input).value)}
         self.dismiss((what, fields))
 
     def on_input_submitted(self, event):

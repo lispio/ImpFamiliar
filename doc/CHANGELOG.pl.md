@@ -22,6 +22,21 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 - **`{probe}` w poleceniu:** numer seryjny USB płytki, dzięki któremu J-Link i ST-LINK trafiają we właściwą z kilku.
   familiar pokazuje `{probe}`, a nie numer.
 - **`familiar command create NAZWA -- POLECENIE`:** nowe polecenie na końcu `familiar.toml`; reszta zostaje bez zmian.
+- **Zmiana i usunięcie polecenia albo pipeline'u:** `familiar command edit NAZWA` (`--group`, `--about`,
+  `--interrupts`, `--role`, `-- POLECENIE`; `""` usuwa wartość), `command remove`, `pipeline edit NAZWA --step ...`,
+  `pipeline remove`. Zmieniają się tylko jego linie, komentarze pozostałych zostają; najpierw linie, które się
+  zmienią, potem pytanie (`--yes`, `--dry-run`). Pipeline, który uruchamia to, co znika, to ostrzeżenie. W TUI:
+  `e` i `Delete` w panelach Commands i Pipelines, Edit i Remove w ich szczegółach i w menu Project.
+- **Rola polecenia:** `role = "nrf5340"` w poleceniu, `familiar command create --role ROLA`, pole Role w New
+  command w TUI: na płytce z inną rolą jest ostrzeżenie i pytanie, tak jak przy roli wariantu, która ma
+  pierwszeństwo. Biorą ją też krok pipeline'u bez `role` i build w archiwum.
+- **Narzędzia płytki i polecenia, programator wariantu:** `tools = ["west", "jlink"]` w poleceniu z `board = true`,
+  `programmer = "stlink"` w wariancie, `familiar board tools NAZWA NARZĘDZIE...` i `board add --tools`. Płytka bez
+  narzędzi polecenia albo wariant wgrywany żadnym z nich to ostrzeżenie i pytanie, nigdy odmowa; mówią o tym też
+  `run --list` i `pipeline run --dry-run`. W TUI to, co nie pasuje do podświetlonej płytki, jest wyszarzone z powodem,
+  nigdy ukryte; Tools w szczegółach płytki i w dodawaniu płytki.
+- **TUI zapamiętuje schemat kolorów:** ten wybrany przez Theme w palecie (`Ctrl+P`) jest tym, z którym startuje
+  następnym razem, `[tui] theme`. Paleta i schematy pochodzą z Textual.
 - Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
   płytki](tested-boards.pl.md)).
 - Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego
@@ -128,13 +143,15 @@ W TUI:
 - `q` w TUI pyta też, gdy otwarty jest kafel albo widok w karcie: to, co pokazują, znika po zamknięciu familiar.
 - `R` na pipeline'ie w TUI otwiera jego opcje, a nie tylko komunikat.
 - JSON, nowe pola: `ports`, `links`, `main_connected`, `last_run` i `last_used` (`board list`), `monitor_port` i
-  `serial_port` (`board types`), `args` (`run --list`), `folder` i `path` (`script list`),
+  `serial_port` (`board types`), `args` i `role` (`run --list`), `folder` i `path` (`script list`),
   `pipelines_config`, `pipelines_trusted` i `user_paths` (`config check`), `pipelines_file` (`config trust`),
   `kept` (`pipeline history`), `tag` i `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept`
   i zdarzenie `built` (`board history`). Dotychczasowe pola zostają bez zmian.
 
 ### Poprawione
 
+- Pole tego, co robi polecenie, znów jest widoczne w oknach New command i Edit the command w TUI, a Tab do niego
+  dochodzi. Od v0.0.4 było ukryte, więc nie dało się tam wpisać, co robi polecenie.
 - Zatrzymanie (`s`, Ctrl+C, `--duration`) kończy też programy uruchomione przez program (`west` uruchamia `esptool`).
   Wcześniej działały dalej i trzymały port płytki.
 - Build dla roli na płytce bez roli: familiar mówi o tym przed pytaniem („The build hello_world is for sample, this
@@ -153,15 +170,15 @@ W TUI:
 - familiar 0.0.3 odrzuca `familiar.toml` z nowymi kluczami `[project]` (`name`, `help`, `notes`, `pipelines`), z
   `[[docs]]` albo `[[devices]]` oraz konfigurację użytkownika z `[save] folder`, `[history]` albo `[monitor]`. Pliki z
   0.0.3 działają bez zmian, z jednym wyjątkiem: ścieżka w `[paths]` nie może się już nazywać `probe` ani `file`.
-- familiar 0.0.3 odrzuca też polecenie z `archive_flash` albo `archive_info`, konfigurację użytkownika z `[archive]`
-  albo z `outputs` lub `views_in_tab` w `[tui]`, polecenie z `{probe}` albo `{file}`, typ płytki z `monitor_port`
-  albo `serial_port` oraz `boards.toml`, w którym ustawiono port albo połączono urządzenie.
+- familiar 0.0.3 odrzuca też polecenie z `archive_flash`, `archive_info` albo `role`, konfigurację użytkownika z
+  `[archive]` albo z `outputs` lub `views_in_tab` w `[tui]`, polecenie z `{probe}` albo `{file}`, typ płytki z
+  `monitor_port` albo `serial_port` oraz `boards.toml`, w którym ustawiono port albo połączono urządzenie.
 
 ### Znane ograniczenia
 
 - Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
 - We własnej karcie tylko Builds, historia i biblioteka; pozostałe okna otwierają się nad panelami.
-- `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
+- Nowa nazwa polecenia albo pipeline'u oraz polecenie z kilkoma krokami albo z powłoką: w pliku, ręcznie.
 - Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
   seryjnego (np. CH340).
 

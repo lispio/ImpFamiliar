@@ -78,7 +78,7 @@ from ..common.errors import UsageError
 from ..common.template import placeholders
 from ..config import reading, schema, writing
 from ..config.validate import fail, known, named
-from . import card
+from . import card, fill
 
 SAVED = "{saved}"  # in args: the files saved by the last step before that saves
 _KINDS = {  # what a step may say, by what it is
@@ -182,8 +182,8 @@ def _run(path, where, entry, project, values, saved):
     return variant, args, command.board, not command.endless
 
 
-def _role(path, where, entry, variant, roles):
-    role = entry.get("role") or (variant.values.get("role") if variant else None)
+def _role(path, where, entry, command, variant, roles):
+    role = entry.get("role") or (fill.role_of(command, variant) if command else None)
     if not role:
         fail(path, where, "role is required: the step works on the connected boards with this role")
     if roles and role not in roles:
@@ -228,7 +228,8 @@ def _step(path, where, entry, number, last, saved, project, values, group=None):
         on_board, ends = True, False
     if not on_board and ("role" in entry or "extra" in entry):
         fail(path, where, f"role and extra are for a command with board = true, '{entry['run']}' is not one")
-    role = _role(path, where, entry, variant, project.roles) if on_board else None
+    command = project.commands[entry["run"]] if kind == "run" else None
+    role = _role(path, where, entry, command, variant, project.roles) if on_board else None
     if entry.get("parallel") and not on_board:
         fail(path, where, "parallel = true is for a step on boards: all of them at once; "
              "several steps at once: { parallel = [{ ... }, { ... }] }")
@@ -351,6 +352,23 @@ def added(project, path, text, values, name, about, steps):
     entry = {"name": name} | ({"help": about} if about else {}) | {"steps": steps}
     return writing.new_entry(path, text, "pipelines", "pipelines", entry,
                              lambda entries: _parse(path, entries, project, values))
+
+
+def changed(project, path, text, values, name, changes):
+    """The pipeline name of text, the file path of the pipelines of the project, with changes: {key: its new value
+    (steps: entries, as read_step gives them), or None to take it away}; checked first, as when the file is read."""
+    return writing.changed_entry(path, text, "pipelines", "pipelines", name, changes,
+                                 lambda entries: _parse(path, entries, project, values))
+
+
+def removed(path, text, name):
+    """text, the file of the pipelines, without the pipeline name."""
+    return writing.removed_entry(path, text, "pipelines", "pipelines", name)
+
+
+def users(found, kind, name):
+    """The names of the pipelines of found (by_name) with a step of this kind ("run": a command, "pipeline") on name."""
+    return [p.name for p in found.values() if any(s.kind == kind and s.name == name for s in p.steps)]
 
 
 def name_problem(project):

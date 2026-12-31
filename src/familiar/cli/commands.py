@@ -141,19 +141,25 @@ def _list(ctx, name, built_only=False):
         ctx.emit(rows, "\n".join(lines))
         return
     command, kind, rows = actions.act_run.variants(ctx, name, built_only)
+
+    def about(row):
+        """Its help, and when its build is flashed with none of the tools of the command: with what it is."""
+        unfit = "" if row["fits"] else f"({actions.act_run.not_with(command, row['programmer'])})"
+        return " ".join(part for part in (row["help"], unfit) if part)
+
     if kind == "none":
         ctx.emit(rows, f"command '{name}' takes no variant")
     elif kind == "built":
         states = {r["name"]: f"built {r['built']}  {actions.act_output.mib(r['size'])}" if r["built"] else "-"
                   for r in rows}
         state_width = max((len(s) for s in states.values()), default=0)
-        text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", lambda r: r["help"])
+        text = _columns(rows, lambda r: f"{states[r['name']]:<{state_width}}", about)
         ctx.emit(rows, text or f"nothing built for '{command.name}'")
     elif kind == "ready":
-        text = _columns(rows, lambda r: f"made {r['made']}", lambda r: r["help"])
+        text = _columns(rows, lambda r: f"made {r['made']}", about)
         ctx.emit(rows, text or f"nothing ready for '{name}': it needs {command.needs}")
     else:
-        ctx.emit(rows, _columns(rows, lambda r: r["help"], strip=False))
+        ctx.emit(rows, _columns(rows, about, strip=False))
 
 
 def run(ctx, args):
@@ -178,10 +184,29 @@ def run(ctx, args):
 
 
 def command_create(ctx, args):
-    data = actions.act_command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.dry_run)
+    data = actions.act_command.create(ctx, args.name, args.rest, args.about, args.group, args.interrupts, args.role,
+                                      args.dry_run)
     for warning in data["warnings"]:
         ctx.ui.notice(f"warning: {warning}")
     ctx.emit(data, "\n".join(actions.act_command.create_lines(data)))
+
+
+def _changed(ctx, data, kind, removed=False):
+    """The result of an edit or a remove: in a dry run the warnings first, as the question shows them."""
+    if not data["written"]:
+        for warning in data["warnings"]:
+            ctx.ui.notice(f"warning: {warning}")
+    ctx.emit(data, "\n".join(actions.act_command.changed_lines(data, kind, removed)))
+
+
+def command_edit(ctx, args):
+    data = actions.act_command.edit(ctx, args.name, args.rest or None, args.about, args.group, args.interrupts,
+                                    args.role, args.dry_run, args.yes)
+    _changed(ctx, data, "command")
+
+
+def command_remove(ctx, args):
+    _changed(ctx, actions.act_command.remove(ctx, args.name, args.dry_run, args.yes), "command", removed=True)
 
 
 # --- scripts ----------------------------------------------------------------------------------------------------
@@ -230,6 +255,17 @@ def pipeline_create(ctx, args):
     steps = [pipeline.read_step(text) for text in args.step]
     data = actions.act_pipeline.listing.create(ctx, args.name, steps, args.about, args.dry_run, args.yes)
     ctx.emit(data, "\n".join(actions.act_pipeline.listing.create_lines(data)))
+
+
+def pipeline_edit(ctx, args):
+    steps = [pipeline.read_step(text) for text in args.step or ()]
+    _changed(ctx, actions.act_pipeline.listing.edit(ctx, args.name, steps, args.about, args.dry_run, args.yes),
+             "pipeline")
+
+
+def pipeline_remove(ctx, args):
+    _changed(ctx, actions.act_pipeline.listing.remove(ctx, args.name, args.dry_run, args.yes), "pipeline",
+             removed=True)
 
 
 def pipeline_history(ctx, args):
@@ -371,10 +407,12 @@ def _note(row):
 
 
 def _role(row):
-    """", role node +nexus": the role, then the extra roles, each with a +."""
+    """", role node +nexus, tools west, jlink": the role, then the extra roles, each with a +; the tools of the
+    board, when it has them."""
+    tools = f", tools {', '.join(row['tools'])}" if row.get("tools") else ""
     if not row["role"]:
-        return ""
-    return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"])
+        return tools
+    return f", role {row['role']}" + "".join(f" +{r}" for r in row["extra_roles"]) + tools
 
 
 def _last_run(row):
@@ -444,7 +482,7 @@ def board_types(ctx, args):
 
 
 def board_add(ctx, args):
-    data = actions.act_board.add(ctx, args.name, args.port, args.type, args.id)
+    data = actions.act_board.add(ctx, args.name, args.port, args.type, args.id, args.tools or ())
     ctx.emit(data, f"board '{data['name']}' added ({data['type']}); its role in this project: familiar board role "
                    f"{data['name']} ROLE")
 
@@ -501,6 +539,12 @@ def role_remove(ctx, args):
 def board_note(ctx, args):
     data = actions.act_board.set_note(ctx, args.name, args.note, args.clear)
     ctx.emit(data, f"board '{data['name']}' {'has a new note' if data['note'] else 'has no note'}")
+
+
+def board_tools(ctx, args):
+    data = actions.act_board.set_tools(ctx, args.name, args.tools or (), args.clear)
+    tools = f"tools {', '.join(data['tools'])}" if data["tools"] else "no tools: any command fits it"
+    ctx.emit(data, f"board '{data['name']}': {tools}")
 
 
 def board_port(ctx, args):
@@ -646,8 +690,27 @@ COMMANDS = (
                 Param("--about", "what it does, in quotes", default="", metavar="HELP"),
                 Param("--interrupts", "for a command that stops what runs on the board (a flash): what happens to it, "
                                       "in quotes; shown, and asked before each run", metavar="TEXT"),
+                Param("--role", "the role of the board it is for: on a board with another role it is a warning "
+                                "before it runs", metavar="ROLE"),
                 Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
             ), extra=True),
+    Command("command edit", "change a command of the project configuration: what is given takes the place of what is "
+            "written, the rest stays in its lines; the change is shown and asked first", command_edit, (
+                Param("name", "the command", metavar="NAME"),
+                Param("--group", "the section it is shown in; \"\": none", metavar="GROUP"),
+                Param("--about", "what it does, in quotes; \"\": nothing", metavar="HELP"),
+                Param("--interrupts", "what happens to the board, in quotes; \"\": it is not asked before",
+                      metavar="TEXT"),
+                Param("--role", "the role of the board it is for; \"\": none", metavar="ROLE"),
+                Param("--dry-run", "check it and show what would change, write nothing", type=bool),
+                Param("--yes", "answer yes: write it without the question (for scripts)", type=bool),
+            ), extra=True),
+    Command("command remove", "take a command out of the project configuration, after a question; its history stays",
+            command_remove, (
+                Param("name", "the command", metavar="NAME"),
+                Param("--dry-run", "show what would be taken out, write nothing", type=bool),
+                Param("--yes", "answer yes: take it out without the question (for scripts)", type=bool),
+            )),
     Command("script list", "the scripts of the scripts folders, with what each does", script_list),
     Command("script run", "run one script of the scripts folders: familiar script run NAME -- ARGS", script_run, (
         Param("name", "the script: its file name, or without .py/.sh when that is clear; FOLDER/NAME when "
@@ -665,6 +728,21 @@ COMMANDS = (
                 Param("--dry-run", "check it and show what would be written, write nothing", type=bool),
                 Param("--yes", "answer yes: make the file of the pipelines, when the project has none (for scripts)",
                       type=bool),
+            )),
+    Command("pipeline edit", "change a pipeline: --step takes the place of all its steps, --about of what it does; the "
+            "rest stays in its lines; the change is shown and asked first", pipeline_edit, (
+                Param("name", "the pipeline", metavar="NAME"),
+                Param("--step", "a step, written as in the file, in quotes (repeat it for each step, in their order)",
+                      many=True, metavar="STEP"),
+                Param("--about", "what it does, in quotes; \"\": nothing", metavar="HELP"),
+                Param("--dry-run", "check it and show what would change, write nothing", type=bool),
+                Param("--yes", "answer yes: write it without the question (for scripts)", type=bool),
+            )),
+    Command("pipeline remove", "take a pipeline out of the file of the pipelines, after a question; its history and "
+            "its runs in the archive stay", pipeline_remove, (
+                Param("name", "the pipeline", metavar="NAME"),
+                Param("--dry-run", "show what would be taken out, write nothing", type=bool),
+                Param("--yes", "answer yes: take it out without the question (for scripts)", type=bool),
             )),
     Command("pipeline run", "run a pipeline: its steps one after another, to the first that fails", pipeline_run, (
         Param("name", "the pipeline", metavar="NAME"),
@@ -754,6 +832,8 @@ COMMANDS = (
         Param("--port", "its port (default: the only unknown board that presents itself)", metavar="PORT"),
         Param("--type", "its board type (default: the one that fits its USB IDs)", metavar="TYPE"),
         Param("--id", "its identifier, for a board that does not present itself", metavar="ID"),
+        Param("--tools", "a tool it is flashed and debugged with, e.g. jlink (repeat it for each)", many=True,
+              metavar="TOOL"),
     )),
     Command("board rename", "give a board of the collection a new name (its roles follow it)", board_rename, (
         Param("old", "the board", metavar="NAME"),
@@ -789,6 +869,12 @@ COMMANDS = (
         Param("note", "the note, in quotes, e.g. \"loose USB socket\" (at most 200 characters)", optional=True,
               metavar="NOTE"),
         Param("--clear", "take the note away", type=bool),
+    )),
+    Command("board tools", "the tools a board of the collection is flashed and debugged with (commands with tools "
+            "fit it only when it has them all)", board_tools, (
+        Param("name", "the board", metavar="NAME"),
+        Param("tools", "the tools, e.g. west jlink (they replace those it has)", many=True, metavar="TOOL"),
+        Param("--clear", "take its tools away: any command fits it", type=bool),
     )),
     Command("board port", "a port of a board with several: the one the monitor opens, your name for it", board_port, (
         Param("board", "the board", metavar="BOARD"),

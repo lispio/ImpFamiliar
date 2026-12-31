@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 
+from textual import constants
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
@@ -20,7 +21,7 @@ from ..dialogs.paths import NEW_PATH
 from ..info import InfoScreen
 from ..keys import KEYS
 from ..menu import MenuScreen, TopBar
-from ..panels import BoardsPanel, Panel, command_rows, script_path, script_rows, variant_rows
+from ..panels import BoardsPanel, EntriesPanel, Panel, command_rows, script_path, script_rows, variant_rows
 from ..pipeline import pipeline_rows, step_rows
 from ..tabs import MAX_TABS, Tab
 from ..ui import TuiUi
@@ -65,8 +66,8 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
     #left.single #builds-single, #left.pipelines #builds-pipelines { display: block; }
     #right.scripts #commands, #right.scripts #variants, #scripts { display: none; }
     #right.scripts #scripts { display: block; }
-    #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
-    #about:focus { border: round $accent; }
+    #right #about { display: none; height: auto; max-height: 50%; border: round $primary; padding: 0 1; }
+    #right #about:focus { border: round $accent; }
     #right.scripts #about.described { display: block; }
     #right.pipelines #commands, #right.pipelines #variants, #pipelines, #steps { display: none; }
     #right.pipelines #pipelines, #right.pipelines #steps { display: block; }
@@ -106,10 +107,12 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
         self.before_hide = None  # the widget that had the focus before the panels were hidden
         self.side = SIDES[0]  # what the right side shows (c)
         self.pipelines = {}  # name -> the row of each pipeline in the panel (actions.act_pipeline.listing.list_all)
+        self.command_list = ([], "")  # (the rows of actions.act_run.commands, the note of the panel): read, then shown
         self.scripts = {}  # file -> the row of each script in the panel (actions.act_script.rows_of)
         self.builds_side = PANEL_TABS[0]  # what the panel Builds shows (B)
         self.outputs_in_tabs = ctx.outputs == "tabs"  # a new output in a tab for each command ([tui] outputs)
         self.views_in_tab = ctx.views_in_tab  # the views that open in a tab of their own ([tui] views_in_tab)
+        self.started_theme = None  # the colour theme it started with ([tui] theme); None: not started yet
         self.kept_builds, self.builds_error = [], None  # the builds of current (actions.act_archive.list_all)
         self.marked_builds = set()  # the folders of the builds marked in the panel Builds (Space)
         self.board_builds = {}  # board -> the IDs of its builds (actions.act_history.builds_of), while the same
@@ -129,23 +132,48 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
                 for tab in PANEL_TABS:
                     yield BuildsPanel("Builds", PANEL_COLUMNS[tab], id=f"builds-{tab}")
             with Vertical(id="right"):
-                yield Panel("Commands", ("Command", "Help"), id="commands")
+                yield EntriesPanel("Commands", ("Command", "Help"), id="commands")
                 yield Panel("Variants", ("Variant", "State", "Help"), id="variants")
                 yield Panel("Scripts", ("Script", "Help"), id="scripts")
                 with VerticalScroll(id="about"):
                     yield Static(markup=False)
-                yield Panel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
+                yield EntriesPanel("Pipelines", ("Pipeline", "Last run", "Help"), id="pipelines")
                 yield Panel("Steps", ("", "Step"), id="steps")
         with Vertical(id="outputs"):
             yield self.tab.tiles
         yield Footer()
 
     def on_mount(self):
+        self._start_theme()
         self._title_panels()
         self._show_tabs()
         self.refresh_panels()
         self.query_one("#commands", Panel).query_one("DataTable").focus()  # not the top bar: the arrows work at once
         self.set_interval(self.ctx.boards_refresh, self.refresh_boards)  # connected, busy, not connected
+
+    def _start_theme(self):
+        """The colour theme of [tui] theme, when it is one of Textual: the palette (ctrl+p) and its themes are of
+        Textual, familiar only keeps the name of the one chosen (keep_theme)."""
+        wanted = self.ctx.theme
+        if wanted and wanted in self.available_themes:
+            self.theme = wanted
+        elif wanted:
+            self.notify(f"[tui] theme '{wanted}' is not a theme of this Textual: the default one", severity="warning",
+                        timeout=10)
+        self.started_theme = self.theme
+
+    def keep_theme(self):
+        """After the TUI closes: the colour theme chosen (ctrl+p, Change theme) goes to [tui] theme of the user
+        configuration, when it is not the one it started with; the default one takes the key away. Why it could not
+        be kept, or None."""
+        if self.started_theme is None or self.theme == self.started_theme:
+            return None
+        try:
+            actions.act_config.set_theme(self.ctx, self.theme, constants.DEFAULT_THEME)
+        except (FamiliarError, OSError) as e:
+            self._failed("theme", e)
+            return str(e)
+        return None
 
     def notify(self, message, *, markup=False, **options):
         """The text as it is: a path or a name in it may hold [ ]."""
@@ -181,6 +209,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
             self.boards_error, self.connected = str(e), None
             self._show_state()
             panel.show_boards([], str(e))
+            self.show_commands()
             return
         self.boards_error, self.connected = None, sum(1 for r in rows if r["port"])
         self._show_state()
@@ -195,31 +224,61 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
                         row["in_use"] = row["in_use"] + [f"{ui.here} here"]
         panel.show_boards(rows, "" if self.connected else "no USB serial port connected")
         self.fill_builds()  # the role of the highlighted board may have changed
+        self.show_commands()  # and its tools
 
     def refresh_panels(self):
         """Read the boards and the commands again; the highlighted rows stay where they were."""
         if not self.is_running:  # the app closes
             return
         self.read_builds()
-        self.refresh_boards()
-        panel = self.query_one("#commands", Panel)
         try:
             rows = actions.act_run.commands(self.ctx)
         except FamiliarError as e:
             self._failed("commands", e)
-            panel.show([], str(e))
+            self.command_list = ([], str(e))
         else:
-            panel.show(command_rows(rows), "" if rows else "no commands")
-        self.show_variants(panel.current())
+            self.command_list = (rows, "" if rows else "no commands")
+        self.refresh_boards()  # it shows the commands too, for the highlighted board
+        self.show_variants(self.query_one("#commands", Panel).current())
         self.show_scripts()
         self.show_pipelines()
 
+    def board_tools(self):
+        """(name, tools) of the highlighted board of the collection; None when it is not one, or has no tools: then
+        every command fits it."""
+        panel = self.query_one(BoardsPanel)
+        key = panel.board()
+        row = next((r for r in panel.read if r["board"] is not None and r["board"] == key), None)
+        return (row["board"], tuple(row["tools"])) if row is not None and row["tools"] else None
+
+    def command_unfit(self, name, variant=None):
+        """Why the command name does not fit the highlighted board (or the build of variant), "" when it does."""
+        board, tools = self.board_tools() or (None, ())
+        if board is None and variant is None:
+            return ""
+        try:
+            return actions.act_run.unfit(self.ctx, name, board, tools, variant)
+        except FamiliarError:  # no project, no such command: nothing to say
+            return ""
+
+    def show_commands(self):
+        """The commands as read last, those that do not fit the highlighted board greyed, with why; the title says
+        which board, when it has tools."""
+        if not self.is_running:
+            return
+        rows, note = self.command_list
+        self.query_one("#commands", Panel).show(command_rows(rows, self.command_unfit), note)
+        self._title_panels()
+
     def _title_panels(self):
-        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it."""
+        """Commands | Scripts | Pipelines as the title of each, the one shown marked; a click on a word shows it. The
+        commands are for the highlighted board, when it has tools: " · for nordic-1 (jlink)"."""
+        found = self.board_tools()
+        board = f" · for {found[0]} ({', '.join(found[1])})" if found else ""  # names: no [ ] in them
         for name in SIDES:
             words = [f"[{'bold reverse ' if which == name else ''}@click=app.show_panel('{which}')]{which.title()}[/]"
                      for which in SIDES]
-            self.query_one(f"#{name}", Panel).border_title = " | ".join(words)
+            self.query_one(f"#{name}", Panel).border_title = " | ".join(words) + (board if name == "commands" else "")
 
     def show_scripts(self):
         """The scripts of every folder, under its name, and the ones used last."""
@@ -308,6 +367,7 @@ class FamiliarApp(Details, Boards, Builds, Project, Tabs, Runs, App):
             return
         if panel.id == "boards":
             self.fill_builds()
+            self.show_commands()  # greyed for this board
         elif panel.id == "commands":  # a heading never comes here: the panel stops it
             self.show_variants(panel.current())
         elif panel.id == "scripts":

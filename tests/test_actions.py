@@ -378,7 +378,7 @@ def test_the_details_of_a_board_hide_its_id_without_debug(open_ctx, connected):
 def test_add_takes_the_only_unknown_board_that_presents_itself(open_ctx, connected):
     connected.extend([ESP, CH])  # CH does not present itself, so it is not a choice
     ctx = open_ctx()
-    assert actions.act_board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb"}
+    assert actions.act_board.add(ctx, "desk") == {"name": "desk", "type": "esp32c6-usb", "tools": []}
     assert inventory.load()["desk"].id == ESP_ID
     assert "board added: desk (esp32c6-usb)" in _log(ctx) and ESP_ID not in _log(ctx)  # no identifier without --debug
 
@@ -700,6 +700,24 @@ def test_a_build_for_an_extra_role_of_the_board_is_not_warned_about(open_ctx, la
     question, details = ctx.ui.asked[1]
     assert question == "flash big on desk (extra role node)?"
     assert not any("is for" in d for d in details)
+
+
+def test_a_command_without_variants_for_another_role_is_warned_about(open_ctx, lab):
+    with (lab / "familiar.toml").open("a") as f:
+        f.write('\n[[commands]]\nname = "put"\nboard = true\nrole = "node"\ninterrupts = "The board restarts."\n'
+                'run = ["true", "{port}"]\n')
+    ctx = open_ctx(True, True)
+    actions.act_run.run(ctx, actions.act_run.plan(ctx, "put"))
+    assert ctx.ui.asked[1][1][1] == "familiar: desk (role nexus): The command put is for node, this board is nexus."
+
+
+def test_the_role_of_the_variant_goes_before_the_role_of_the_command(open_ctx, lab):
+    path = lab / "familiar.toml"
+    path.write_text(path.read_text().replace('board = true\ninterrupts', 'board = true\nrole = "node"\ninterrupts'))
+    _built(lab, "small")
+    ctx = open_ctx(True, True)
+    actions.act_run.run(ctx, actions.act_run.plan(ctx, "flash", "small"))
+    assert not any("is for" in d for d in ctx.ui.asked[1][1])
 
 
 def test_a_build_for_a_role_the_board_does_not_have_names_its_extra_roles(open_ctx, lab):

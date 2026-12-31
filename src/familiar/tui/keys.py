@@ -18,6 +18,9 @@ KEYS = (  # a tab for each
                  "themselves: [tui] boards_refresh, 2s if not set); after a change in a configuration file: the menu "
                  "Settings, Check the configuration"),
           ("p", "switch the profile, in this TUI only (not while an action runs)"),
+          ("Ctrl+P", "the command palette of Textual, the library the TUI is made with: its commands (Theme, Keys, "
+                     "Maximize, Screenshot, Quit) and the colour themes come with Textual; familiar only keeps the "
+                     "theme chosen, for the next time ([tui] theme)"),
           ("b", "the builds and the runs of the pipelines kept in the archive, of current and of the archive (also the "
                 "menu Project)"),
           ("B", "the next tab of the panel Builds (Shift+b; a click on its title too): All (every build in "
@@ -42,6 +45,11 @@ KEYS = (  # a tab for each
                 "time, the tag of the build it keeps (archive_flash or archive_info); a pipeline: the tag of the run "
                 "and of its builds, and a copy of the run to the archive at its end; then Run or Dry run"),
           ("d", "dry run: what would run, in a new tile; nothing runs"),
+          ("e", "change the highlighted command or pipeline (also in its details, and the menu Project): its "
+                "window, filled in; Save shows the lines that change and asks; a command with several steps or "
+                "a shell: in the file"),
+          ("Delete", "in the panels Commands and Pipelines: take the highlighted one out of its file (asks "
+                     "first; a pipeline that runs it is a warning); its history stays"),
           ("s", "stop the action of the tile chosen (a pipeline on several boards at once has a tile for "
                 "each: any of them that runs stops it all)")),
     _keys("Boards",

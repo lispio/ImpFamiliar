@@ -202,8 +202,10 @@ class Builds:
                             "steps, and the build a copy of that file (familiar archive info)", severity="warning")
             elif len(names) == 1:
                 self._flash_with(row, names[0])
-            else:
-                self.push_screen(ChooseScreen(f"Flash {row['id']} with", names),
+            else:  # one that does not fit the board or the build: with why, it may be chosen all the same
+                why = [self.command_unfit(name, row.get("variant")) for name in names]
+                options = [f"{name}  ({reason})" if reason else name for name, reason in zip(names, why)]
+                self.push_screen(ChooseScreen(f"Flash {row['id']} with", options),
                                  lambda index: None if index is None else self._flash_with(row, names[index]))
 
         self.work("archive flash", lambda ctx: actions.act_archive.flash_commands(ctx, row["path"]), found)

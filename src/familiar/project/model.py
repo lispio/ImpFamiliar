@@ -21,7 +21,8 @@ class Variant:
 
     name: str
     help: str
-    values: dict  # every key of the entry, name and help included
+    values: dict  # every key of the entry, name and help included, without programmer
+    programmer: tuple = ()  # the tools its build is flashed with, e.g. ("stlink",); (): not said (fill.fits_variant)
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,8 @@ class CommandDef:
     group: str | None = None  # the section it is shown in (familiar run, the TUI); None: none given
     archive_flash: tuple = ()  # templates: the files to flash, kept in the archive (files/) after every run
     archive_info: tuple = ()  # templates: the files that say how it was built, kept in the archive (config/)
+    role: str | None = None  # the role of the board it is for, when its variant gives none (fill.role_of)
+    tools: tuple = ()  # the tools it needs on its board, e.g. ("west", "jlink"); (): any board (fill.fits_board)
 
 
 @dataclass(frozen=True)

@@ -33,6 +33,18 @@ def named(path, table, data, what):
         yield name, where, entry
 
 
+def tool_names(path, where, key, value, one=False):
+    """The names of tools (tools of a board or a command, programmer of a variant) as a tuple: a list of names, each
+    once; one: a single name as a string too."""
+    if one and isinstance(value, str):
+        value = [value]
+    if (not isinstance(value, list) or not all(isinstance(v, str) and NAME.fullmatch(v) for v in value)
+            or len(set(value)) < len(value)):
+        what = "a name or a list of names" if one else "a list of names"
+        fail(path, where, f'{key} is {what} of tools, each once: letters, digits, - and _ (e.g. ["west", "jlink"])')
+    return tuple(value)
+
+
 def known(path, where, entry, allowed):
     """Every key of the entry is one of allowed: a typing error is told, not left out in silence."""
     for key in entry:

@@ -422,6 +422,7 @@ def test_delete_asks_too_and_no_keeps_the_board(open_ctx, lab):
 def test_delete_on_an_unknown_board_removes_nothing(open_ctx, lab):
     async def scenario(app, pilot):
         await highlight(app, pilot, "boards", "/dev/ttyUSB0")
+        panel(app, "boards").query_one(DataTable).focus()  # Delete in the panel Commands is of the commands
         await pilot.press("delete")
         await pilot.pause()
         assert len(app.screen_stack) == 1 and "no board of your collection is highlighted" in app.notified

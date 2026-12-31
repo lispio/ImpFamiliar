@@ -145,7 +145,7 @@ def test_a_note_in_the_file_is_checked(note, error):
     ('name = "a"\nid = "x"', "board 'a': type is required"),
     ('name = "a"\ntype = "t"', "board 'a': id is required"),
     ('name = "a"\ntype = "t"\nid = "x"\nrole = "hub"',
-     "board 'a': unknown key 'role' (allowed: id, links, monitor_port, name, note, port_names, type)"),
+     "board 'a': unknown key 'role' (allowed: id, links, monitor_port, name, note, port_names, tools, type)"),
 ])
 def test_a_wrong_entry_of_the_collection_is_an_error_that_names_it(entry, error):
     inventory.boards_path().parent.mkdir(parents=True, exist_ok=True)

@@ -311,7 +311,7 @@ list of commands, in their groups when they have one ([groups](#groups)).
 |---|---|
 | `COMMAND` | The command, by its `name` in the project configuration. |
 | `VARIANT` | The variant, for a command that needs one, e.g. `familiar run build nexus-web`. For a command with `needs`, it may be left out when one variant is ready; with several, familiar asks ([builds](#builds-and-other-outputs)). |
-| `--list` | The list of commands; with `COMMAND`: the list of its variants, for a command with `output` also which are built (time, size). |
+| `--list` | The list of commands; with `COMMAND`: the list of its variants, for a command with `output` also which are built (time, size). A variant whose build the command does not flash says why: `(stlink: not with west, jlink)` ([tools](#which-commands-fit-a-board-tools)). In JSON: `tools` of a command, `programmer` and `fits` of a variant. |
 | `--built` | Only the variants of `COMMAND` that are built, e.g. `familiar run build --built`. |
 | `--dry-run` | Shows the steps with every value filled in and the folder they run in; runs nothing. |
 | `--tag TAG` | The tag of the build, for a command that keeps it ([tags](#tags)), e.g. `--tag v0.1.0`; without it the build has none. |
@@ -335,7 +335,21 @@ Adds a command to the project configuration, at its end; what is there stays as 
 | `--group GROUP` | The group it is listed in. |
 | `--about HELP` | One line for the list of commands. |
 | `--interrupts TEXT` | For a command that stops what runs on the board, e.g. a flash: what happens to it; shown, and asked before each run. |
+| `--role ROLE` | The role of the board it is for: on a board with another role it is a warning and a question before it runs ([another role](#commands-on-a-board)). A project with `[[roles]]` takes only one of them. |
 | `--dry-run` | Checks it and shows what would be written; writes nothing. |
+
+### `familiar command edit NAME [options] [-- COMMAND]`, `familiar command remove NAME`
+
+Changes a command of the project configuration, or takes it out ([changing a command](#changing-or-removing-a-command)).
+
+| Option | What it does |
+|---|---|
+| `--group GROUP`, `--about HELP`, `--interrupts TEXT`, `--role ROLE` | As in `command create`: takes the place of what is written; `""` takes it away. |
+| `-- COMMAND` | What it runs, as in the terminal; only for a command with one `run`, without a shell. |
+| `--dry-run` | Checks it and shows the lines that would change; writes nothing. |
+| `--yes` | Writes it without the question (for scripts). |
+
+`command remove` takes `--dry-run` and `--yes` too.
 
 ### `familiar script list`, `familiar script run NAME [options] [-- ARGS]`
 
@@ -358,6 +372,8 @@ The pipelines of the project: its commands, scripts and the monitor, one after a
 | `pipeline list` | The pipelines: what each does, its steps, and how it ended last. |
 | `pipeline run NAME [--tag TAG] [--auto-archive] [--dry-run] [--yes]` | Runs the steps one after another, to the first that fails. Asks once, before the first step. Every run is kept in the archive ([the runs of a pipeline](#the-runs-of-a-pipeline-in-the-archive)); `--tag`: the tag of the run and of its builds; `--auto-archive`: the run is copied to the archive at its end. `--dry-run`: shows what would run and on which boards, runs nothing; exit code 1 when the pipeline would not start. |
 | `pipeline create NAME --step STEP ... [--about HELP] [--dry-run] [--yes]` | Adds a pipeline to the file of the pipelines. `--step`, once for each step: the step as it is written in the file, in single quotes. `--dry-run`: checks it and shows what would be written. |
+| `pipeline edit NAME [--step STEP ...] [--about HELP] [--dry-run] [--yes]` | Changes a pipeline: `--step`, once for each step, takes the place of all its steps; `--about ""` takes what it does away. Shows the lines that change and asks; the rest of the file stays as it is. |
+| `pipeline remove NAME [--dry-run] [--yes]` | Takes a pipeline out of the file, after a question; another pipeline that runs it is a warning. Its history and its runs in the archive stay. |
 | `pipeline history [NAME] [--last N] [--all]` | When the pipelines of this project ran and how they ended, the newest first. `--last N`: how many (default 20). `--all`: of every project. |
 
 ### `familiar output list [COMMAND]`, `familiar output remove ...`
@@ -393,14 +409,15 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 
 | Command | What it does |
 |---|---|
-| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. A board with several ports has a line for each of them. `--all`: also the boards of the collection that are not connected. |
+| `board list [--all]` | The connected boards: name, type, role and tools, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. A board with several ports has a line for each of them. `--all`: also the boards of the collection that are not connected. |
 | `board types` | The board types, where each comes from (`user` or `project`) and how to read the identifier. |
-| `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. For a board without a serial port `PORT` is its place in the list, e.g. `usb:3-6.2`. |
+| `board add NAME [--port PORT] [--type TYPE] [--id ID] [--tools TOOL]...` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. For a board without a serial port `PORT` is its place in the list, e.g. `usb:3-6.2`. `--tools`: a tool it is flashed and debugged with, once for each ([tools](#which-commands-fit-a-board-tools)). |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
 | `board remove NAME [--yes]` | Removes a board from the collection, with its roles in every profile. Asks first. |
 | `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. A board with extra roles keeps its role: they go first. |
 | `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
+| `board tools NAME TOOL...`, `board tools NAME --clear` | The tools a board of the collection is flashed and debugged with, e.g. `west jlink`; they replace those it has. `--clear`: none, so any command fits it ([tools](#which-commands-fit-a-board-tools)). |
 | `board port BOARD PORT [--monitor] [--name NAME]`, `board port BOARD PORT --clear` | For a board with several ports: the one the monitor opens, and your name for it; `PORT` is its number, e.g. `04` or `usb/00` ([several ports](#several-ports-two-cables-no-port)). |
 | `board link BOARD PORT --name NAME` | Links another USB device with a board: its second cable, or a USB-UART adapter. Its ports become ports of the board. |
 | `board unlink BOARD NAME` | Takes a linked device away, with what you set for its ports. |
@@ -485,7 +502,7 @@ Next to them:
 | File | What is in it | Who writes it |
 |---|---|---|
 | `pipelines.toml` in the project | The pipelines: commands one after another. `familiar.toml` names it: `pipelines = "pipelines.toml"` in `[project]`. | The project |
-| `~/.config/familiar/boards.toml` | Your boards: name, type, identifier, note. One list for all the projects. | familiar |
+| `~/.config/familiar/boards.toml` | Your boards: name, type, identifier, note, tools. One list for all the projects. | familiar |
 | `~/.config/familiar/board-types.toml` | How your boards are recognised ([board types](#board-types)). | You |
 | `~/.config/familiar/trust/<profile>.json` | Which files you let run their commands ([trust](#trust)). | familiar, after your yes |
 
@@ -634,6 +651,7 @@ What comes of it:
 | A role or a folder for everyone, a command that is there | `familiar.toml` of the project | by hand |
 | A new type of board | `board-types.toml`; `familiar.toml` when everyone in the project has such boards | by hand |
 | The name or the note of a board, the port of its monitor, its linked devices | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; in the TUI the details of the board |
+| The tools of a board | `boards.toml` | `familiar board tools`; in the TUI Tools in the details of the board |
 
 After a change by hand: `familiar config check`.
 
@@ -772,6 +790,7 @@ Optional; without it the defaults are used.
 | `[tui] boards_refresh` | `"2s"` | How often the TUI reads the boards again by itself: a time of at least `1s`, e.g. `5s` or `1m`. |
 | `[tui] outputs` | `"main"` | Where a new output opens: `"main"`, a tile in Main, or `"tabs"`, a tab for each command and variant. The TUI sets it: View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab` | `[]` | The views that open in a tab of their own: `"builds"`, `"history"`, `"library"`. The TUI sets it: the box tab, always open in a new tab ([builds in the TUI](#builds-in-the-tui)). |
+| `[tui] theme` | the default of Textual | The colour theme the TUI starts with, e.g. `"nord"`. The themes come with Textual, the library the TUI is made with; the TUI sets the key when it closes, after you choose one with Theme in the palette (`Ctrl+P`, [keys](#keys)). The default theme takes the key away; a name this Textual does not have is a notification, and the default one is used. |
 
 ### Where the files are
 
@@ -884,6 +903,8 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `archive_info` | The files that say how a build was made, e.g. `.config`; kept with every build. |
 | `board` | `true`: the command works on a board ([commands on a board](#commands-on-a-board)). |
 | `interrupts` | With `board`: what happens to the board, e.g. `"The board restarts with the new firmware."`; shown and asked before the command runs. |
+| `role` | The role of the board the command is for, e.g. `"nrf5340"`: on a board with another role it is a warning and a question ([another role](#commands-on-a-board)). The `role` of its variant goes first. With `[[roles]]` in the project, one of them. |
+| `tools` | With `board`: the tools it needs on the board, e.g. `["west", "jlink"]`; on a board without all of them it is a warning and a question ([tools](#which-commands-fit-a-board-tools)). |
 | `low_priority` | `true`: run with the lowest CPU priority. |
 | `endless` | `true`: the command never ends by itself (a monitor, `tail -f`); for the warning on saving. |
 | `args` | `true`: the command takes arguments after `--` ([arguments](#arguments-after---)). |
@@ -908,7 +929,8 @@ argument and is never run as a command. Use `shell = true` only for what needs i
 | `{{`, `}}` | The braces themselves. |
 
 Every value is checked when the file is read: an unknown value, or a key missing in one of the variants, is an
-error then (exit code 3), not in the middle of a long run.
+error then (exit code 3), not in the middle of a long run. A variant may also have `programmer`, what its build is
+flashed with ([tools](#which-commands-fit-a-board-tools)): a key for familiar, not a value for the steps.
 
 ### Adding a command
 
@@ -916,7 +938,7 @@ You can write a command in the file, or give it as you would run it in the termi
 
 ```sh
 familiar command create nrf-build --group nordic -- west build -b nrf5340dk/nrf5340/cpuapp -d build/nrf app
-familiar command create nrf-flash --group nordic --interrupts "The board restarts." \
+familiar command create nrf-flash --group nordic --role nrf5340 --interrupts "The board restarts." \
     -- west flash -d build/nrf --runner jlink --dev-id {probe}
 familiar run nrf-flash
 ```
@@ -926,13 +948,38 @@ familiar run nrf-flash
 - It runs in `workdir`, not in the folder you are in now.
 - `board = true` is added by itself when the command uses `{port}`, `{probe}`, `{board}` or `{role}`, or has
   `--interrupts`.
+- `--role` writes `role`: a run on a board with another role is a warning and a question
+  ([another role](#commands-on-a-board)).
 - The file has changed, so familiar asks about [trust](#trust) before the next run.
 - **Warnings**, and the command is written all the same: a port written as it is (`/dev/ttyACM3` may be another board
   next time); `--dev-id {port}` in place of `{probe}`; a command on a board without `--interrupts`, so without a
   question before it runs.
 
-Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand, and so is every change of
-a command that is there. In the TUI: [New command](#a-new-command-in-the-tui).
+Variants, several steps, `needs`, `output` and `shell = true` are written in the file by hand. In the TUI:
+[New command](#a-new-command-in-the-tui).
+
+### Changing or removing a command
+
+```sh
+familiar command edit nrf-flash --about "flash the nRF5340 DK" --role nrf5340
+familiar command edit nrf-flash -- west flash -d build/nrf --runner jlink --dev-id {probe}
+familiar command remove nrf-flash
+```
+
+- **Only the lines of this command change**; the rest of the file stays as it is. What you give takes the place of what
+  is written, `""` takes it away (`--group ""`); the rest of the command, e.g. its variants, `needs` or `archive_flash`,
+  stays in its lines, with its comments.
+- **First the lines that change, then a question** (`-` goes, `+` comes); `--yes` answers it, `--dry-run` only shows
+  them. A comment in a line that changes goes with it: familiar says so first.
+- `-- COMMAND` only for a command with one `run`, without a shell; one with `steps` or `shell = true` changes in the
+  file. A command that gets `{port}`, `{probe}` or `--interrupts` gets `board = true` too.
+- **Remove** asks first. A pipeline with a step on the command is a warning: until that step changes, familiar refuses
+  the project (the error names the step). The history stays.
+- A command written in an unusual way (e.g. `commands = [{ ... }]` in one line) is not changed: familiar says so and
+  writes nothing. A new name: in the file, by hand.
+- The file has changed, so familiar asks about [trust](#trust) before the next run.
+
+In the TUI: `e` and `Delete` in the panel Commands ([a new command in the TUI](#a-new-command-in-the-tui)).
 
 ### Groups
 
@@ -1177,8 +1224,8 @@ familiar run build nrf52840
 - Where: `<archive>/<project>/<part>/builds/<role>/<variant>/<ID>/`. `<part>` is `current`, the last builds, or
   `archive`, the builds you keep for good ([keeping a build for good](#keeping-a-build-for-good)). `<project>` is the
   name on the [card](#the-card-of-the-project), else the name of the project folder; a character that is not a letter,
-  a digit, `.`, `-` or `_` becomes `-`. A variant without a role goes to `no-role/`, a command without a variant to
-  `no-variant/`.
+  a digit, `.`, `-` or `_` becomes `-`. The role is that of the variant, else that of the command; a build without
+  one goes to `no-role/`, a command without a variant to `no-variant/`.
 - **The ID of a build**: its variant and when it began, `nrf52840-2026-12-28T14-02-11`; `-2`, `-3` for another build
   in the same second; `no-variant-…` for a command without a variant; `SET.VARIANT-…` when the name of the variant is
   in several sets. It is the name of its folder and never changes.
@@ -1215,7 +1262,7 @@ familiar archive info
 #  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
 #    the builds you keep for good: copies of builds of current (familiar archive add); no limit
 #    none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it
-#  command build (familiar.toml:88):
+#  command build (familiar.toml:94):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
@@ -1223,9 +1270,9 @@ familiar archive info
 #    config/ {builds}/{board.name}/build_info.yml
 #    config/ {builds}/{board.name}/zephyr/runners.yaml
 #  flash from the archive (familiar archive flash ID|latest COMMAND):
-#    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
-#    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
-#    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-esp-file (familiar.toml:123): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
+#    flash-jlink-file (familiar.toml:148): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-stlink-file (familiar.toml:179): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
 #  builds in the archive: 1
@@ -1395,7 +1442,8 @@ familiar archive flash latest flash-esp-file esp32s3 --dry-run
   file.
 - `west flash` reads the build folder, so a command that flashes a kept build calls the tool itself. The
   `flash-*-file` commands of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) do it with esptool,
-  JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant.
+  JLinkExe and the OpenOCD of the Zephyr SDK, with what each board needs in the key `device` of its variant
+  ([without west](#flashing-without-west-j-link-and-openocd)).
 
 In the TUI: `f` in the panel or the window Builds ([builds in the TUI](#builds-in-the-tui)).
 
@@ -1517,7 +1565,7 @@ familiar pipeline run check
 |---|---|
 | `variant` | The variant, for a command that needs one. |
 | `args` | A list of arguments, for a script and for a command with `args = true`. The [values](#8-running-commands) such as `{project}` and `{builds}` may be used, and `"{saved}"` (below). |
-| `role` | The boards the step works on. Without it: the role of the variant. |
+| `role` | The boards the step works on. Without it: the role of the variant, else that of the command. |
 | `extra` | `true`: also the boards that have this role as an extra one. |
 | `reset` | `true`: the monitor restarts the board first, as `--reset`. |
 | `duration` | Ends the step after this time, e.g. `"20s"`. |
@@ -1593,7 +1641,12 @@ familiar pipeline create quick --about "test and build the hub" \
 
 It is checked first, and written at the end of the file; the rest of the file stays as it is. A project without such a
 file gets one after your yes: familiar makes `pipelines.toml` and names it in `familiar.toml`. The file has changed, so
-the next run asks about [trust](#trust). Change or remove a pipeline by hand, in the file.
+the next run asks about [trust](#trust).
+
+**Changing or removing a pipeline:** `familiar pipeline edit NAME --step ... [--about HELP]` (the steps given take
+the place of all its steps) and `familiar pipeline remove NAME`, as for a command
+([changing a command](#changing-or-removing-a-command)): only its lines change, first the lines that change, then a
+question. Another pipeline that runs it is a warning. In the TUI: `e` and `Delete` in the panel Pipelines.
 
 **The history.** `familiar pipeline history` shows how the pipelines ended, and at which step:
 
@@ -1958,7 +2011,8 @@ asks, and gives the command `{port}` or `{probe}`.
 
 - **Another role.** When the variant has a `role` that the board has neither as its role nor as an extra role,
   familiar says so ("The build node is for il-th1, this board is nexus.") and asks. It does not refuse: you decide.
-  The same for a board without a role ("…, this board has no role.").
+  The same for a board without a role ("…, this board has no role."). A command without variants, or whose
+  variant has no `role`, can have its own `role`: "The command nrf-flash is for nrf5340, this board is nexus."
 - **The port in use.** Only one program can use a serial port at a time. Before a command on a board, familiar
   checks who has the port open (`familiar board list` shows it: `in use by picocom`). Another program: familiar
   says which one and does nothing ("close it first"). A `familiar board monitor` in another terminal: familiar offers
@@ -1996,7 +2050,108 @@ The example [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ha
 ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK and STM32F429I-DISCO. One `build`, a flash for each of the three
 ways, and `flash-*-file`, which flash without west, also a kept build ([flashing a kept build](#flashing-a-kept-build));
 the board types, and a pipeline that builds, flashes and watches all of them. What to install first (compilers,
-modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`.
+modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`. Its flash commands
+have `tools` and its variants `programmer`: give your boards their tools with `familiar board tools`
+([tools](#which-commands-fit-a-board-tools)).
+
+### Flashing without west: J-Link and OpenOCD
+
+`west flash` needs a build folder of Zephyr. A file from anywhere (another build system, a build of the archive) is
+flashed by the tool itself. familiar gives it the file and the board; the rest is the command line of the tool.
+
+```toml
+[paths]
+openocd = "/usr"                # where OpenOCD is: bin/openocd and share/openocd/scripts under it
+
+[[variants.app]]
+name = "nrf52840"
+device = "nRF52840_xxAA"        # what JLinkExe -device calls the chip
+programmer = "jlink"
+
+[[variants.app]]
+name = "stm32"
+device = "board/stm32f429discovery.cfg"   # a board file of OpenOCD
+programmer = "stlink"
+
+[[commands]]
+name = "flash-jlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["jlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["sh", "-c", '''s=$(mktemp --suffix=.jlink) && trap 'rm -f "$s"' EXIT &&
+printf 'ExitOnError 1\nr\nloadfile "%s"\nr\ng\nq\n' "$0" > "$s" &&
+JLinkExe -device "$1" -if SWD -speed 4000 -USB "$2" -autoconnect 1 -NoGui 1 -CommanderScript "$s"''',
+       "{file}", "{app.device}", "{probe}"]
+
+[[commands]]
+name = "flash-stlink-file"
+variant = "app"
+needs = "{builds}/{app.name}/app.hex"
+board = true
+tools = ["stlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["{openocd}/bin/openocd", "-s", "{openocd}/share/openocd/scripts", "-f", "{app.device}",
+       "-c", "adapter serial {probe}", "-c", "program {file} verify reset exit"]
+```
+
+```sh
+familiar run flash-stlink-file stm32 --dry-run
+#  in /home/you/src/lab (board: disco-1 (role stm32)):
+#    /usr/bin/openocd -s /usr/share/openocd/scripts -f board/stm32f429discovery.cfg -c 'adapter serial {probe}' -c 'program /home/you/src/lab/build/stm32/app.hex verify reset exit'
+```
+
+- **JLinkExe** reads its commands only from a file: the command writes a temporary one and removes it when it ends
+  (`trap`). The file holds only the path of the image; the number of the J-Link goes as `-USB {probe}`, so with
+  several connected each board gets its own image. `ExitOnError 1`: a step that fails ends JLinkExe with an error,
+  so familiar sees a failed run, not `ok`. With `--dry-run` this command shows its whole script, in quotes.
+- **OpenOCD** takes the programmer by `adapter serial {probe}`. `-f` is the board file of the variant; `program
+  {file} verify reset exit` flashes, checks and restarts. On a board where a running program makes connecting fail,
+  add `-c "reset_config srst_only srst_nogate connect_assert_srst"` before `program`
+  ([common problems](#13-common-problems)).
+- **`{file}`** is the file of `needs`, or with `familiar archive flash` its copy in the archive
+  ([flashing a kept build](#flashing-a-kept-build)). **`{probe}`** is the USB serial number of the board: familiar
+  shows `{probe}`, not the number.
+- `device` is a key of the variant like any other (`{app.device}`); `programmer` and `tools` tell you when a command
+  does not fit the board ([tools](#which-commands-fit-a-board-tools)).
+- The tools themselves (J-Link Software, OpenOCD, udev rules for the programmers) you install yourself; familiar runs
+  them, it does not bring them. [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) has both for its
+  boards, with the OpenOCD of the Zephyr SDK.
+
+### Which commands fit a board: tools
+
+A board can be flashed in several ways (west, esptool, JLinkExe, OpenOCD), and a board has some of the tools for it,
+not all. Say which ones, and familiar tells you when a command needs another:
+
+```toml
+[[variants.board]]
+name = "stm32"
+programmer = "stlink"           # what its build is flashed with: a name, or a list
+
+[[commands]]
+name = "flash-jlink"
+board = true
+tools = ["west", "jlink"]       # what it needs on the board; only in a command with board = true
+```
+
+```sh
+familiar board tools nordic-1 west jlink     # the tools of a board of the collection; --clear takes them away
+familiar board add nordic-2 --tools jlink    # or when it is added
+```
+
+- **A board fits a command** when it has all the tools of the command. A board without `tools`, or a command without
+  them, fits any.
+- **A variant fits a command** when one of its `programmer` is a tool of the command. A variant without `programmer`
+  fits any. `programmer` is for familiar, not a value for the steps: `{board.programmer}` is an error.
+- **Said, never refused.** Before a run on a board that does not fit, familiar says why and asks, as with
+  another role: "This board uses jlink; flash-esp needs west, esptool." or "The variant stm32 is flashed with
+  stlink; flash-jlink uses west, jlink." `familiar run COMMAND --list` marks a variant that does not fit, and
+  `pipeline run --dry-run` shows the warning under the board, not as a problem.
+- **In the TUI** what does not fit the highlighted board is greyed, with why at the end of its help; nothing is hidden
+  ([boards in the TUI](#boards-in-the-tui)).
+- The names are yours: letters, digits, `-` and `_`. familiar knows none of them; a tool of a board that no command of
+  the project needs is a warning, and it is written all the same (it may be one for another project).
 
 ### Actions that interrupt a board
 
@@ -2139,6 +2294,9 @@ shows the details.
   ([builds in the TUI](#builds-in-the-tui)).
 - **On the right one of three**, changed with `c` or a click on its title:
   - **Commands** in their groups ([groups](#groups)), and under them **Variants**: what is built (time, size) or ready;
+    what does not fit the highlighted board (its tools) or the command (the `programmer` of a variant) is greyed, with
+    why at the end of its help, and the title says the board: `· for nordic-1 (jlink)`
+    ([tools](#which-commands-fit-a-board-tools));
   - **Scripts**: the ones used last, then every folder ([scripts](#scripts)); under them what the highlighted script
     says of itself;
   - **Pipelines**: each with how it ended last, and under them its steps ([pipelines](#pipelines)).
@@ -2160,7 +2318,9 @@ goes on with what it had.
 | Project | Show the project | The card of the project ([below](#the-project-and-the-library)). |
 | | Create a configuration | A new `familiar.toml`, as `familiar config init`. |
 | | New command | A window that adds a command ([below](#a-new-command-in-the-tui)). |
+| | Edit the command, Remove the command | The highlighted command, as `e` and `Delete` in the panel Commands. |
 | | New pipeline | A window that makes a pipeline ([below](#scripts-and-pipelines-in-the-tui)). |
+| | Edit the pipeline, Remove the pipeline | The highlighted pipeline, as `e` and `Delete` in the panel Pipelines. |
 | | Outputs (list, remove) | The folders the commands have made, to tick and remove. |
 | | Builds | The builds and the runs of current and of the archive (`b`, [below](#builds-in-the-tui)). |
 | Profile | Show the profile | Why it was chosen, its files, its log and its paths. |
@@ -2191,6 +2351,7 @@ Builds `Space`, `t`, `f`) do nothing while the panels are hidden: in another tab
 | `q` | Quits. While actions run it asks once whether to stop all of them; while tiles or views in a tab are open, it asks too: what they show goes. |
 | `F1`, `F2`, `F5` | The keys; the menu; refresh. |
 | `p` | Switches the profile of this window (not while an action runs). |
+| `Ctrl+P` | The command palette. **It comes with Textual**, the library the TUI is made with, and so do its commands (Theme, Keys, Maximize, Screenshot, Quit) and every colour theme; familiar adds nothing to it. familiar only keeps the theme you choose with Theme: the TUI starts with it the next time ([`[tui] theme`](#the-user-configuration-configfamiliarconfigtoml)). |
 | `Tab`, `Shift+Tab` | The next item, the one before. |
 | `Enter`, a double click | The details of a board, a command, a script or a pipeline. |
 | `Esc` | Closes a menu or a window. |
@@ -2199,6 +2360,8 @@ Builds `Space`, `t`, `f`) do nothing while the panels are hidden: in another tab
 | `r` | Runs the highlighted command (its highlighted variant, on the highlighted board), script or pipeline. |
 | `R` | Runs a command or a script with options (Shift+r); a pipeline with its tag and auto-archive. |
 | `d` | Dry run: what would run, in a new tile; nothing runs. |
+| `e` | Changes the highlighted command or pipeline: its window, filled in ([below](#a-new-command-in-the-tui)). |
+| `Delete` | In the panels Commands and Pipelines: takes the highlighted one out of its file (asks first). |
 | `s` | Stops the action of the tile chosen, the way Ctrl+C does in the terminal. |
 | **Boards** | |
 | `Right`, `Left` | Open and close the ports of a board with several. On the row of a port `m` and `o` open this port; the other keys work on the whole board. |
@@ -2294,6 +2457,10 @@ A pipeline has a tab of its own. One tile shows its whole course and the summary
 5. Enter changes a step, Delete removes it, the buttons Up and Down move it.
 6. **Save** checks everything, shows what will be written, and asks. With an error the window stays, with all you typed.
 
+**Changing a pipeline:** `e` in the panel Pipelines, Edit in its details, or Project → Edit the pipeline: the same
+window with its steps; its name stays. Save shows the lines that change and asks. `Delete` takes it out, after a
+question.
+
 Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 
 ### A new command in the TUI
@@ -2301,7 +2468,9 @@ Pipelines that are in the file are changed by hand ([pipelines](#pipelines)).
 Project → New command, or New command in the details of a board (then it starts as a flash):
 
 1. Give its name, the [group](#groups) it is listed in and what it does. With an empty group a build goes to `build`, and
-   a flash to `flash`.
+   a flash to `flash`. **Role**: the role of the board it is for (`role`), `(no role)`, or `+ new role`, which
+   defines one in the profile, together with the command after your yes. With `[[roles]]` in the project, only
+   its roles, without `+ new role`. From the details of a board the window starts with the role of the board.
 2. Choose `build`, `flash` or `other`. A flash has one more field: what happens to the board. familiar shows it and asks
    before each run.
 3. Paste the command as it works in the terminal, also in several lines that end with `\`. The window says in which
@@ -2313,24 +2482,30 @@ Project → New command, or New command in the details of a board (then it start
 There is no shell under it, so `|`, `&&`, `>` or `$NAME` outside single quotes are refused: write such a command in the
 file, with `shell = true`. The rest is as in the command line ([adding a command](#adding-a-command)).
 
+**Changing a command:** `e` in the panel Commands, Edit in its details, or Project → Edit the command: the same
+window, filled in; its name stays, and an empty group is none. **Save** shows the lines that change (`-`, `+`) and
+asks; with nothing changed the window says so. A command with several steps or a shell changes in the file.
+`Delete` takes it out, after a question; a pipeline that runs it is a warning
+([changing a command](#changing-or-removing-a-command)).
+
 ### Boards in the TUI
 
-- **Details** (Enter): name, type, roles, note, state, port, maker, USB IDs, the last run, and how the board is
-  identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets
-  `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
+- **Details** (Enter): name, type, roles, note, tools, state, port, maker, USB IDs, the last run, and how the board is
+  identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets `board id shown
+  on screen: NAME`, without the identifier. With `--debug` it is shown at once.
 - **The buttons in the details:** Set role, Extra roles (only for a board that has a role), Edit note, Rename, Remove,
-  History, New command ([above](#a-new-command-in-the-tui)). After a new name the roles in every profile follow it.
-  Remove asks first.
+  History, Tools (its tools by spaces, e.g. `west jlink`; empty takes them away), New command
+  ([above](#a-new-command-in-the-tui)). After a new name the roles in every profile follow it. Remove asks first.
 - **Ports** (for a board with several ports or linked devices): choose a port to give it a name or to make it the one of
   the monitor, or unlink a device.
 - **Link with a board** (in the details of an unknown one): its second cable or an adapter becomes a part of a board you
   have ([two cables](#several-ports-two-cables-no-port)).
 - **A new role where a role is chosen:** `+ new role` at the end of the list asks for its name and what it means, and
   the board gets it.
-- **Add a board** (`a`, or in the details): its name, and a role from the list; its type, when several fit. For a board
-  that does not present itself there is also a field for its identifier. **Read id** (when its type has `read_id`) reads
-  it: this interrupts the board, so it asks first, and then shows in the window what the program wrote
-  ([adding boards](#adding-boards)).
+- **Add a board** (`a`, or in the details): its name, and a role from the list; its type, when several fit; under the
+  roles the tools it has, by spaces (Tab gets there; it may stay empty). For a board that does not present itself there
+  is also a field for its identifier. **Read id** (when its type has `read_id`) reads it: this interrupts the board, so
+  it asks first, and then shows in the window what the program wrote ([adding boards](#adding-boards)).
 - **The history** (`h`): what was done with the board in this project, and in the other tab in all of them, the last 100
   in each ([the history](#the-history-of-the-boards)).
 
@@ -2375,7 +2550,8 @@ again after a copy, a removal or a tag.
 - **`t`** changes the tag of the highlighted build; an empty tag takes it away. A run gets its tag when it runs
   ([tags](#tags)).
 - **`f`** flashes the highlighted build on the highlighted board of the panel Boards, with a command that can flash
-  it. When several can, familiar asks which. Before that, the same questions come as with `familiar archive flash`
+  it. When several can, familiar asks which; one that does not fit the board or the build has why after its name,
+  and may be chosen all the same. Before that, the same questions come as with `familiar archive flash`
   ([flashing a kept build](#flashing-a-kept-build)). The window closes, and the output is in a tile of Main
   (with the outputs in tabs: in the tab of its command).
 
@@ -2435,7 +2611,9 @@ The same core is under both, so the rules, questions and log are the same; some 
 | The scripts | `script list`, `script run` | the panel Scripts (`c`) |
 | The pipelines: list, run | `pipeline list`, `pipeline run` | the panel Pipelines (`c`) |
 | A new command | `command create` | Project → New command; New command in the details of a board |
+| Change or remove a command | `command edit`, `command remove` | `e`, `Delete` in the panel Commands; Edit, Remove in its details |
 | A new pipeline | `pipeline create` | Project → New pipeline |
+| Change or remove a pipeline | `pipeline edit`, `pipeline remove` | `e`, `Delete` in the panel Pipelines; Edit, Remove in its details |
 | The history of the pipelines | `pipeline history` | Enter on a pipeline; Boards → History |
 | The monitor, with a restart | `board monitor`, `--reset` | `m`, `M` |
 | The monitor waits for its board | with `--reconnect` | always |
@@ -2449,6 +2627,7 @@ The same core is under both, so the rules, questions and log are the same; some 
 | A port for one run | `--port` | `m` or `o` on the row of the port |
 | Link, unlink a USB device | `board link`, `board unlink` | Link with a board; Ports |
 | Rename, remove a board, its note | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
+| The tools of a board | `board tools`, `board add --tools` | Tools in the details; the field in Add a board |
 | The role and the extra roles of a board | `board role` | Set role, Extra roles |
 | A board by its role | `--role`, `--extra` | the highlighted board |
 | The history of the boards | `board history` | `h`; Boards → History |
@@ -2572,6 +2751,10 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `--tag is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--tag`. |
 | `--for is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--for`. |
 | `command 'X' works on a board: its build is of the board it runs on; give that one with --board` | `--for` is for a command that works on no board; this one takes the board with `--board`. |
+| `give the tools, or --clear` | `familiar board tools NAME TOOL...`, or `--clear` to take its tools away ([tools](#which-commands-fit-a-board-tools)). |
+| `tools is for a command with board = true` | Tools are what a command needs on a board: give it `board = true`, or take `tools` away. |
+| `{SET.programmer}: programmer of a variant is for familiar, not a value of the steps` | `programmer` says what the build is flashed with; put what the steps need in another key, e.g. `device`. |
+| `This board uses X; C needs Y.`, `The variant V is flashed with X; C uses Y.` | A warning, not an error: answer `y` if you know better. Else give the board its tools (`familiar board tools`) or take the command that fits; in the TUI it is the one that is not greyed. |
 | `no board 'x' in the collection; see: familiar board list` | Give `--for` the name of a board of your collection. |
 | `The build X is for R, the board B is ...` (`--for`) | Only a warning, you decide. To give the board the role: `familiar board role B R`. |
 | `WARNING: the copy takes X MiB, the disk of the archive has Y GiB free: it may stop half way` | Make space on the disk, or keep the archive on another one: `familiar config path archive FOLDER`. |
@@ -2595,10 +2778,11 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `the main USB device of ... is not connected` | `{probe}` is the number of the programmer on the main device of the board: connect this cable. |
 | A board is in the list after its socket in a USB hub was switched off | Some hubs turn off only the power, not the data lines, and a board with a second cable stays on: take the cable out. |
 | `DP initialisation failed` (OpenOCD, STM32) | The running program makes connecting fail: hold the processor in reset meanwhile, as `flash-stlink` of [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) does (`reset_config srst_only srst_nogate connect_assert_srst`). |
+| A flash with JLinkExe ends `ok`, but the board has the old firmware | Without `ExitOnError 1` in its script JLinkExe ends with 0 also when a step fails: put it first, as in [without west](#flashing-without-west-j-link-and-openocd). |
 | `Failed to read memory` at the end of a flash (OpenOCD, STM32) | Seen on an STM32F429I-DISCO after a flash that worked: look at the exit code, 0 is a success. |
 | `... in the command needs a shell` (New command) | Put the character in single quotes, or write the command in the file, with `shell = true` ([adding a command](#adding-a-command)). |
 | `this name is used twice; nothing was written` | The project has a command with this name: give another one, or change that one in the file. |
-| `several unknown boards connected: give --port` | Choose the board with `--port`; `familiar board list` shows the ports. |
+| `several unknown boards connected: give --port` | Choose the board with `--port` (`familiar board list` shows the ports), or give it by `--id`. |
 | `does not present itself` | Read its identifier and give it with `--id` ([adding boards](#adding-boards)). |
 | `type 'x' is defined in ... too` | The same type name in your board types and in the project: rename yours. |
 | `no role 'x' (roles: ...); add it: familiar role add x` | Roles are defined: choose one of them, or define this one ([roles](#roles)). |
@@ -2626,6 +2810,7 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `[tui] boards_refresh must be a time of at least 1s` | Give a time like `2s` or `1m`. |
 | `[tui] outputs must be "main" ... or "tabs" ...` | Fix `outputs` in `[tui]` of `~/.config/familiar/config.toml`, or choose View → Outputs in tabs, or in Main. |
 | `[tui] views_in_tab is a list of the views that open in a tab of their own: ...` | Only `"builds"`, `"history"` and `"library"`, e.g. `views_in_tab = ["builds"]`. |
+| `[tui] theme 'x' is not a theme of this Textual: the default one` | A typing error, or a theme of another version of Textual: choose one with Theme in the palette (`Ctrl+P`), or take the key away. |
 | `port ... is in use here by ...: wait until it ends` | Another action of this TUI uses the port (e.g. a flash): wait until it ends, or stop it (`s`). |
 | `... is running: wait until it ends` | The same action runs already in this TUI: one at a time. |
 | `group must be a name` | Letters, digits, `-` and `_`, e.g. `group = "checks"` ([groups](#groups)). |
@@ -2640,6 +2825,10 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `duration is required: the step never ends by itself` | Give the step a `duration`, or put it last. |
 | `unknown key 'x' for a step with ...` | This kind of step does not take the key; the message lists the ones it takes ([pipelines](#pipelines)). |
 | `not a step: ...` (`pipeline create`) | Write the step as in the file, in single quotes: `--step '{ run = "build" }'`. |
+| `'x' is like that already; nothing was written` (`command edit`, `pipeline edit`) | What you gave is what the file has: nothing to change. |
+| `command 'x' has several steps: change them in familiar.toml yourself; nothing was written` | `-- COMMAND` changes only a command with one `run`, without a shell (a command with a shell: `has a shell`); its other keys change with the options. |
+| `warning: pipeline x runs it: until you change that step in pipelines.toml, familiar refuses the project` | Only a warning. After your yes, change or take away that step in the file of the pipelines. |
+| `warning: its comments in the lines that change go: ...` | Only a warning: say `y` if they may go, or change the lines in the file yourself. |
 | `board x is not connected any more` | The board did not come back within 10 seconds after the step before: check the cable, and run again. |
 | `... cannot be asked while other boards work` | Something took a port while steps worked at once: close it, and run the pipeline again. |
 | `monitor: ... did not come back within 10s` | The board was away longer than the time of `--reconnect`, or of `[monitor] reconnect`. |

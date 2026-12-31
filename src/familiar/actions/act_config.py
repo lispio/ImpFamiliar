@@ -97,6 +97,17 @@ def set_outputs(ctx, where):
     return {"outputs": where, "file": str(context.user_file())}
 
 
+def set_theme(ctx, name, default):
+    """[tui] theme in the user configuration, so for every profile: the colour theme the TUI starts with; default
+    (the one of Textual) takes the key away. The themes themselves are those of Textual: this only keeps the name.
+    Only that line of the file changes."""
+    if not isinstance(name, str) or not name:
+        raise UsageError("theme: the name of a colour theme of the TUI")
+    writing.set_value(context.user_file(), "user", "tui", "theme", None if name == default else name)
+    ctx.log.info("config: [tui] theme %s", name)
+    return {"theme": name, "file": str(context.user_file())}
+
+
 def set_view_in_tab(ctx, name, on, listed):
     """[tui] views_in_tab in the user configuration: the view name in it (on) or not; listed: the list of now. The
     new list; an empty one takes the key away. Only that line of the file changes."""

@@ -54,13 +54,14 @@ def _row(ctx, ports, collection, known_types):
            "board": None, "role": None, "extra_roles": [],
            "type": None, "types": [t.name for t in matching], "id": None, "candidates": None,
            "in_use": list(dict.fromkeys(name for names in users.values() for name in names)), "note": None,
+           "tools": [],
            "ports": [{"port": p.device, "interface": p.number or None, "name": names.get(p.number),
                       "monitor": p is monitored, "in_use": users[p.device]} for p in ports if p.has_port],
            "main_connected": device is not None,
            "links": _links(board, {p.link for p in ports})}
     if board is not None:
         row.update(board=board.name, role=role_of(ctx, board.name), extra_roles=extra_roles_of(ctx, board.name),
-                   type=board.type, note=board.note or None)
+                   type=board.type, note=board.note or None, tools=list(board.tools))
         return row
     if port.serial and not any(t.id == "ask" for t in matching):
         row["id"] = port.serial  # unknown and presents itself: shown, so the user can add it
@@ -83,7 +84,8 @@ def list_all(ctx, all_=False):
                 rows.append({"port": None, "manufacturer": None, "board": board.name,
                              "role": role_of(ctx, board.name), "extra_roles": extra_roles_of(ctx, board.name),
                              "type": board.type, "types": [], "id": None,
-                             "candidates": None, "in_use": [], "note": board.note or None, "ports": [],
+                             "candidates": None, "in_use": [], "note": board.note or None,
+                             "tools": list(board.tools), "ports": [],
                              "main_connected": False, "links": _links(board)})
     latest = act_history.latest(ctx, [r["board"] for r in rows if r["board"]])
     for row in rows:
@@ -135,10 +137,12 @@ def _id_hint(board_type, device):
     return f"read its identifier{via}{read}, then add --id ID"
 
 
-def add(ctx, name, port=None, type_name=None, board_id=None):
+def add(ctx, name, port=None, type_name=None, board_id=None, tools=()):
     """Add a board to the collection: the one on port, or the only unknown board that presents itself, or one
-    given by its identifier and type."""
+    given by its identifier and type; tools: those it is flashed and debugged with (set_tools)."""
     inventory.check_name(name)
+    for tool in tools:
+        inventory.check_name(tool, "tool")
     collection, known_types = inventory.load(), types(ctx)
     if name in collection:
         raise UsageError(f"board '{name}' is in the collection already")
@@ -167,12 +171,12 @@ def add(ctx, name, port=None, type_name=None, board_id=None):
     if inventory.looks_like_id(name, board_id):
         ctx.ui.notice(f"warning: the name '{name}' looks like an identifier (MAC or serial number); "
                       "the name goes to the logs, so a name like nexus-desk is safer: familiar board rename")
-    collection[name] = inventory.Board(name, board_type.name, board_id)
+    collection[name] = inventory.Board(name, board_type.name, board_id, tools=_checked_tools(ctx, tools))
     inventory.save(collection)
     ctx.log.info("board added: %s (%s)", name, board_type.name)
     ctx.log.debug("board %s: id %s", name, board_id)
     act_history.add(ctx, "added", name)
-    return {"name": name, "type": board_type.name}
+    return {"name": name, "type": board_type.name, "tools": list(collection[name].tools)}
 
 
 def _board(collection, name):
@@ -459,6 +463,45 @@ def which_board_warnings(ctx, command, chosen):
         return []
     return [f"'{command.name}' does not say which board it works on, and one of the same USB maker is connected too "
             f"({', '.join(others)}): it may work on that one. {{probe}} in the command says which."]
+
+
+def tool_warnings(command, variant, board):
+    """A warning when the board (inventory.Board or None) has not all the tools of the command, and one when the build
+    of the variant is flashed with none of them (familiar.project.fill.fits_board, fits_variant)."""
+    found = []
+    if board is not None and not fill.fits_board(command, board.tools):
+        found.append(f"This board uses {', '.join(board.tools)}; {command.name} needs {', '.join(command.tools)}.")
+    if not fill.fits_variant(command, variant):
+        found.append(f"The variant {variant.name} is flashed with {', '.join(variant.programmer)}; {command.name} "
+                     f"uses {', '.join(command.tools)}.")
+    return found
+
+
+def _checked_tools(ctx, tools):
+    """The tools of a board, each once; names only; a warning for one that no command of the project needs."""
+    for tool in tools:
+        inventory.check_name(tool, "tool")
+    tools = tuple(dict.fromkeys(tools))
+    if ctx.project is not None:
+        needed = {t for c in ctx.project.commands.values() for t in c.tools}
+        unknown = [t for t in tools if t not in needed]
+        if unknown:
+            ctx.ui.notice(f"warning: no command of this project needs {', '.join(unknown)}")
+    return tools
+
+
+def set_tools(ctx, name, tools=(), clear=False):
+    """The tools of a board of the collection (none and clear: not said). A tool that no command of the project needs
+    is written all the same, with a warning: it may be one for another project."""
+    collection = inventory.load()
+    _board(collection, name)
+    if clear == bool(tools):
+        raise UsageError("give the tools, or --clear")
+    tools = _checked_tools(ctx, tools)
+    collection[name] = dataclasses.replace(collection[name], tools=tools)
+    inventory.save(collection)
+    ctx.log.info("board tools %s: %s", "cleared" if clear else "changed", name)
+    return {"name": name, "tools": list(tools)}
 
 
 def port_state(ctx, chosen):

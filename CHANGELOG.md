@@ -22,6 +22,21 @@ command line does. Described in [getting started](doc/getting-started.md).
 - **`{probe}` in a command:** the USB serial number of the board, so J-Link and ST-LINK take the right one of several.
   familiar shows `{probe}`, not the number.
 - **`familiar command create NAME -- COMMAND`:** a new command at the end of `familiar.toml`; the rest stays as it is.
+- **A command or a pipeline changed or taken away:** `familiar command edit NAME` (`--group`, `--about`,
+  `--interrupts`, `--role`, `-- COMMAND`; `""` takes a value away), `command remove`, `pipeline edit NAME --step ...`,
+  `pipeline remove`. Only its lines change, with the comments of the others; first the lines that change, then a
+  question (`--yes`, `--dry-run`). A pipeline that runs what goes is a warning. In the TUI: `e` and `Delete` in the
+  panels Commands and Pipelines, Edit and Remove in their details and in the menu Project.
+- **The role of a command:** `role = "nrf5340"` in a command, `familiar command create --role ROLE`, the field Role
+  of New command in the TUI: on a board with another role it is a warning and a question, as for the role of a
+  variant, which goes first. A step of a pipeline without `role`, and a build in the archive, take it too.
+- **The tools of a board and of a command, the programmer of a variant:** `tools = ["west", "jlink"]` in a command with
+  `board = true`, `programmer = "stlink"` in a variant, `familiar board tools NAME TOOL...` and `board add --tools`.
+  A board without the tools of a command, or a variant flashed with none of them, is a warning and a question,
+  never a refusal; `run --list` and `pipeline run --dry-run` say it too. In the TUI what does not fit the
+  highlighted board is greyed with why, never hidden; Tools in the details of a board, and in Add a board.
+- **The colour theme of the TUI is kept:** the one chosen with Theme in the palette (`Ctrl+P`) is the one it starts with
+  the next time, `[tui] theme`. The palette and the themes come with Textual.
 - The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
   boards](doc/tested-boards.md)).
 - A warning before a command that does not say which board it works on, when another one of the same USB maker is
@@ -127,13 +142,15 @@ In the TUI:
 - `q` in the TUI also asks while a tile is open, or a view in a tab: what they show goes when familiar closes.
 - `R` on a pipeline in the TUI opens its options, no longer only a message.
 - JSON, new fields: `ports`, `links`, `main_connected`, `last_run` and `last_used` (`board list`), `monitor_port` and
-  `serial_port` (`board types`), `args` (`run --list`), `folder` and `path` (`script list`), `pipelines_config`,
-  `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file` (`config trust`), `kept`
+  `serial_port` (`board types`), `args` and `role` (`run --list`), `folder` and `path` (`script list`),
+  `pipelines_config`, `pipelines_trusted` and `user_paths` (`config check`), `pipelines_file` (`config trust`), `kept`
   (`pipeline history`), `tag` and `auto_archive` (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept` and the
   event `built` (`board history`). The fields that were there stay as they were.
 
 ### Fixed
 
+- The field of what a command does is shown again in New command and Edit the command of the TUI, and Tab gets
+  there. Since v0.0.4 it was hidden, so what a command does could not be written there.
 - A stop (`s`, Ctrl+C, `--duration`) also ends the programs a program has started (`west` starts `esptool`). They used
   to go on and keep the port of the board.
 - A build for a role on a board without a role: familiar now says so before the question ("The build hello_world is
@@ -152,7 +169,7 @@ In the TUI:
 - familiar 0.0.3 refuses a `familiar.toml` with the new keys of `[project]` (`name`, `help`, `notes`, `pipelines`), with
   `[[docs]]` or with `[[devices]]`, and a user configuration with `[save] folder`, `[history]` or `[monitor]`. The files
   of 0.0.3 work as they are, with one exception: a path in `[paths]` can no longer be named `probe` or `file`.
-- familiar 0.0.3 also refuses a command with `archive_flash` or `archive_info`, a user configuration with
+- familiar 0.0.3 also refuses a command with `archive_flash`, `archive_info` or `role`, a user configuration with
   `[archive]` or with `outputs` or `views_in_tab` in `[tui]`, a command with `{probe}` or `{file}`, a board type with
   `monitor_port` or `serial_port`, and a `boards.toml` in which a port was set or a device linked.
 
@@ -160,7 +177,7 @@ In the TUI:
 
 - Only in the command line: `board identify` of a board that is in the collection, `--baud`, `--json` and `--yes`.
 - In a tab of their own only Builds, the history and the library; the other windows open over the panels.
-- `familiar command create` and `familiar pipeline create` only add; what is in the file is changed by hand.
+- A new name of a command or a pipeline, and a command with several steps or a shell: in the file, by hand.
 - Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
   serial number (e.g. CH340).
 
