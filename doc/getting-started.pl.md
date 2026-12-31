@@ -310,7 +310,7 @@ lista poleceń, w ich grupach, jeśli je mają ([grupy](#grupy)).
 |---|---|
 | `POLECENIE` | Polecenie, po jego `name` w konfiguracji projektu. |
 | `WARIANT` | Wariant, dla polecenia, które go wymaga, np. `familiar run build nexus-web`. Przy poleceniu z `needs` można go pominąć, gdy gotowy jest jeden wariant; gdy kilka, familiar pyta ([buildy](#buildy-i-inne-wyniki)). |
-| `--list` | Lista poleceń; z `POLECENIE`: lista jego wariantów, a dla polecenia z `output` także to, które są zbudowane (czas, rozmiar). |
+| `--list` | Lista poleceń; z `POLECENIE`: lista jego wariantów, a dla polecenia z `output` także to, które są zbudowane (czas, rozmiar). Wariant, którego buildu polecenie nie wgrywa, mówi dlaczego: `(stlink: not with west, jlink)` ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)). W JSON: `tools` polecenia, `programmer` i `fits` wariantu. |
 | `--built` | Tylko zbudowane warianty `POLECENIE`, np. `familiar run build --built`. |
 | `--dry-run` | Pokazuje kroki z wstawionymi wartościami i katalog, w którym ruszą; nic nie uruchamia. |
 | `--tag TAG` | Tag buildu, dla polecenia, które go zachowuje ([tagi](#tagi)), np. `--tag v0.1.0`; bez niego build nie ma tagu. |
@@ -409,14 +409,15 @@ Płytki: podłączone porty, twoja kolekcja, typy płytek i role ([płytki](#9-p
 
 | Polecenie | Co robi |
 |---|---|
-| `board list [--all]` | Podłączone płytki: nazwa, typ i rola albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. Płytka z kilkoma portami ma linię dla każdego z nich. `--all`: także płytki z kolekcji, które nie są podłączone. |
+| `board list [--all]` | Podłączone płytki: nazwa, typ, rola i narzędzia albo podpowiedź, jak dodać nieznaną; programy, które używają portu (`in use by picocom`), ostatnie polecenie na płytce (`last run: ...`) i twoja notatka. Płytka z kilkoma portami ma linię dla każdego z nich. `--all`: także płytki z kolekcji, które nie są podłączone. |
 | `board types` | Typy płytek, skąd pochodzi każdy (`user` albo `project`) i jak odczytać identyfikator. |
-| `board add NAZWA [--port PORT] [--type TYP] [--id ID]` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. Dla płytki bez portu szeregowego `PORT` to jej miejsce z listy, np. `usb:3-6.2`. |
+| `board add NAZWA [--port PORT] [--type TYP] [--id ID] [--tools NARZĘDZIE]...` | Dodaje płytkę do kolekcji. Bez `--port`: jedyna nieznana płytka, która się przedstawia. Bez `--type`: typ pasujący do jej identyfikatorów USB. `--id`: dla płytki, która się nie przedstawia. Dla płytki bez portu szeregowego `PORT` to jej miejsce z listy, np. `usb:3-6.2`. `--tools`: narzędzie, którym płytkę się wgrywa i debuguje, osobno dla każdego ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)). |
 | `board rename NAZWA NOWA` | Nowa nazwa; role płytki we wszystkich profilach idą za nią. |
 | `board remove NAZWA [--yes]` | Usuwa płytkę z kolekcji razem z jej rolami we wszystkich profilach. Najpierw pyta. |
 | `board role NAZWA ROLA`, `board role NAZWA --clear` | Ustawia albo usuwa rolę płytki w profilu tego uruchomienia. Płytka z rolami dodatkowymi zachowuje rolę: najpierw trzeba usunąć dodatkowe. |
 | `board role NAZWA --add-extra ROLA`, `board role NAZWA --remove-extra ROLA` | Nadaje płytce rolę dodatkową albo ją zabiera ([role](#role)). Płytka musi najpierw mieć rolę. |
 | `board note NAZWA "NOTATKA"`, `board note NAZWA --clear` | Zapisuje albo usuwa twoją krótką notatkę o płytce z kolekcji ([notatki](#notatki)). |
+| `board tools NAZWA NARZĘDZIE...`, `board tools NAZWA --clear` | Narzędzia, którymi wgrywa się i debuguje płytkę z kolekcji, np. `west jlink`; zastępują te, które ma. `--clear`: żadnych, więc pasuje do niej każde polecenie ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)). |
 | `board port PŁYTKA PORT [--monitor] [--name NAZWA]`, `board port PŁYTKA PORT --clear` | Dla płytki z kilkoma portami: który otwiera monitor i twoja nazwa portu; `PORT` to jego numer, np. `04` albo `usb/00` ([kilka portów](#kilka-portów-dwa-kable-brak-portu)). |
 | `board link PŁYTKA PORT --name NAZWA` | Łączy z płytką inne urządzenie USB: jej drugi kabel albo przejściówkę USB-UART. Jego porty stają się portami płytki. |
 | `board unlink PŁYTKA NAZWA` | Odłącza takie urządzenie od płytki, razem z tym, co było ustawione dla jego portów. |
@@ -649,6 +650,7 @@ Co z tego wynika:
 | Rolę albo katalog dla wszystkich, polecenie, które już jest | `familiar.toml` projektu | ręcznie |
 | Nowy typ płytki | `board-types.toml`; `familiar.toml`, gdy takie płytki mają wszyscy w projekcie | ręcznie |
 | Nazwę albo notatkę płytki, port jej monitora, połączone z nią urządzenia | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; w TUI szczegóły płytki |
+| Narzędzia płytki | `boards.toml` | `familiar board tools`; w TUI Tools w szczegółach płytki |
 
 Po ręcznej zmianie: `familiar config check`.
 
@@ -900,6 +902,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `board` | `true`: polecenie działa na płytce ([polecenia na płytce](#polecenia-na-płytce)). |
 | `interrupts` | Z `board`: co stanie się z płytką, np. `"The board restarts with the new firmware."`; pokazywane, z pytaniem, zanim polecenie ruszy. |
 | `role` | Rola płytki, dla której jest polecenie, np. `"nrf5340"`: na płytce z inną rolą jest ostrzeżenie i pytanie ([inna rola](#polecenia-na-płytce)). `role` wariantu ma pierwszeństwo. Gdy projekt ma `[[roles]]`, jedna z nich. |
+| `tools` | Z `board`: narzędzia, których polecenie potrzebuje na płytce, np. `["west", "jlink"]`; na płytce bez któregoś z nich jest ostrzeżenie i pytanie ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)). |
 | `low_priority` | `true`: uruchamia z najniższym priorytetem CPU. |
 | `endless` | `true`: polecenie samo się nie kończy (monitor, `tail -f`); dla ostrzeżenia przy zapisie. |
 | `args` | `true`: polecenie przyjmuje argumenty po `--` ([argumenty](#argumenty-po---)). |
@@ -925,7 +928,9 @@ potrzebne, i sam ujmuj tam wartości w cudzysłowy.
 | `{{`, `}}` | Same nawiasy klamrowe. |
 
 Każda wartość jest sprawdzana przy czytaniu pliku: nieznana wartość albo klucz, którego brakuje w którymś
-wariancie, to błąd od razu (kod 3), a nie w połowie długiego uruchomienia.
+wariancie, to błąd od razu (kod 3), a nie w połowie długiego uruchomienia. Wariant może mieć też `programmer`,
+czyli to, czym wgrywa się jego build ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)): klucz dla familiar,
+nie wartość dla kroków.
 
 ### Dodawanie polecenia
 
@@ -1262,7 +1267,7 @@ familiar archive info
 #  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
 #    the builds you keep for good: copies of builds of current (familiar archive add); no limit
 #    none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it
-#  command build (familiar.toml:88):
+#  command build (familiar.toml:94):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
@@ -1270,9 +1275,9 @@ familiar archive info
 #    config/ {builds}/{board.name}/build_info.yml
 #    config/ {builds}/{board.name}/zephyr/runners.yaml
 #  flash from the archive (familiar archive flash ID|latest COMMAND):
-#    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
-#    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
-#    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-esp-file (familiar.toml:123): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
+#    flash-jlink-file (familiar.toml:148): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-stlink-file (familiar.toml:179): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
 #  builds in the archive: 1
@@ -2053,7 +2058,42 @@ ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK i STM32F429I-DISCO. Jedno 
 każdego z trzech sposobów oraz `flash-*-file`, które wgrywają bez west, także zachowany build
 ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)); typy płytek i pipeline, który wszystkie buduje, wgrywa
 i podgląda. Co trzeba najpierw zainstalować (kompilatory, moduły Zephyra, J-Link, OpenOCD, reguły udev), mówią jego
-notatki: `familiar project --notes`.
+notatki: `familiar project --notes`. Jego polecenia wgrywania mają `tools`, a warianty `programmer`: daj swoim
+płytkom ich narzędzia przez `familiar board tools` ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)).
+
+### Które polecenia pasują do płytki: narzędzia
+
+Płytkę można wgrać na kilka sposobów (west, esptool, JLinkExe, OpenOCD), a płytka ma niektóre narzędzia do tego, nie
+wszystkie. Zapisz, które, a familiar powie, gdy polecenie potrzebuje innego:
+
+```toml
+[[variants.board]]
+name = "stm32"
+programmer = "stlink"           # czym wgrywa się jego build: nazwa albo lista
+
+[[commands]]
+name = "flash-jlink"
+board = true
+tools = ["west", "jlink"]       # czego potrzebuje na płytce; tylko w poleceniu z board = true
+```
+
+```sh
+familiar board tools nordic-1 west jlink     # narzędzia płytki z kolekcji; --clear je zdejmuje
+familiar board add nordic-2 --tools jlink    # albo przy dodawaniu
+```
+
+- **Płytka pasuje do polecenia**, gdy ma wszystkie jego narzędzia. Płytka bez `tools` albo polecenie bez nich pasuje
+  do każdego.
+- **Wariant pasuje do polecenia**, gdy któryś z jego `programmer` jest narzędziem polecenia. Wariant bez `programmer`
+  pasuje do każdego. `programmer` jest dla familiar, a nie wartością dla kroków: `{board.programmer}` to błąd.
+- **Ostrzeżenie, nigdy odmowa.** Przed uruchomieniem na płytce, która nie pasuje, familiar mówi dlaczego i pyta, jak
+  przy innej roli: "This board uses jlink; flash-esp needs west, esptool." albo "The variant stm32 is flashed with
+  stlink; flash-jlink uses west, jlink." `familiar run POLECENIE --list` oznacza wariant, który nie pasuje, a
+  `pipeline run --dry-run` pokazuje ostrzeżenie pod płytką, nie jako problem.
+- **W TUI** to, co nie pasuje do podświetlonej płytki, jest wyszarzone, z powodem na końcu opisu; nic nie znika
+  ([płytki w TUI](#płytki-w-tui)).
+- Nazwy są twoje: litery, cyfry, `-` i `_`. familiar żadnej nie zna; narzędzie płytki, którego nie potrzebuje żadne
+  polecenie projektu, daje ostrzeżenie i i tak jest zapisywane (może być dla innego projektu).
 
 ### Akcje przerywające pracę płytki
 
@@ -2192,7 +2232,9 @@ kliknięcie pokazuje szczegóły.
 - **Builds**, pod Boards: buildy z current, w All, Single i Pipelines (`B`) ([buildy w TUI](#buildy-w-tui)).
 - **Po prawej jeden z trzech**, zmieniany przez `c` albo kliknięcie w tytuł:
   - **Commands** w swoich grupach ([grupy](#grupy)), a pod nimi **Variants**: co jest zbudowane (czas, rozmiar) albo
-    gotowe;
+    gotowe; to, co nie pasuje do podświetlonej płytki (jej narzędzia) albo do polecenia (`programmer` wariantu), jest
+    wyszarzone, z powodem na końcu opisu, a tytuł mówi, która to płytka: `· for nordic-1 (jlink)`
+    ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia));
   - **Scripts**: ostatnio używane, potem każdy katalog ([skrypty](#skrypty)); pod nimi to, co podświetlony skrypt mówi o
     sobie;
   - **Pipelines**: każdy z tym, jak się ostatnio skończył, a pod nimi jego kroki ([pipeline'y](#pipeliney)).
@@ -2385,21 +2427,22 @@ pyta; gdy nic się nie zmienia, okno to mówi. Polecenie z kilkoma krokami albo 
 
 ### Płytki w TUI
 
-- **Szczegóły** (Enter): nazwa, typ, role, notatka, stan, port, producent, identyfikatory USB, ostatnie uruchomienie i
-  sposób rozpoznawania płytki. **Identyfikator jest ukryty:** Show id (`i`) pokazuje go tylko w tym oknie, a log dostaje
-  `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug` jest widoczny od razu.
+- **Szczegóły** (Enter): nazwa, typ, role, notatka, narzędzia, stan, port, producent, identyfikatory USB, ostatnie
+  uruchomienie i sposób rozpoznawania płytki. **Identyfikator jest ukryty:** Show id (`i`) pokazuje go tylko w tym
+  oknie, a log dostaje `board id shown on screen: NAZWA`, bez identyfikatora. Z `--debug` jest widoczny od razu.
 - **Przyciski w szczegółach:** Set role, Extra roles (tylko dla płytki, która ma rolę), Edit note, Rename, Remove,
-  History, New command ([wyżej](#nowe-polecenie-w-tui)). Po zmianie nazwy role we wszystkich profilach idą za nią.
-  Remove najpierw pyta.
+  History, Tools (narzędzia płytki rozdzielone spacją, np. `west jlink`; puste pole je zdejmuje), New command
+  ([wyżej](#nowe-polecenie-w-tui)). Po zmianie nazwy role we wszystkich profilach idą za nią. Remove najpierw pyta.
 - **Ports** (dla płytki z kilkoma portami albo połączonymi urządzeniami): wybierz port, żeby nadać mu nazwę albo zrobić
   z niego port monitora, albo odłącz urządzenie od płytki.
 - **Link with a board** (w szczegółach nieznanej płytki): drugi kabel albo przejściówka staje się częścią płytki, którą
   już masz ([dwa kable](#kilka-portów-dwa-kable-brak-portu)).
 - **Nowa rola tam, gdzie wybiera się rolę:** `+ new role` na końcu listy pyta o jej nazwę i opis, a płytka ją dostaje.
-- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy, a gdy pasuje kilka typów, także typ. Przy
-  płytce, która się nie przedstawia, jest też pole na jej identyfikator. **Read id** (gdy jej typ ma `read_id`) go
-  odczytuje: to przerywa pracę płytki, więc najpierw pyta, a potem pokazuje w oknie to, co wypisał program
-  ([dodawanie płytek](#dodawanie-płytek)).
+- **Dodanie płytki** (`a` albo w szczegółach): jej nazwa i rola z listy, a gdy pasuje kilka typów, także typ; pod rolami
+  narzędzia, które ma, rozdzielone spacją (dochodzi się tam Tabem; może zostać puste). Przy płytce, która się nie
+  przedstawia, jest też pole na jej identyfikator. **Read id** (gdy jej typ ma `read_id`) go odczytuje: to przerywa
+  pracę płytki, więc najpierw pyta, a potem pokazuje w oknie to, co wypisał program ([dodawanie
+  płytek](#dodawanie-płytek)).
 - **Historia** (`h`): co robiono z płytką w tym projekcie, a w drugiej zakładce we wszystkich, po 100 ostatnich wpisów
   ([historia](#historia-płytek)).
 
@@ -2444,9 +2487,10 @@ odczytywana na nowo po kopii, usunięciu i zmianie tagu.
 - **`t`** zmienia tag podświetlonego buildu; pusty tag go zdejmuje. Uruchomienie dostaje tag wtedy, gdy działa
   ([tagi](#tagi)).
 - **`f`** wgrywa podświetlony build na płytkę zaznaczoną w panelu Boards, poleceniem, które może go wgrać. Gdy może
-  kilka, familiar pyta które. Przedtem padają te same pytania co przy `familiar archive flash`
-  ([wgranie zachowanego buildu](#wgranie-zachowanego-buildu)). Okno się zamyka, a wyjście jest w kaflu w Main
-  (przy wyjściach w kartach: w karcie jego polecenia).
+  kilka, familiar pyta które; to, które nie pasuje do płytki albo do buildu, ma powód po nazwie i też można je wybrać.
+  Przedtem padają te same pytania co przy `familiar archive flash` ([wgranie zachowanego
+  buildu](#wgranie-zachowanego-buildu)). Okno się zamyka, a wyjście jest w kaflu w Main (przy wyjściach w kartach: w
+  karcie jego polecenia).
 
 `t` i `f` działają na jednym buildzie. Gdy są zaznaczone wiersze, i tak biorą podświetlony i o tym mówią.
 
@@ -2521,6 +2565,7 @@ Pod oboma jest ten sam rdzeń, więc zasady, pytania i log są te same; niektór
 | Port na jedno uruchomienie | `--port` | `m` albo `o` w wierszu portu |
 | Połączenie i odłączenie urządzenia USB | `board link`, `board unlink` | Link with a board; Ports |
 | Zmiana nazwy, usunięcie płytki, jej notatka | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
+| Narzędzia płytki | `board tools`, `board add --tools` | Tools w szczegółach; pole w oknie dodawania płytki |
 | Rola i role dodatkowe płytki | `board role` | Set role, Extra roles |
 | Płytka według roli | `--role`, `--extra` | podświetlona płytka |
 | Historia płytek | `board history` | `h`; Boards → History |
@@ -2643,6 +2688,10 @@ Komunikaty błędów trafiają na stderr jako jedna linia zaczynająca się od `
 | `--tag is for a command that keeps its build` | Daj poleceniu `archive_flash` albo `archive_info` albo uruchom je bez `--tag`. |
 | `--for is for a command that keeps its build` | Daj poleceniu `archive_flash` albo `archive_info` albo uruchom je bez `--for`. |
 | `command 'X' works on a board: its build is of the board it runs on; give that one with --board` | `--for` jest dla polecenia, które nie działa na płytce; to dostaje płytkę przez `--board`. |
+| `give the tools, or --clear` | `familiar board tools NAZWA NARZĘDZIE...` albo `--clear`, żeby zdjąć narzędzia ([narzędzia](#które-polecenia-pasują-do-płytki-narzędzia)). |
+| `tools is for a command with board = true` | Narzędzia to to, czego polecenie potrzebuje na płytce: daj mu `board = true` albo usuń `tools`. |
+| `{SET.programmer}: programmer of a variant is for familiar, not a value of the steps` | `programmer` mówi, czym wgrywa się build; to, czego potrzebują kroki, zapisz w innym kluczu, np. `device`. |
+| `This board uses X; C needs Y.`, `The variant V is flashed with X; C uses Y.` | Ostrzeżenie, nie błąd: odpowiedz `y`, jeśli wiesz lepiej. W przeciwnym razie daj płytce jej narzędzia (`familiar board tools`) albo weź polecenie, które pasuje; w TUI to to, które nie jest wyszarzone. |
 | `no board 'x' in the collection; see: familiar board list` | Podaj w `--for` nazwę płytki z twojej kolekcji. |
 | `The build X is for R, the board B is ...` (`--for`) | To tylko ostrzeżenie, decydujesz ty. Rolę płytce daje: `familiar board role B R`. |
 | `WARNING: the copy takes X MiB, the disk of the archive has Y GiB free: it may stop half way` | Zwolnij miejsce na dysku albo trzymaj archiwum na innym: `familiar config path archive FOLDER`. |

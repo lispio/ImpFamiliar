@@ -30,6 +30,11 @@ command line does. Described in [getting started](doc/getting-started.md).
 - **The role of a command:** `role = "nrf5340"` in a command, `familiar command create --role ROLE`, the field Role
   of New command in the TUI: on a board with another role it is a warning and a question, as for the role of a
   variant, which goes first. A step of a pipeline without `role`, and a build in the archive, take it too.
+- **The tools of a board and of a command, the programmer of a variant:** `tools = ["west", "jlink"]` in a command with
+  `board = true`, `programmer = "stlink"` in a variant, `familiar board tools NAME TOOL...` and `board add --tools`.
+  A board without the tools of a command, or a variant flashed with none of them, is a warning and a question,
+  never a refusal; `run --list` and `pipeline run --dry-run` say it too. In the TUI what does not fit the
+  highlighted board is greyed with why, never hidden; Tools in the details of a board, and in Add a board.
 - The example `examples/zephyr-boards`: five boards of three makers in one project ([tested
   boards](doc/tested-boards.md)).
 - A warning before a command that does not say which board it works on, when another one of the same USB maker is

@@ -311,7 +311,7 @@ list of commands, in their groups when they have one ([groups](#groups)).
 |---|---|
 | `COMMAND` | The command, by its `name` in the project configuration. |
 | `VARIANT` | The variant, for a command that needs one, e.g. `familiar run build nexus-web`. For a command with `needs`, it may be left out when one variant is ready; with several, familiar asks ([builds](#builds-and-other-outputs)). |
-| `--list` | The list of commands; with `COMMAND`: the list of its variants, for a command with `output` also which are built (time, size). |
+| `--list` | The list of commands; with `COMMAND`: the list of its variants, for a command with `output` also which are built (time, size). A variant whose build the command does not flash says why: `(stlink: not with west, jlink)` ([tools](#which-commands-fit-a-board-tools)). In JSON: `tools` of a command, `programmer` and `fits` of a variant. |
 | `--built` | Only the variants of `COMMAND` that are built, e.g. `familiar run build --built`. |
 | `--dry-run` | Shows the steps with every value filled in and the folder they run in; runs nothing. |
 | `--tag TAG` | The tag of the build, for a command that keeps it ([tags](#tags)), e.g. `--tag v0.1.0`; without it the build has none. |
@@ -409,14 +409,15 @@ The boards: connected ports, your collection, board types and roles ([boards](#9
 
 | Command | What it does |
 |---|---|
-| `board list [--all]` | The connected boards: name, type and role, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. A board with several ports has a line for each of them. `--all`: also the boards of the collection that are not connected. |
+| `board list [--all]` | The connected boards: name, type, role and tools, or how to add an unknown one; the programs that use the port (`in use by picocom`), the last command run on the board (`last run: ...`) and your note. A board with several ports has a line for each of them. `--all`: also the boards of the collection that are not connected. |
 | `board types` | The board types, where each comes from (`user` or `project`) and how to read the identifier. |
-| `board add NAME [--port PORT] [--type TYPE] [--id ID]` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. For a board without a serial port `PORT` is its place in the list, e.g. `usb:3-6.2`. |
+| `board add NAME [--port PORT] [--type TYPE] [--id ID] [--tools TOOL]...` | Adds a board to the collection. Without `--port`: the only unknown board that presents itself. Without `--type`: the type that fits its USB IDs. `--id`: for a board that does not present itself. For a board without a serial port `PORT` is its place in the list, e.g. `usb:3-6.2`. `--tools`: a tool it is flashed and debugged with, once for each ([tools](#which-commands-fit-a-board-tools)). |
 | `board rename NAME NEW` | A new name; its roles in every profile follow it. |
 | `board remove NAME [--yes]` | Removes a board from the collection, with its roles in every profile. Asks first. |
 | `board role NAME ROLE`, `board role NAME --clear` | Sets or clears the role of a board in the profile of this run. A board with extra roles keeps its role: they go first. |
 | `board role NAME --add-extra ROLE`, `board role NAME --remove-extra ROLE` | Gives a board an extra role, or takes it away ([roles](#roles)). The board needs a role first. |
 | `board note NAME "NOTE"`, `board note NAME --clear` | Writes or clears your short note on a board of the collection ([notes](#notes)). |
+| `board tools NAME TOOL...`, `board tools NAME --clear` | The tools a board of the collection is flashed and debugged with, e.g. `west jlink`; they replace those it has. `--clear`: none, so any command fits it ([tools](#which-commands-fit-a-board-tools)). |
 | `board port BOARD PORT [--monitor] [--name NAME]`, `board port BOARD PORT --clear` | For a board with several ports: the one the monitor opens, and your name for it; `PORT` is its number, e.g. `04` or `usb/00` ([several ports](#several-ports-two-cables-no-port)). |
 | `board link BOARD PORT --name NAME` | Links another USB device with a board: its second cable, or a USB-UART adapter. Its ports become ports of the board. |
 | `board unlink BOARD NAME` | Takes a linked device away, with what you set for its ports. |
@@ -650,6 +651,7 @@ What comes of it:
 | A role or a folder for everyone, a command that is there | `familiar.toml` of the project | by hand |
 | A new type of board | `board-types.toml`; `familiar.toml` when everyone in the project has such boards | by hand |
 | The name or the note of a board, the port of its monitor, its linked devices | `boards.toml` | `familiar board rename`, `board note`, `board port`, `board link`; in the TUI the details of the board |
+| The tools of a board | `boards.toml` | `familiar board tools`; in the TUI Tools in the details of the board |
 
 After a change by hand: `familiar config check`.
 
@@ -901,6 +903,7 @@ run = "cat {workdir}/logs/*.log | wc -l"
 | `board` | `true`: the command works on a board ([commands on a board](#commands-on-a-board)). |
 | `interrupts` | With `board`: what happens to the board, e.g. `"The board restarts with the new firmware."`; shown and asked before the command runs. |
 | `role` | The role of the board the command is for, e.g. `"nrf5340"`: on a board with another role it is a warning and a question ([another role](#commands-on-a-board)). The `role` of its variant goes first. With `[[roles]]` in the project, one of them. |
+| `tools` | With `board`: the tools it needs on the board, e.g. `["west", "jlink"]`; on a board without all of them it is a warning and a question ([tools](#which-commands-fit-a-board-tools)). |
 | `low_priority` | `true`: run with the lowest CPU priority. |
 | `endless` | `true`: the command never ends by itself (a monitor, `tail -f`); for the warning on saving. |
 | `args` | `true`: the command takes arguments after `--` ([arguments](#arguments-after---)). |
@@ -925,7 +928,8 @@ argument and is never run as a command. Use `shell = true` only for what needs i
 | `{{`, `}}` | The braces themselves. |
 
 Every value is checked when the file is read: an unknown value, or a key missing in one of the variants, is an
-error then (exit code 3), not in the middle of a long run.
+error then (exit code 3), not in the middle of a long run. A variant may also have `programmer`, what its build is
+flashed with ([tools](#which-commands-fit-a-board-tools)): a key for familiar, not a value for the steps.
 
 ### Adding a command
 
@@ -1257,7 +1261,7 @@ familiar archive info
 #  archive:        /home/you/.local/share/familiar/archive/Zephyr-boards/archive, 4.1 MiB
 #    the builds you keep for good: copies of builds of current (familiar archive add); no limit
 #    none by themselves: [archive] keep = ["v*.*.*"] in the project configuration does it
-#  command build (familiar.toml:88):
+#  command build (familiar.toml:94):
 #    files/  {builds}/{board.name}/zephyr/zephyr.hex
 #    files/  {builds}/{board.name}/zephyr/zephyr.bin
 #    config/ {builds}/{board.name}/zephyr/.config
@@ -1265,9 +1269,9 @@ familiar archive info
 #    config/ {builds}/{board.name}/build_info.yml
 #    config/ {builds}/{board.name}/zephyr/runners.yaml
 #  flash from the archive (familiar archive flash ID|latest COMMAND):
-#    flash-esp-file (familiar.toml:116): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
-#    flash-jlink-file (familiar.toml:139): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
-#    flash-stlink-file (familiar.toml:168): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-esp-file (familiar.toml:123): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.bin
+#    flash-jlink-file (familiar.toml:148): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
+#    flash-stlink-file (familiar.toml:179): its {file} is the copy of {builds}/{board.name}/zephyr/zephyr.hex
 #  builds in current: 3
 #    nrf52840/nrf52840  3  12.4 MiB
 #  builds in the archive: 1
@@ -2044,7 +2048,43 @@ The example [examples/zephyr-boards](../examples/zephyr-boards/familiar.toml) ha
 ESP32-C6, ESP32-S3-DevKitC-1, nRF5340 DK, nRF52840 DK and STM32F429I-DISCO. One `build`, a flash for each of the three
 ways, and `flash-*-file`, which flash without west, also a kept build ([flashing a kept build](#flashing-a-kept-build));
 the board types, and a pipeline that builds, flashes and watches all of them. What to install first (compilers,
-modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`.
+modules of Zephyr, J-Link, OpenOCD, udev rules) is in its notes: `familiar project --notes`. Its flash commands
+have `tools` and its variants `programmer`: give your boards their tools with `familiar board tools`
+([tools](#which-commands-fit-a-board-tools)).
+
+### Which commands fit a board: tools
+
+A board can be flashed in several ways (west, esptool, JLinkExe, OpenOCD), and a board has some of the tools for it,
+not all. Say which ones, and familiar tells you when a command needs another:
+
+```toml
+[[variants.board]]
+name = "stm32"
+programmer = "stlink"           # what its build is flashed with: a name, or a list
+
+[[commands]]
+name = "flash-jlink"
+board = true
+tools = ["west", "jlink"]       # what it needs on the board; only in a command with board = true
+```
+
+```sh
+familiar board tools nordic-1 west jlink     # the tools of a board of the collection; --clear takes them away
+familiar board add nordic-2 --tools jlink    # or when it is added
+```
+
+- **A board fits a command** when it has all the tools of the command. A board without `tools`, or a command without
+  them, fits any.
+- **A variant fits a command** when one of its `programmer` is a tool of the command. A variant without `programmer`
+  fits any. `programmer` is for familiar, not a value for the steps: `{board.programmer}` is an error.
+- **Said, never refused.** Before a run on a board that does not fit, familiar says why and asks, as with
+  another role: "This board uses jlink; flash-esp needs west, esptool." or "The variant stm32 is flashed with
+  stlink; flash-jlink uses west, jlink." `familiar run COMMAND --list` marks a variant that does not fit, and
+  `pipeline run --dry-run` shows the warning under the board, not as a problem.
+- **In the TUI** what does not fit the highlighted board is greyed, with why at the end of its help; nothing is hidden
+  ([boards in the TUI](#boards-in-the-tui)).
+- The names are yours: letters, digits, `-` and `_`. familiar knows none of them; a tool of a board that no command of
+  the project needs is a warning, and it is written all the same (it may be one for another project).
 
 ### Actions that interrupt a board
 
@@ -2187,6 +2227,9 @@ shows the details.
   ([builds in the TUI](#builds-in-the-tui)).
 - **On the right one of three**, changed with `c` or a click on its title:
   - **Commands** in their groups ([groups](#groups)), and under them **Variants**: what is built (time, size) or ready;
+    what does not fit the highlighted board (its tools) or the command (the `programmer` of a variant) is greyed, with
+    why at the end of its help, and the title says the board: `· for nordic-1 (jlink)`
+    ([tools](#which-commands-fit-a-board-tools));
   - **Scripts**: the ones used last, then every folder ([scripts](#scripts)); under them what the highlighted script
     says of itself;
   - **Pipelines**: each with how it ended last, and under them its steps ([pipelines](#pipelines)).
@@ -2379,22 +2422,22 @@ asks; with nothing changed the window says so. A command with several steps or a
 
 ### Boards in the TUI
 
-- **Details** (Enter): name, type, roles, note, state, port, maker, USB IDs, the last run, and how the board is
-  identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets
-  `board id shown on screen: NAME`, without the identifier. With `--debug` it is shown at once.
+- **Details** (Enter): name, type, roles, note, tools, state, port, maker, USB IDs, the last run, and how the board is
+  identified. **The identifier is hidden:** Show id (`i`) shows it in this window only, and the log gets `board id shown
+  on screen: NAME`, without the identifier. With `--debug` it is shown at once.
 - **The buttons in the details:** Set role, Extra roles (only for a board that has a role), Edit note, Rename, Remove,
-  History, New command ([above](#a-new-command-in-the-tui)). After a new name the roles in every profile follow it.
-  Remove asks first.
+  History, Tools (its tools by spaces, e.g. `west jlink`; empty takes them away), New command
+  ([above](#a-new-command-in-the-tui)). After a new name the roles in every profile follow it. Remove asks first.
 - **Ports** (for a board with several ports or linked devices): choose a port to give it a name or to make it the one of
   the monitor, or unlink a device.
 - **Link with a board** (in the details of an unknown one): its second cable or an adapter becomes a part of a board you
   have ([two cables](#several-ports-two-cables-no-port)).
 - **A new role where a role is chosen:** `+ new role` at the end of the list asks for its name and what it means, and
   the board gets it.
-- **Add a board** (`a`, or in the details): its name, and a role from the list; its type, when several fit. For a board
-  that does not present itself there is also a field for its identifier. **Read id** (when its type has `read_id`) reads
-  it: this interrupts the board, so it asks first, and then shows in the window what the program wrote
-  ([adding boards](#adding-boards)).
+- **Add a board** (`a`, or in the details): its name, and a role from the list; its type, when several fit; under the
+  roles the tools it has, by spaces (Tab gets there; it may stay empty). For a board that does not present itself there
+  is also a field for its identifier. **Read id** (when its type has `read_id`) reads it: this interrupts the board, so
+  it asks first, and then shows in the window what the program wrote ([adding boards](#adding-boards)).
 - **The history** (`h`): what was done with the board in this project, and in the other tab in all of them, the last 100
   in each ([the history](#the-history-of-the-boards)).
 
@@ -2439,7 +2482,8 @@ again after a copy, a removal or a tag.
 - **`t`** changes the tag of the highlighted build; an empty tag takes it away. A run gets its tag when it runs
   ([tags](#tags)).
 - **`f`** flashes the highlighted build on the highlighted board of the panel Boards, with a command that can flash
-  it. When several can, familiar asks which. Before that, the same questions come as with `familiar archive flash`
+  it. When several can, familiar asks which; one that does not fit the board or the build has why after its name,
+  and may be chosen all the same. Before that, the same questions come as with `familiar archive flash`
   ([flashing a kept build](#flashing-a-kept-build)). The window closes, and the output is in a tile of Main
   (with the outputs in tabs: in the tab of its command).
 
@@ -2515,6 +2559,7 @@ The same core is under both, so the rules, questions and log are the same; some 
 | A port for one run | `--port` | `m` or `o` on the row of the port |
 | Link, unlink a USB device | `board link`, `board unlink` | Link with a board; Ports |
 | Rename, remove a board, its note | `board rename`, `board remove`, `board note` | Rename, Remove (`Delete`), Edit note |
+| The tools of a board | `board tools`, `board add --tools` | Tools in the details; the field in Add a board |
 | The role and the extra roles of a board | `board role` | Set role, Extra roles |
 | A board by its role | `--role`, `--extra` | the highlighted board |
 | The history of the boards | `board history` | `h`; Boards → History |
@@ -2638,6 +2683,10 @@ Error messages go to stderr as one line starting with `familiar:`.
 | `--tag is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--tag`. |
 | `--for is for a command that keeps its build` | Give the command `archive_flash` or `archive_info`, or run it without `--for`. |
 | `command 'X' works on a board: its build is of the board it runs on; give that one with --board` | `--for` is for a command that works on no board; this one takes the board with `--board`. |
+| `give the tools, or --clear` | `familiar board tools NAME TOOL...`, or `--clear` to take its tools away ([tools](#which-commands-fit-a-board-tools)). |
+| `tools is for a command with board = true` | Tools are what a command needs on a board: give it `board = true`, or take `tools` away. |
+| `{SET.programmer}: programmer of a variant is for familiar, not a value of the steps` | `programmer` says what the build is flashed with; put what the steps need in another key, e.g. `device`. |
+| `This board uses X; C needs Y.`, `The variant V is flashed with X; C uses Y.` | A warning, not an error: answer `y` if you know better. Else give the board its tools (`familiar board tools`) or take the command that fits; in the TUI it is the one that is not greyed. |
 | `no board 'x' in the collection; see: familiar board list` | Give `--for` the name of a board of your collection. |
 | `The build X is for R, the board B is ...` (`--for`) | Only a warning, you decide. To give the board the role: `familiar board role B R`. |
 | `WARNING: the copy takes X MiB, the disk of the archive has Y GiB free: it may stop half way` | Make space on the disk, or keep the archive on another one: `familiar config path archive FOLDER`. |

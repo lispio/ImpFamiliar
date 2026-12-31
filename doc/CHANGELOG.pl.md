@@ -30,6 +30,11 @@ poleceń. Opisane w [pierwszych krokach](getting-started.pl.md).
 - **Rola polecenia:** `role = "nrf5340"` w poleceniu, `familiar command create --role ROLA`, pole Role w New
   command w TUI: na płytce z inną rolą jest ostrzeżenie i pytanie, tak jak przy roli wariantu, która ma
   pierwszeństwo. Biorą ją też krok pipeline'u bez `role` i build w archiwum.
+- **Narzędzia płytki i polecenia, programator wariantu:** `tools = ["west", "jlink"]` w poleceniu z `board = true`,
+  `programmer = "stlink"` w wariancie, `familiar board tools NAZWA NARZĘDZIE...` i `board add --tools`. Płytka bez
+  narzędzi polecenia albo wariant wgrywany żadnym z nich to ostrzeżenie i pytanie, nigdy odmowa; mówią o tym też
+  `run --list` i `pipeline run --dry-run`. W TUI to, co nie pasuje do podświetlonej płytki, jest wyszarzone z powodem,
+  nigdy ukryte; Tools w szczegółach płytki i w dodawaniu płytki.
 - Przykład `examples/zephyr-boards`: pięć płytek trzech producentów w jednym projekcie ([sprawdzone
   płytki](tested-boards.pl.md)).
 - Ostrzeżenie przed poleceniem, które nie mówi, na której płytce działa, gdy podłączona jest też inna płytka tego samego
