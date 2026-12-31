@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""The Ui of the TUI (familiar.ui.Ui): the questions of the actions as dialogs, notices as notifications.
+"""The Ui of the TUI (familiar.common.ui.Ui): the questions of the actions as dialogs, notices as notifications.
 
 Every action runs in its own worker thread with its own TuiUi: its own stop, its own output. A question is moved to
 the app thread (call_from_thread) and the worker waits for the answer; questions of several actions wait for each
@@ -12,8 +12,8 @@ import threading
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widgets import Button, OptionList, Static
 
-from ..errors import UsageError
-from ..ui import PartUi
+from ..common.errors import UsageError
+from ..common.ui import PartUi
 from .window import Window
 
 WAIT_S = 0.1  # how often a waiting worker checks that the app is still there
@@ -51,8 +51,11 @@ class ConfirmScreen(Window):
                     yield Static("\n".join(self.details), markup=False)
             yield Static(self.question, classes="question", markup=False)
             with Horizontal():
-                yield Button("No", id="no")
-                yield Button("Yes", id="yes", variant="warning")
+                yield from self.buttons()
+
+    def buttons(self):
+        """The buttons of the answers; the one of no (#no) has the focus."""
+        return [Button("No", id="no"), Button("Yes", id="yes", variant="warning")]
 
     def on_mount(self):
         self.query_one("#no").focus()
@@ -185,9 +188,10 @@ class TuiUi:
 
 
 class TuiPart(TuiUi):
-    """The view of one of several things that work at once in the action of parent (familiar.ui.PartUi: the same in a
-    terminal). Its output is in its own tile, next to that of the action, which tells the course of them all. Its parts
-    have no tiles: their lines come to this one, with their names. The ports are of the action, until its end."""
+    """The view of one of several things that work at once in the action of parent (familiar.common.ui.PartUi: the
+    same in a terminal). Its output is in its own tile, next to that of the action, which tells the course of them all.
+    Its parts have no tiles: their lines come to this one, with their names. The ports are of the action, until its
+    end."""
 
     def __init__(self, parent, name, lock):
         super().__init__(parent.app, f"{parent.name}, {name}", parent.here)

@@ -7,9 +7,11 @@ import re
 
 import pytest
 
-from familiar import log, profiles, project, starter
-from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.project import loading
+from familiar.cli.main import main
+from familiar.common import log
+from familiar.common.errors import EXIT_CONFIG, EXIT_OK, EXIT_USAGE
+from familiar.config import profiles, starter
 
 
 def cli(capfd, *argv):
@@ -22,7 +24,7 @@ def test_a_new_file_works_at_once(capfd, home):
     code, out, err = cli(capfd, "config", "init")
     path = home / "work" / "familiar.toml"
     assert code == EXIT_OK and out.splitlines()[:2] == [f"created: {path}", "it has one command: familiar run hello"]
-    proj = project.load(path)
+    proj = loading.load(path)
     assert list(proj.commands) == ["hello"] and proj.card.name == "work"
     code, out, err = cli(capfd, "run", "hello", "--yes")  # nothing is trusted by itself: --yes, or the question
     assert code == EXIT_OK and "Hello from familiar" in out
@@ -40,7 +42,7 @@ def test_the_examples_are_valid_without_their_comment_sign(home):
     # the file of the pipelines is shown whole, in a comment
     shown = re.findall(r"^#     (.*)$", starter.text("lab"), flags=re.MULTILINE)
     (home / "work" / "pipelines.toml").write_text("\n".join(shown))
-    proj = project.load(path)
+    proj = loading.load(path)
     assert list(proj.commands) == ["hello", "build", "flash"] and list(proj.roles) == ["node"]
     assert proj.pipelines.project == "lab" and len(proj.pipelines.by_name["check"].steps) == 3
     assert list(proj.types) == ["esp32c6-usb"] and list(proj.card.devices) == ["sensor-node"]
@@ -62,7 +64,7 @@ def test_a_file_that_is_there_is_never_changed(capfd, home):
 def test_the_folder_may_be_given_and_must_be_there(capfd, home):
     (home / "work" / "new lab").mkdir()
     assert cli(capfd, "config", "init", "new lab")[0] == EXIT_OK
-    assert project.load(home / "work" / "new lab" / "familiar.toml").card.name == "new lab"
+    assert loading.load(home / "work" / "new lab" / "familiar.toml").card.name == "new lab"
     code, out, err = cli(capfd, "config", "init", "nowhere")
     assert code == EXIT_USAGE and "no such folder" in err and not (home / "work" / "nowhere").exists()
 
@@ -87,7 +89,7 @@ def test_a_file_of_a_folder_above_is_told_about(capfd, home):
 def test_any_name_of_a_folder_gives_a_valid_file(home, name):
     path = home / "work" / "familiar.toml"
     path.write_text(starter.text(name), encoding="utf-8")
-    assert project.load(path).card.name == (name if name.isprintable() and name else "my project")
+    assert loading.load(path).card.name == (name if name.isprintable() and name else "my project")
 
 
 def test_without_a_configuration_the_error_names_config_init(capfd):

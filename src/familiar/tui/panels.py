@@ -14,8 +14,9 @@ from textual.containers import Vertical
 from textual.message import Message
 from textual.widgets import DataTable, Static
 
-from .. import actions, project
-from ..boards import NO_PORT
+from .. import actions
+from ..project import fill
+from ..boards.usb import NO_PORT
 from .info import Row, Section
 
 
@@ -157,8 +158,8 @@ class Panel(Vertical):
         before = self.current()
         table.clear()
         keys = []
-        for key, cells in rows:
-            table.add_row(*(Text(cell) for cell in cells), key=key)  # Text: a note or a help may hold [ ]
+        for key, cells in rows:  # Text: a note or a help may hold [ ]; a cell already Text has its style (greyed)
+            table.add_row(*(cell if isinstance(cell, Text) else Text(cell) for cell in cells), key=key)
             keys.append(key)
         if before in keys:
             table.move_cursor(row=keys.index(before))
@@ -171,14 +172,26 @@ class Panel(Vertical):
         widget.display = bool(note)
 
 
-def command_rows(rows):
+GREYED = "dim"  # the style of a row that does not fit: shown with why, never hidden
+
+
+def greyed(cells, why):
+    """The cells of a row; when why says it does not fit: greyed, with why at the end of the last one (the help)."""
+    if not why:
+        return tuple(cells)
+    *first, last = cells
+    return tuple(Text(cell, style=GREYED) for cell in (*first, " ".join(p for p in (last, f"({why})") if p)))
+
+
+def command_rows(rows, unfit=lambda name: ""):
     """The rows of familiar run: (command, help), a key for each; under the heading of their group, e.g.
-    "── build (2) ──", when the commands have a group."""
+    "── build (2) ──", when the commands have a group. unfit(name): why the command does not fit the highlighted
+    board, "" when it does: then its row is greyed."""
     found = []
-    for group, entries in actions.run.grouped(rows):
+    for group, entries in actions.act_run.grouped(rows):
         if group is not None:
             found.append((SECTION + group, (f"── {group} ({len(entries)}) ──", "")))
-        found.extend((r["name"], (r["name"], r["help"] or "")) for r in entries)
+        found.extend((r["name"], greyed((r["name"], r["help"] or ""), unfit(r["name"]))) for r in entries)
     return found
 
 
@@ -186,15 +199,18 @@ PATH_FROM = {"default": "the default", "project": "[paths] of the project", "pro
              "--path": "--path of this run"}
 
 
-def command_sections(data):
-    """The details of a command (actions.run.command), for an InfoScreen: what it is, what it runs as written in the
-    file, and where the paths it uses are (the scripts, the builds), with the place that gives them."""
+def command_sections(data, unfit=""):
+    """The details of a command (actions.act_run.command), for an InfoScreen: what it is, what it runs as written in the
+    file, and where the paths it uses are (the scripts, the builds), with the place that gives them. unfit: why it
+    does not fit the highlighted board, or ""."""
+    tools = ", ".join(data["tools"]) or "none: any board"
     sections = [
         Section("COMMAND", (
             Row("help", data["help"] or None),
             Row("group", data["group"] or None),
             Row("variant", f"one of the set '{data['variant']}' (the highlighted one)" if data["variant"] else "none"),
             Row("board", "the highlighted one (it asks first)" if data["board"] else "none"),
+            *((Row("tools", tools, unfit or None, "warning" if unfit else None),) if data["board"] else ()),
             Row("arguments", "after -- (R: run with options)" if data["args"] else "none"))),
         Section("RUNS (as written in the file)", tuple(data["steps"])),
     ]
@@ -257,7 +273,7 @@ def port_text(row):
 def last_run(row):
     """"flash blinky (failed), 12-11 14:02": the last command run on the board, in any project; "" for none."""
     run = row["last_run"]
-    return f"{actions.history.run_text(run)}, {actions.history.time_text(run['time'])[5:]}" if run else ""
+    return f"{actions.act_history.run_text(run)}, {actions.act_history.short_time_text(run['time'])}" if run else ""
 
 
 def _count(row):
@@ -315,12 +331,20 @@ def board_rows(rows, opened=()):
     return found
 
 
+class EntriesPanel(Panel):
+    """The panel Commands or Pipelines: e changes the highlighted one, Delete takes it out of its file (elsewhere
+    Delete is of the boards)."""
+
+    BINDINGS = [Binding("e", "app.edit_entry", "Edit", show=False),
+                Binding("delete", "app.remove_entry", "Remove", show=False)]
+
+
 class BoardsPanel(Panel):
     """The Boards panel: which boards are open stays until the TUI ends, also while they are not connected."""
 
     def __init__(self, id):
         super().__init__("Boards", ("Board", "Role", "Port", "Last run", "Note", "Type"), id)
-        self.read = []  # the rows of actions.board.list_all shown now
+        self.read = []  # the rows of actions.act_board.list_all shown now
         self.opened_boards = set()  # their keys
 
     def show_boards(self, rows, note=""):
@@ -336,8 +360,8 @@ class BoardsPanel(Panel):
         return board_key(self.current())
 
     def part(self):
-        """(whether the row of a part is highlighted, its port as in the ports of actions.board.list_all, or None when
-        this part is not connected)."""
+        """(whether the row of a part is highlighted, its port as in the ports of actions.act_board.list_all, or None
+        when this part is not connected)."""
         current = self.current()
         if current is None or PART not in current:
             return False, None
@@ -399,21 +423,24 @@ def script_rows(folders, recent):
 
 
 def script_details(row, planned):
-    """The details of a script: what it does, its file, what runs and where (actions.script.plan, no arguments)."""
-    return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", project.show(planned.step)),
+    """The details of a script: what it does, its file, what runs and where (actions.act_script.plan, no arguments)."""
+    return [Row("help", row["help"] or None), Row("file", row["path"]), Row("runs", fill.show(planned.step)),
             Row("in", planned.cwd)]
 
 
 def variant_rows(command, kind, rows):
-    """(rows, note) of familiar run COMMAND --list: (variant, state, help); kind as actions.run.variants gives it."""
+    """(rows, note) of familiar run COMMAND --list: (variant, state, help); kind as actions.act_run.variants gives
+    it."""
     if kind == "none":
         return [], f"command '{command.name}' takes no variant"
     if kind == "built":
-        state = {r["name"]: f"built {r['built']}  {actions.output.mib(r['size'])}" if r["built"] else "-"
+        state = {r["name"]: f"built {r['built']}  {actions.act_output.mib(r['size'])}" if r["built"] else "-"
                  for r in rows}
     elif kind == "ready":
         state = {r["name"]: f"made {r['made']}" for r in rows}
     else:
         state = {r["name"]: "" for r in rows}
     note = f"nothing ready for '{command.name}': it needs {command.needs}" if kind == "ready" and not rows else ""
-    return [(r["name"], (r["name"], state[r["name"]], r["help"] or "")) for r in rows], note
+    return [(r["name"], greyed((r["name"], state[r["name"]], r["help"] or ""),
+                               "" if r["fits"] else actions.act_run.not_with(command, r["programmer"])))
+            for r in rows], note

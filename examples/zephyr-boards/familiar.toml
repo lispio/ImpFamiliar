@@ -11,6 +11,8 @@
 #   familiar run build nrf5340                # build into build/nrf5340
 #   familiar run flash-jlink nrf5340 --role nrf5340
 #   familiar board monitor --role nrf5340
+#   familiar archive list                     # every build is kept: the builds, the newest first
+#   familiar archive flash latest flash-jlink-file nrf5340 --role nrf5340
 #   familiar pipeline run all --dry-run       # every board at once: what it would run, and on which boards
 #
 # A board you do not have: leave it out of the pipelines; the rest here does no harm.
@@ -35,16 +37,23 @@ link = "https://docs.zephyrproject.org/latest/boards/index.html"
 
 [paths]
 zephyr = "../zephyr"   # the zephyr folder of the workspace; another place: [paths] in the profile, or --path
+# The folder usr of the host tools of the Zephyr SDK, with OpenOCD (flash-stlink-file); another SDK: as above.
+openocd = "~/zephyr-sdk-1.0.1/hosttools/sysroots/x86_64-pokysdk-linux/usr"
 
 # One variant for each board. west_board: its name in Zephyr (west boards lists them). role: the board it is built for;
-# flashing it to a board with another role is a warning first. The sample synchronization writes a line every half a
-# second, so a monitor opened at any time shows something.
+# flashing it to a board with another role is a warning first. device: what the program that flashes without west
+# calls this chip (esptool --chip, JLinkExe -device, a board file of OpenOCD); for a board of Zephyr it is in
+# build/<board>/zephyr/runners.yaml. programmer: what its build is flashed with; a command whose tools have none of
+# them is a warning first, as is a board without the tools of a command (familiar board tools). The sample
+# synchronization writes a line every half a second, so a monitor opened at any time shows something.
 [[variants.board]]
 name = "xiao"
 help = "Seeed Studio XIAO ESP32-C6: synchronization"
 west_board = "xiao_esp32c6/esp32c6/hpcore"
 path = "samples/synchronization"
 role = "xiao"
+device = "esp32c6"
+programmer = "esptool"
 
 [[variants.board]]
 name = "esp32s3"
@@ -52,6 +61,8 @@ help = "ESP32-S3-DevKitC-1: synchronization"
 west_board = "esp32s3_devkitc/esp32s3/procpu"
 path = "samples/synchronization"
 role = "esp32s3"
+device = "esp32s3"
+programmer = "esptool"
 
 [[variants.board]]
 name = "nrf5340"
@@ -59,6 +70,8 @@ help = "Nordic nRF5340 DK, the application core: synchronization"
 west_board = "nrf5340dk/nrf5340/cpuapp"
 path = "samples/synchronization"
 role = "nrf5340"
+device = "nrf5340_xxaa_app"
+programmer = "jlink"
 
 [[variants.board]]
 name = "nrf52840"
@@ -66,6 +79,8 @@ help = "Nordic nRF52840 DK: synchronization"
 west_board = "nrf52840dk/nrf52840"
 path = "samples/synchronization"
 role = "nrf52840"
+device = "nRF52840_xxAA"
+programmer = "jlink"
 
 [[variants.board]]
 name = "stm32"
@@ -73,6 +88,8 @@ help = "STM32F429I-DISCO: blinky (the board has no serial port: the LED shows th
 west_board = "stm32f429i_disc1"
 path = "samples/basic/blinky"
 role = "stm32"
+device = "board/stm32f429discovery.cfg"
+programmer = "stlink"
 
 [[commands]]
 name = "build"
@@ -82,6 +99,11 @@ variant = "board"
 output = "{builds}/{board.name}"
 run = ["west", "build", "-p", "auto", "-b", "{board.west_board}", "-d", "{builds}/{board.name}",
        "{zephyr}/{board.path}"]
+# Every build is kept in the archive: familiar archive list. A file a board does not make (not every board makes
+# both images) is written down in build.json as missing.
+archive_flash = ["{builds}/{board.name}/zephyr/zephyr.hex", "{builds}/{board.name}/zephyr/zephyr.bin"]
+archive_info = ["{builds}/{board.name}/zephyr/.config", "{builds}/{board.name}/zephyr/zephyr.dts",
+                "{builds}/{board.name}/build_info.yml", "{builds}/{board.name}/zephyr/runners.yaml"]
 
 # {port}: the serial port of the board; esptool flashes through it.
 [[commands]]
@@ -91,8 +113,23 @@ help = "flash an ESP32 board through its serial port: xiao, esp32s3"
 variant = "board"
 needs = "{builds}/{board.name}/zephyr/zephyr.bin"
 board = true
+tools = ["west", "esptool"]
 interrupts = "The board restarts with the new firmware: what runs on it stops."
 run = ["west", "flash", "-d", "{builds}/{board.name}", "--esp-device", "{port}"]
+
+# The commands *-file flash {file} without west, so they need no build folder: {file} is the file of needs, or with
+# familiar archive flash ID|latest COMMAND its copy kept in the archive. 0x0: where zephyr.bin goes
+# (--esp-app-address in runners.yaml).
+[[commands]]
+name = "flash-esp-file"
+group = "flash"
+help = "flash zephyr.bin with esptool, without west (also a build of the archive): xiao, esp32s3"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.bin"
+board = true
+tools = ["esptool"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["esptool", "--chip", "{board.device}", "--port", "{port}", "write-flash", "0x0", "{file}"]
 
 # {probe}: the USB serial number of the programmer on the board, so the right one is used when several are connected.
 [[commands]]
@@ -102,8 +139,25 @@ help = "flash a Nordic board through its J-Link: nrf5340, nrf52840"
 variant = "board"
 needs = "{builds}/{board.name}/zephyr/zephyr.hex"
 board = true
+tools = ["west", "jlink"]
 interrupts = "The board restarts with the new firmware: what runs on it stops."
 run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "jlink", "--dev-id", "{probe}"]
+
+# JLinkExe reads its commands only from a file: a temporary one, removed when it ends (trap). It holds the path of the
+# file only; the number of the J-Link goes as -USB. ExitOnError: a step that fails is a failed run.
+[[commands]]
+name = "flash-jlink-file"
+group = "flash"
+help = "flash zephyr.hex with JLinkExe, without west (also a build of the archive): nrf5340, nrf52840"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+tools = ["jlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["sh", "-c", '''s=$(mktemp --suffix=.jlink) && trap 'rm -f "$s"' EXIT &&
+printf 'ExitOnError 1\nr\nloadfile "%s"\nr\ng\nq\n' "$0" > "$s" &&
+JLinkExe -device "$1" -if SWD -speed 4000 -USB "$2" -autoconnect 1 -NoGui 1 -CommanderScript "$s"''',
+       "{file}", "{board.device}", "{probe}"]
 
 # The openocd.cfg of this board in Zephyr does not read --dev-id, so the number goes in a command of OpenOCD. The second
 # one holds the processor in reset while OpenOCD connects: without it a running program may make that fail ("DP
@@ -115,10 +169,25 @@ help = "flash the STM32F429I-DISCO through its ST-LINK: stm32"
 variant = "board"
 needs = "{builds}/{board.name}/zephyr/zephyr.hex"
 board = true
+tools = ["west", "stlink"]
 interrupts = "The board restarts with the new firmware: what runs on it stops."
 run = ["west", "flash", "-d", "{builds}/{board.name}", "--runner", "openocd",
        "--cmd-pre-init", "adapter serial {probe}",
        "--cmd-pre-init", "reset_config srst_only srst_nogate connect_assert_srst"]
+
+# OpenOCD of the SDK ([paths] openocd) with its scripts and the board file of the variant; the two commands as above.
+[[commands]]
+name = "flash-stlink-file"
+group = "flash"
+help = "flash zephyr.hex with OpenOCD, without west (also a build of the archive): stm32"
+variant = "board"
+needs = "{builds}/{board.name}/zephyr/zephyr.hex"
+board = true
+tools = ["stlink"]
+interrupts = "The board restarts with the new firmware: what runs on it stops."
+run = ["{openocd}/bin/openocd", "-s", "{openocd}/share/openocd/scripts", "-f", "{board.device}",
+       "-c", "adapter serial {probe}", "-c", "reset_config srst_only srst_nogate connect_assert_srst",
+       "-c", "program {file} verify reset exit"]
 
 # How familiar recognises each board over USB (lsusb shows vid:pid). It has nothing to do with building.
 [[types]]

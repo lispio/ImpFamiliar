@@ -25,5 +25,5 @@ program.
 - **partly tested:** some functions checked; the column *What was checked* says which.
 - **checking in progress:** the checks have started and are not finished: nothing here is confirmed yet.
 
-Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a serial
-number (e.g. CH340).
+Not checked on real hardware: a USB-UART adapter linked with a board, and a board with a USB-serial chip without a
+serial number (e.g. CH340).

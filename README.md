@@ -2,16 +2,16 @@
 
 *[Wersja polska](README.pl.md)*
 
-**One place for the builds, boards, flashing and logs of your project: from the command line or from a window.**
+**Build, flash and monitor the boards of your project from one place: the command line (CLI) or a window (TUI) in
+your terminal.**
 ImpFamiliar does not replace your tools (west, your scripts, …); it runs them, as your configuration says.
 
 ![The TUI of ImpFamiliar: two boards busy with their monitors, the commands of the project in their groups, and
 four tiles: a finished flash and a running monitor for each board](doc/media/tui.svg)
 
-
 <div align="center">
 
-[ImpFamiliar showcase](https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e)
+[ImpFamiliar showcase](https://github.com/user-attachments/assets/33b74c88-1084-4611-b569-2c5e2f8d9fdf)
 
 </div>
 
@@ -19,8 +19,8 @@ four tiles: a finished flash and a running monitor for each board](doc/media/tui
 
 With one board on the desk, a terminal is enough. With three there is a window for each monitor, a flash that fails
 because a monitor holds the port, and the question which board is on `/dev/ttyACM1` today. familiar knows your boards by
-name, keeps the commands of the project in one file, and lets you see everything that runs at once. Before it
-interrupts a board, it says so and asks.
+name, keeps the commands of the project in one file, and lets you see everything that runs at once. A flash, a
+restart, anything that stops what runs on a board waits for **your yes**.
 
 ## How it looks
 
@@ -91,8 +91,10 @@ The same boards, commands and pipelines are in the TUI (`familiar tui`), where s
 
 - **Many boards at once:** monitors, builds and flashing next to each other, in tiles and tabs of the TUI.
 - **Pipelines:** steps one after another or at once, with a history of how each run ended.
-- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports, two
-  cables or no serial port is still one board.
+- **Builds kept:** the files to flash and what a build was made from, with a tag if you like; the last ones in
+  current, those you keep for good in the archive, and one of them flashed again later, also from the TUI.
+- **Boards it knows:** a name, a role in each project, extra roles and a note of your own; a board with several ports,
+  two cables or no serial port is still one board.
 - **A monitor that waits:** it can go on when the board is back, in the same file.
 - **What is what:** the card of the project, the library of boards and modules, the history of each board.
 - **Nothing interrupts a board without your yes:** a flash, a restart, reading the identifier.
@@ -129,6 +131,7 @@ An example configuration, for the Zephyr samples on a Seeed XIAO ESP32-C6:
 | add a board, give it a role | [Boards](doc/getting-started.md#9-boards) |
 | watch a board and save what it writes | [The monitor](doc/getting-started.md#the-monitor) |
 | test, build and flash with one command | [Pipelines](doc/getting-started.md#pipelines) |
+| keep a build and flash it again later | [Keeping the builds](doc/getting-started.md#keeping-the-builds-the-archive) |
 | work in a window, learn the keys | [The TUI](doc/getting-started.md#10-the-tui) |
 | use familiar in my own scripts | [Exit codes and JSON output](doc/getting-started.md#12-exit-codes-and-json-output) |
 | solve a problem | [Common problems](doc/getting-started.md#13-common-problems) |
@@ -145,8 +148,8 @@ Every command, option and file: [the whole guide](doc/getting-started.md).
 
 ## Status
 
-0.0.3, released 2026-12-10: the command line and the TUI, with roles of your own and extra roles of a board, and
-Twister in the example ([changelog](CHANGELOG.md)). Linux only. The boards it
+0.1.0, released 2026-12-31: the command line and the TUI, with the archive of the builds and their tags, and
+commands and pipelines changed or taken away in both ([changelog](CHANGELOG.md)). Linux only. The boards it
 has been checked with: [tested boards](doc/tested-boards.md).
 
 ## License

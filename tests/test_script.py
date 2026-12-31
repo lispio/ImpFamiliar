@@ -7,10 +7,10 @@ import stat
 
 import pytest
 
-from familiar import log, paths
-from familiar.actions import script
-from familiar.cli import main
-from familiar.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE
+from familiar.actions import act_script
+from familiar.cli.main import main
+from familiar.common import log, paths
+from familiar.common.errors import EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE
 
 LAB = """\
 [familiar]
@@ -167,14 +167,14 @@ def test_the_scripts_run_last_are_kept_the_newest_first_and_a_broken_file_does_n
     for name in ("hello", "count", "hello"):
         assert cli(capfd, "script", "run", name)[0] == EXIT_OK
     cli(capfd, "script", "run", "count", "--dry-run")  # nothing ran
-    assert script.recent(open_ctx()) == [str(scripts / "hello.sh"), str(scripts / "count.py")]
+    assert act_script.recent(open_ctx()) == [str(scripts / "hello.sh"), str(scripts / "count.py")]
     kept = paths.state_dir() / "recent-scripts-default.json"
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     for broken in ("{", "[]", '{"scripts": 1}'):
         kept.write_text(broken)
-        assert script.recent(open_ctx()) == []
+        assert act_script.recent(open_ctx()) == []
     assert cli(capfd, "script", "run", "hello")[0] == EXIT_OK
-    assert script.recent(open_ctx()) == [str(scripts / "hello.sh")]
+    assert act_script.recent(open_ctx()) == [str(scripts / "hello.sh")]
 
 
 @pytest.mark.parametrize("text, about", [
@@ -190,5 +190,5 @@ def test_the_scripts_run_last_are_kept_the_newest_first_and_a_broken_file_does_n
 def test_about_is_the_whole_description_at_the_start(tmp_path, text, about):
     path = tmp_path / "script"
     path.write_text(text)
-    assert script.about(path) == about
-    assert script.describe(path) == about.split("\n")[0]
+    assert act_script.about(path) == about
+    assert act_script.describe(path) == about.split("\n")[0]

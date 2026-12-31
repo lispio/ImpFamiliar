@@ -8,7 +8,118 @@ Ważne zmiany ImpFamiliar, od najnowszych. Każdy nagłówek to dokładnie tag g
 
 Kategorie: Dodane, Zmienione, Poprawione, Usunięte, Bezpieczeństwo, Zgodność, Znane ograniczenia.
 
-## Unreleased
+## v0.1.0 — 2026-12-31
+
+Archiwum buildów, z tagami, wgrywaniem zachowanego buildu i uruchomieniami pipeline'ów; zmiana i usunięcie polecenia
+albo pipeline'u, w wierszu poleceń i w TUI; rola i narzędzia polecenia, programator wariantu; panel i okno Builds w TUI
+i zapamiętany schemat kolorów. Opisane w [pierwszych krokach](getting-started.pl.md).
+
+### Dodane
+
+- **Zmiana i usunięcie polecenia albo pipeline'u:** `familiar command edit NAZWA` (`--group`, `--about`,
+  `--interrupts`, `--role`, `-- POLECENIE`; `""` usuwa wartość), `command remove`, `pipeline edit NAZWA --step ...`,
+  `pipeline remove`. Zmieniają się tylko jego linie, komentarze pozostałych zostają; najpierw linie, które się
+  zmienią, potem pytanie (`--yes`, `--dry-run`). Pipeline, który uruchamia to, co znika, to ostrzeżenie. W TUI:
+  `e` i `Delete` w panelach Commands i Pipelines, Edit i Remove w ich szczegółach i w menu Project.
+- **Rola polecenia:** `role = "nrf5340"` w poleceniu, `familiar command create --role ROLA`, pole Role w New
+  command w TUI: na płytce z inną rolą jest ostrzeżenie i pytanie, tak jak przy roli wariantu, która ma
+  pierwszeństwo. Biorą ją też krok pipeline'u bez `role` i build w archiwum.
+- **Narzędzia płytki i polecenia, programator wariantu:** `tools = ["west", "jlink"]` w poleceniu z `board = true`,
+  `programmer = "stlink"` w wariancie, `familiar board tools NAZWA NARZĘDZIE...` i `board add --tools`. Płytka bez
+  narzędzi polecenia albo wariant wgrywany żadnym z nich to ostrzeżenie i pytanie, nigdy odmowa; mówią o tym też
+  `run --list` i `pipeline run --dry-run`. W TUI to, co nie pasuje do podświetlonej płytki, jest wyszarzone z powodem,
+  nigdy ukryte; Tools w szczegółach płytki i w dodawaniu płytki.
+- **TUI zapamiętuje schemat kolorów:** ten wybrany przez Theme w palecie (`Ctrl+P`) jest tym, z którym startuje
+  następnym razem, `[tui] theme`. Paleta i schematy pochodzą z Textual.
+- **Archiwum buildów:** polecenie z `archive_flash` (pliki do wgrania) albo `archive_info` (pliki, które mówią, jak
+  build powstał) zachowuje każdy build, bez względu na wynik: kopie, `build.log` i `build.json`, w
+  `~/.local/share/familiar/archive/`; w `current` ostatnie 25 z każdej roli i wariantu. `familiar archive info`
+  (katalogi i ich rozmiar), `familiar archive list` (buildy); `familiar config path archive KATALOG` / `--clear`.
+  Polecenie `build` w `examples/zephyr-boards` zachowuje swoje buildy.
+- **Wgranie zachowanego buildu:** `familiar archive flash ID|latest POLECENIE [WARIANT]`, z płytką, `--save`,
+  `--dry-run` i `--yes` jak w `familiar run`. `{file}` w krokach polecenia z `needs`: plik z `needs`, a przy
+  `archive flash` jego kopia w archiwum. Build, który nie skończył się ok, albo kopia, której SHA-256 nie jest tym
+  zachowanym, to ostrzeżenie, a decydujesz ty. Każdy build ma ID, które się nie zmienia,
+  `nrf52840-2026-12-28T14-02-11`: nazwę swojego katalogu, pokazywaną przez `archive list` razem z jego tagiem; historia
+  płytki ma ID wgranego buildu. `archive info` pokazuje polecenia, które wgrywają z archiwum, i miejsce, w którym
+  zapisane jest każde polecenie i katalog (`familiar.toml:94`). `examples/zephyr-boards`: `flash-esp-file`,
+  `flash-jlink-file`, `flash-stlink-file`, które wgrywają bez west, z kluczem `device` w każdym wariancie
+  i `[paths] openocd`.
+- **Build zachowany na stałe:** `familiar archive add ID...` kopiuje buildy z current do archiwum, a każdy plik jest
+  sprawdzany, zanim kopia dostanie swoją nazwę; `familiar archive remove ID... [--archived]` usuwa z current albo
+  z archiwum, po pytaniu, z ostrzeżeniem przy buildzie, który znika na zawsze. `familiar archive list --archived`;
+  listy mówią, czy druga część ma kopię. `archive info` pokazuje też archiwum; `archive flash ID` bierze build
+  z archiwum, gdy w current go nie ma; przy buildzie, który wypada z current ponad limit, familiar mówi, że jest
+  w archiwum, gdy jest.
+- **Tagi:** build ma tag tylko wtedy, gdy mu go nadasz: `familiar run … --tag v0.1.0` albo później
+  `familiar archive tag ID TAG` (`""` usuwa tag), w każdej kopii buildu. Tag, którego git by nie przyjął, to
+  ostrzeżenie; znak sterujący jest odrzucany. `--tag` w `archive list`, `archive add` i `archive flash latest`
+  (najnowszy z tym tagiem, w current albo w archiwum). `[archive] keep = ["v?.?.?"]` w konfiguracji projektu:
+  udane buildy z tymi tagami trafiają do archiwum same; `archive info` pokazuje wzorce.
+- **Uruchomienia pipeline'ów w archiwum:** każde uruchomienie jest zachowywane z `run.json` (kroki i jak skończył się
+  każdy z nich), buildami z jego kroków i logiem każdego innego kroku, w `pipelines/<pipeline>/run.NAZWA-CZAS/` obok
+  `builds/`; current trzyma ostatnie 25 uruchomień każdego pipeline'u. `familiar pipeline run --tag TAG`
+  (uruchomienie i jego buildy) i `--auto-archive` (kopia do archiwum na końcu, bez względu na wynik).
+  `familiar archive list --runs`; `archive add`, `remove` i `info` przyjmują uruchomienia; `archive list`, `flash`
+  i `tag` znajdują buildy z uruchomień; `pipeline history` pokazuje ID uruchomienia.
+- **Miejsce archiwum:** `familiar archive info` podaje wolne miejsce na dysku archiwum (`free` w JSON); kopia do
+  archiwum większa niż ono to ostrzeżenie, a decydujesz ty.
+- **Build zachowany dla płytki:** `familiar run POLECENIE WARIANT --for PŁYTKA` zachowuje build polecenia, które nie
+  działa na żadnej płytce, dla płytki z twojej kolekcji; rola buildu, której płytka nie ma, to ostrzeżenie, a
+  `--dry-run` podaje płytkę (`for`). Historia płytki ma buildy zachowane dla niej (`built`) i te zachowane przez
+  uruchomienie na niej (`kept`); `familiar board history` je pokazuje: `build xiao for the board, kept ID`.
+
+W TUI:
+
+- Panel Builds pod Boards, z buildami z current: All, Single (poza pipeline'ami) i Pipelines (z ich uruchomień),
+  `B` albo kliknięcie w tytuł; Single i Pipelines pokazują te dla zaznaczonej płytki z twojej kolekcji.
+- Okno Builds (`b`, menu Project): buildy i uruchomienia z current i z archiwum, każde w swojej karcie, z
+  wyszukiwaniem i samymi nieudanymi; Enter pokazuje, co zawiera, i koniec jego logu. Linia pod wyszukiwaniem mówi,
+  ile zajmują current i archiwum, ile każde ma buildów i uruchomień, i ile wolnego miejsca jest na dysku.
+- W panelu i w oknie: Spacja zaznacza, `a` kopiuje do archiwum, `Delete` usuwa (w current najpierw Copy to the
+  archive, gdy kopii tam nie ma), `t` zmienia tag buildu, `f` wgrywa go na zaznaczoną płytkę.
+- `r` na poleceniu, które zachowuje swój build, przy zaznaczonej płytce z twojej kolekcji, zachowuje go dla tej
+  płytki, jak `--for`.
+- `R` na poleceniu, które zachowuje swój build, ma pole tag; `R` na pipeline'ie: tag uruchomienia i auto-archive.
+- Menu View, Outputs in tabs, or in Main: nowe wyjście w karcie dla każdego polecenia i wariantu, a ty zostajesz
+  tam, gdzie jesteś (`[tui] outputs`).
+- Builds, historia i biblioteka we własnej karcie: pole tab (zawsze otwieraj w nowej karcie) na górze ich okna
+  (`[tui] views_in_tab`); `x` albo Esc zamyka kartę.
+
+### Zmienione
+
+- Kroki pipeline'u piszą przez potok, do logu uruchomienia: niektóre programy tracą kolory, a program, który o coś
+  pyta, nie dostaje odpowiedzi.
+- `q` w TUI pyta też, gdy otwarty jest kafel albo widok w karcie: to, co pokazują, znika po zamknięciu familiar.
+- `R` na pipeline'ie w TUI otwiera jego opcje, a nie tylko komunikat.
+- JSON, nowe pola: `role` (`run --list`), `kept` (`pipeline history`), `tag` i `auto_archive`
+  (`pipeline run --dry-run`), `for` (`run --dry-run`), `kept` i zdarzenie `built` (`board history`). Dotychczasowe
+  pola zostają bez zmian.
+
+### Poprawione
+
+- Pole tego, co robi polecenie, znów jest widoczne w oknach New command i Edit the command w TUI, a Tab do niego
+  dochodzi. Od v0.0.4 było ukryte, więc nie dało się tam wpisać, co robi polecenie.
+- Build dla roli na płytce bez roli: familiar mówi o tym przed pytaniem („The build hello_world is for sample, this
+  board has no role.”). Wcześniej pytał tylko o to, co robi polecenie, bez tej linii.
+
+### Zgodność
+
+- familiar 0.0.4 odrzuca polecenie z `archive_flash`, `archive_info`, `role` albo `tools` lub z `{file}`,
+  `familiar.toml` z `[archive]`, konfigurację użytkownika z `[archive]` albo z `theme`, `outputs` lub `views_in_tab`
+  w `[tui]` oraz `boards.toml` z narzędziami płytki. Pliki z 0.0.4 działają bez zmian, z jednym wyjątkiem: ścieżka
+  w `[paths]` nie może się już nazywać `file`.
+- familiar 0.0.4 bierze `programmer` w wariancie za jeszcze jedną jego wartość i nic nie mówi o narzędziach.
+
+### Znane ograniczenia
+
+- Tylko w wierszu poleceń: `board identify` płytki, która jest już w kolekcji, `--baud`, `--json` i `--yes`.
+- We własnej karcie tylko Builds, historia i biblioteka; pozostałe okna otwierają się nad panelami.
+- Nowa nazwa polecenia albo pipeline'u oraz polecenie z kilkoma krokami albo z powłoką: w pliku, ręcznie.
+- Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
+  seryjnego (np. CH340).
+
+## v0.0.4 — 2026-12-21
 
 Pipeline'y, karta projektu, biblioteka, historie i monitor, który czeka na swoją płytkę; płytki innych producentów, z
 kilkoma portami albo bez portu; polecenia dodawane bez pisania w pliku; TUI robi teraz prawie wszystko, co wiersz
@@ -104,6 +215,7 @@ W TUI:
 - `familiar command create` i `familiar pipeline create` tylko dodają; to, co już jest w pliku, zmienia się ręcznie.
 - Niesprawdzone na prawdziwym sprzęcie: przejściówka USB-UART połączona z płytką i płytka z układem USB-UART bez numeru
   seryjnego (np. CH340).
+- `familiar --version` tego wydania wypisuje `familiar 0.0.3`.
 
 ## v0.0.3 — 2026-12-10
 

@@ -8,14 +8,20 @@ The view in the terminal: `familiar COMMAND`.
 .. automodule:: familiar.cli
 ```
 
-## spec
+## cli.main
 
 ```{eval-rst}
-.. automodule:: familiar.spec
+.. automodule:: familiar.cli.main
 ```
 
-## commands
+## cli.spec
 
 ```{eval-rst}
-.. automodule:: familiar.commands
+.. automodule:: familiar.cli.spec
+```
+
+## cli.commands
+
+```{eval-rst}
+.. automodule:: familiar.cli.commands
 ```

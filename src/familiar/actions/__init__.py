@@ -8,7 +8,14 @@ functions next to it (lines, summary, ...), for the command line and partly for 
 
 Safety lives here, so no view can skip it: trust in the project configuration, the warning and the yes before an
 action that interrupts a board, the "user action" lines in the log, no secrets in the log.
+
+Every module of the actions has the prefix act_ (act_board, act_doctor, act_pipeline, ...): it is named for its
+group of commands, and the prefix keeps it apart from the package of its topic (familiar.boards, familiar.utils.doctor)
+and from a variable of the same name. Every module is imported here, so a view reaches each one as
+familiar.actions.act_NAME.
 """
 
-from . import board, command, config, doctor, history, library, monitor, output, pipeline  # noqa: F401
-from . import pipeline_history, profile, project, run, running, script  # noqa: F401
+from . import act_archive, act_board, act_command, act_config, act_doctor, act_history  # noqa: F401
+from . import act_library, act_monitor, act_output, act_pipeline_history, act_profile  # noqa: F401
+from . import act_project, act_role, act_run, act_running, act_script  # noqa: F401
+from .act_pipeline import execution, listing, planning  # noqa: F401

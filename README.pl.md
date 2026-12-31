@@ -2,18 +2,17 @@
 
 *[English version](README.md)*
 
-**Jedno miejsce na buildy, płytki, wgrywanie i logi w twoim projekcie: z wiersza poleceń albo z okna.**
+**Buduj, wgrywaj i monitoruj płytki swojego projektu z jednego miejsca: z wiersza poleceń (CLI) albo z okna (TUI)
+w terminalu.**
 ImpFamiliar nie zastępuje twoich narzędzi (west, twoje skrypty, …), tylko je uruchamia tak, jak mówi twoja
 konfiguracja.
 
 ![TUI ImpFamiliar: dwie płytki zajęte przez swoje monitory, polecenia projektu w ich grupach i cztery kafle:
 skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
-<video src="https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e" controls width="100%"></video>
-
 <div align="center">
 
-[ImpFamiliar showcase](https://github.com/user-attachments/assets/ddf9fe05-563f-4fa3-9549-f92b525f8b3e)
+[ImpFamiliar showcase](https://github.com/user-attachments/assets/33b74c88-1084-4611-b569-2c5e2f8d9fdf)
 
 </div>
 
@@ -21,8 +20,8 @@ skończone wgrywanie i działający monitor każdej płytki](doc/media/tui.svg)
 
 Przy jednej płytce na biurku wystarczy terminal. Przy trzech jest już okno na każdy monitor, wgrywanie, które się nie
 udaje, bo port trzyma monitor, i pytanie, która płytka jest dziś na `/dev/ttyACM1`. familiar zna twoje płytki po
-nazwach, trzyma polecenia projektu w jednym pliku i pokazuje naraz wszystko, co działa. Zanim przerwie pracę płytki,
-mówi o tym i pyta.
+nazwach, trzyma polecenia projektu w jednym pliku i pokazuje naraz wszystko, co działa. Wgrywanie, restart i
+wszystko, co przerywa pracę płytki, czeka na **twoje „tak”**.
 
 ## Jak to wygląda
 
@@ -93,6 +92,8 @@ Te same płytki, polecenia i pipeline'y są w TUI (`familiar tui`), gdzie kilka 
 
 - **Wiele płytek naraz:** monitory, buildy i wgrywanie obok siebie, w kaflach i kartach TUI.
 - **Pipeline'y:** kroki po kolei albo naraz, z historią, jak skończyło się każde uruchomienie.
+- **Zachowane buildy:** pliki do wgrania i to, z czego build powstał, z tagiem, jeśli chcesz; ostatnie w current,
+  te zachowane na stałe w archiwum, a każdy z nich można później wgrać ponownie, także z TUI.
 - **Znajome płytki:** nazwa, rola w każdym projekcie, role dodatkowe i twoja notatka; płytka z kilkoma portami, dwoma
   kablami albo bez portu szeregowego to nadal jedna płytka.
 - **Monitor, który czeka:** może działać dalej, gdy płytka wróci, w tym samym pliku.
@@ -131,6 +132,7 @@ Przykładowa konfiguracja, dla przykładów Zephyra na Seeed XIAO ESP32-C6:
 | dodać płytkę i nadać jej rolę | [Płytki](doc/getting-started.pl.md#9-płytki) |
 | podglądać płytkę i zapisać, co pisze | [Monitor](doc/getting-started.pl.md#monitor) |
 | testować, budować i wgrywać jednym poleceniem | [Pipeline'y](doc/getting-started.pl.md#pipeliney) |
+| zachować build i wgrać go później ponownie | [Zachowane buildy](doc/getting-started.pl.md#zachowane-buildy-archiwum) |
 | pracować w oknie, poznać klawisze | [TUI](doc/getting-started.pl.md#10-tui) |
 | używać familiar we własnych skryptach | [Kody wyjścia i wynik w JSON](doc/getting-started.pl.md#12-kody-wyjścia-i-wynik-w-json) |
 | rozwiązać problem | [Typowe problemy](doc/getting-started.pl.md#13-typowe-problemy) |
@@ -147,8 +149,8 @@ Każde polecenie, opcja i plik: [cały poradnik](doc/getting-started.pl.md).
 
 ## Stan
 
-0.0.3, wydana 2026-12-10: wiersz poleceń i TUI, z własnymi rolami i rolami dodatkowymi płytki, oraz Twister w
-przykładzie ([lista zmian](doc/CHANGELOG.pl.md)). Tylko Linux. Płytki, na
+0.1.0, wydana 2026-12-31: wiersz poleceń i TUI, z archiwum buildów i ich tagami oraz zmianą i usunięciem
+polecenia albo pipeline'u w obu ([lista zmian](doc/CHANGELOG.pl.md)). Tylko Linux. Płytki, na
 których go sprawdzono: [sprawdzone płytki](doc/tested-boards.pl.md).
 
 ## Licencja

@@ -1,11 +1,37 @@
 # Core
 
-The modules of `familiar`, under the actions: files, boards, ports, programs.
+The modules of `familiar` under the actions, by topic: `common`, `config`, `history`, `archive`, `boards`,
+`project`, and `utils` above them. What goes where, and which may import which:
+[where the code goes](code.md#where-the-code-goes).
 
-## ask
+## archive
 
 ```{eval-rst}
-.. automodule:: familiar.ask
+.. automodule:: familiar.archive
+```
+
+### archive.store
+
+```{eval-rst}
+.. automodule:: familiar.archive.store
+```
+
+### archive.snapshot
+
+```{eval-rst}
+.. automodule:: familiar.archive.snapshot
+```
+
+### archive.transfer
+
+```{eval-rst}
+.. automodule:: familiar.archive.transfer
+```
+
+### archive.tags
+
+```{eval-rst}
+.. automodule:: familiar.archive.tags
 ```
 
 ## boards
@@ -14,10 +40,88 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.boards
 ```
 
-## card
+### boards.catalog
 
 ```{eval-rst}
-.. automodule:: familiar.card
+.. automodule:: familiar.boards.catalog
+```
+
+### boards.inventory
+
+```{eval-rst}
+.. automodule:: familiar.boards.inventory
+```
+
+### boards.usb
+
+```{eval-rst}
+.. automodule:: familiar.boards.usb
+```
+
+### boards.monitor
+
+```{eval-rst}
+.. automodule:: familiar.boards.monitor
+```
+
+### boards.pick
+
+```{eval-rst}
+.. automodule:: familiar.boards.pick
+```
+
+### boards.ports
+
+```{eval-rst}
+.. automodule:: familiar.boards.ports
+```
+
+## common
+
+```{eval-rst}
+.. automodule:: familiar.common
+```
+
+### common.ask
+
+```{eval-rst}
+.. automodule:: familiar.common.ask
+```
+
+### common.errors
+
+```{eval-rst}
+.. automodule:: familiar.common.errors
+```
+
+### common.log
+
+```{eval-rst}
+.. automodule:: familiar.common.log
+```
+
+### common.paths
+
+```{eval-rst}
+.. automodule:: familiar.common.paths
+```
+
+### common.runner
+
+```{eval-rst}
+.. automodule:: familiar.common.runner
+```
+
+### common.template
+
+```{eval-rst}
+.. automodule:: familiar.common.template
+```
+
+### common.ui
+
+```{eval-rst}
+.. automodule:: familiar.common.ui
 ```
 
 ## config
@@ -26,22 +130,46 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.config
 ```
 
-## context
+### config.schema
 
 ```{eval-rst}
-.. automodule:: familiar.context
+.. automodule:: familiar.config.schema
 ```
 
-## doctor
+### config.reading
 
 ```{eval-rst}
-.. automodule:: familiar.doctor
+.. automodule:: familiar.config.reading
 ```
 
-## errors
+### config.writing
 
 ```{eval-rst}
-.. automodule:: familiar.errors
+.. automodule:: familiar.config.writing
+```
+
+### config.validate
+
+```{eval-rst}
+.. automodule:: familiar.config.validate
+```
+
+### config.profiles
+
+```{eval-rst}
+.. automodule:: familiar.config.profiles
+```
+
+### config.starter
+
+```{eval-rst}
+.. automodule:: familiar.config.starter
+```
+
+### config.trust
+
+```{eval-rst}
+.. automodule:: familiar.config.trust
 ```
 
 ## history
@@ -50,58 +178,22 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.history
 ```
 
-## journal
+### history.board_history
 
 ```{eval-rst}
-.. automodule:: familiar.journal
+.. automodule:: familiar.history.board_history
 ```
 
-## log
+### history.journal
 
 ```{eval-rst}
-.. automodule:: familiar.log
+.. automodule:: familiar.history.journal
 ```
 
-## monitor
+### history.pipelines
 
 ```{eval-rst}
-.. automodule:: familiar.monitor
-```
-
-## paths
-
-```{eval-rst}
-.. automodule:: familiar.paths
-```
-
-## pick
-
-```{eval-rst}
-.. automodule:: familiar.pick
-```
-
-## pipeline
-
-```{eval-rst}
-.. automodule:: familiar.pipeline
-```
-
-## pipeline_history
-
-```{eval-rst}
-.. automodule:: familiar.pipeline_history
-```
-
-## ports
-
-```{eval-rst}
-.. automodule:: familiar.ports
-```
-
-## profiles
-
-```{eval-rst}
-.. automodule:: familiar.profiles
+.. automodule:: familiar.history.pipelines
 ```
 
 ## project
@@ -110,32 +202,56 @@ The modules of `familiar`, under the actions: files, boards, ports, programs.
 .. automodule:: familiar.project
 ```
 
-## runner
+### project.model
 
 ```{eval-rst}
-.. automodule:: familiar.runner
+.. automodule:: familiar.project.model
 ```
 
-## starter
+### project.loading
 
 ```{eval-rst}
-.. automodule:: familiar.starter
+.. automodule:: familiar.project.loading
 ```
 
-## template
+### project.fill
 
 ```{eval-rst}
-.. automodule:: familiar.template
+.. automodule:: familiar.project.fill
 ```
 
-## trust
+### project.adding
 
 ```{eval-rst}
-.. automodule:: familiar.trust
+.. automodule:: familiar.project.adding
 ```
 
-## ui
+### project.card
 
 ```{eval-rst}
-.. automodule:: familiar.ui
+.. automodule:: familiar.project.card
+```
+
+### project.pipeline
+
+```{eval-rst}
+.. automodule:: familiar.project.pipeline
+```
+
+## utils
+
+```{eval-rst}
+.. automodule:: familiar.utils
+```
+
+### utils.context
+
+```{eval-rst}
+.. automodule:: familiar.utils.context
+```
+
+### utils.doctor
+
+```{eval-rst}
+.. automodule:: familiar.utils.doctor
 ```

@@ -11,11 +11,12 @@ from pathlib import Path
 
 import pytest
 
-from familiar import log, paths, runner, trust
-from familiar.actions import running
-from familiar.cli import main
-from familiar.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
-                             UsageError)
+from familiar.actions import act_running
+from familiar.cli.main import main
+from familiar.common import log, paths, runner
+from familiar.common.errors import (EXIT_CONFIG, EXIT_FAILED, EXIT_OK, EXIT_STOPPED, EXIT_USAGE, FamiliarError,
+                                    UsageError)
+from familiar.config import trust
 
 STAMPED = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}[+-]\d\d:\d\d (.*)")
 
@@ -305,10 +306,10 @@ def test_saves_of_the_same_second_have_names_of_their_own(open_ctx, monkeypatch)
         def now(cls, tz=None):
             return cls(2026, 12, 14, 15, 30, 0)
 
-    monkeypatch.setattr(running, "datetime", Frozen)
+    monkeypatch.setattr(act_running, "datetime", Frozen)
     ctx, names = open_ctx(), []
     for _ in range(3):
-        path = running.save_path(ctx, ("talk", None), "")
+        path = act_running.save_path(ctx, ("talk", None), "")
         path.touch()
         names.append(path.name)
     assert names == [f"talk-2026-12-14T15-30-00{end}.log" for end in ("", "-2", "-3")]

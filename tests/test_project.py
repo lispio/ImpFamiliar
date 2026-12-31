@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from familiar import project
-from familiar.errors import ConfigError, UsageError
+from familiar.project import fill, loading
+from familiar.common.errors import ConfigError, UsageError
 
 HEAD = '[familiar]\nformat = "v1"\n'
 
@@ -44,7 +44,7 @@ def load(home, text, name="familiar.toml"):
     path = home / "lab" / name
     path.parent.mkdir(exist_ok=True)
     path.write_text(text)
-    return project.load(path)
+    return loading.load(path)
 
 
 def error_of(home, text):
@@ -70,29 +70,29 @@ def test_file_without_commands_is_valid(home):
 def test_values_are_filled_in(home):
     proj = load(home, LAB)
     build = proj.commands["build"]
-    steps = project.resolve(proj, build, project.choose_variant(proj, build, "big"))
+    steps = fill.resolve(proj, build, fill.choose_variant(proj, build, "big"))
     assert steps == [["west", "build", f"{home / 'lab'}/app/big", "--name=big"]]
     half = str(max(1, (os.cpu_count() or 1) // 2))
-    assert project.resolve(proj, proj.commands["test"]) == [["true"], ["make", "-j", half, "{literal}"]]
-    assert project.resolve(proj, proj.commands["count"]) == [f"ls {home} | wc -l"]
+    assert fill.resolve(proj, proj.commands["test"]) == [["true"], ["make", "-j", half, "{literal}"]]
+    assert fill.resolve(proj, proj.commands["count"]) == [f"ls {home} | wc -l"]
 
 
 def test_a_value_with_spaces_stays_one_argument(home):
     proj = load(home, LAB.replace('path = "app/big"', 'path = "my app; rm -rf x"'))
     build = proj.commands["build"]
-    step = project.resolve(proj, build, proj.variants["app"]["big"])[0]
+    step = fill.resolve(proj, build, proj.variants["app"]["big"])[0]
     assert step[2] == f"{home / 'lab'}/my app; rm -rf x"
-    assert f"'{step[2]}'" in project.show(step)
+    assert f"'{step[2]}'" in fill.show(step)
 
 
 def test_variant_is_required_or_refused(home):
     proj = load(home, LAB)
     with pytest.raises(UsageError, match="needs a variant of 'app'"):
-        project.choose_variant(proj, proj.commands["build"], None)
+        fill.choose_variant(proj, proj.commands["build"], None)
     with pytest.raises(UsageError, match="no variant 'huge'"):
-        project.choose_variant(proj, proj.commands["build"], "huge")
+        fill.choose_variant(proj, proj.commands["build"], "huge")
     with pytest.raises(UsageError, match="takes no variant"):
-        project.choose_variant(proj, proj.commands["test"], "big")
+        fill.choose_variant(proj, proj.commands["test"], "big")
 
 
 def test_a_key_missing_in_one_variant_is_an_error_when_the_file_is_read(home):
@@ -153,8 +153,8 @@ def test_project_table_is_checked(home):
 
 
 def test_show_quotes_like_a_shell():
-    assert project.show(["echo", "a b", "$x"]) == "echo 'a b' '$x'"
-    assert project.show("ls | wc -l") == "ls | wc -l"
+    assert fill.show(["echo", "a b", "$x"]) == "echo 'a b' '$x'"
+    assert fill.show("ls | wc -l") == "ls | wc -l"
 
 
 BUILDS = HEAD + """
@@ -191,40 +191,40 @@ def test_builds_default_project_and_profile(home):
     assert (proj.builds, proj.builds_from) == (home / "build", "default")
     proj = load(home, BUILDS + PATHS)
     assert (proj.builds, proj.builds_from) == (home / "out", "project")
-    proj = project.load(home / "lab" / "familiar.toml", {"builds": str(home / "ssd")})
+    proj = loading.load(home / "lab" / "familiar.toml", {"builds": str(home / "ssd")})
     assert (proj.builds, proj.builds_from) == (home / "ssd", "profile")
     build = proj.commands["build"]
-    assert project.resolve(proj, build, proj.variants["app"]["big"])[0][-1] == f"O={home / 'ssd'}/big"
-    assert project.output_path(proj, build, proj.variants["app"]["big"]) == home / "ssd" / "big"
+    assert fill.resolve(proj, build, proj.variants["app"]["big"])[0][-1] == f"O={home / 'ssd'}/big"
+    assert fill.output_path(proj, build, proj.variants["app"]["big"]) == home / "ssd" / "big"
 
 
 def test_builds_must_not_hold_the_home_folder(home, monkeypatch):
     monkeypatch.setenv("HOME", str(home))
     load(home, BUILDS)
     with pytest.raises(ConfigError, match=r"builds \(profile\): .* holds your home folder"):
-        project.load(home / "lab" / "familiar.toml", {"builds": "/"})
+        loading.load(home / "lab" / "familiar.toml", {"builds": "/"})
     assert "builds (project): " in error_of(home, BUILDS + '\n[paths]\nbuilds = "."\n')
     with pytest.raises(ConfigError, match=r"builds \(--path\): .* holds your home folder"):
-        project.load(home / "lab" / "familiar.toml", flag_paths={"builds": "."}, cwd=home)
+        loading.load(home / "lab" / "familiar.toml", flag_paths={"builds": "."}, cwd=home)
 
 
 # --- paths ------------------------------------------------------------------------------------------------------
 
 def test_paths_are_taken_from_the_last_place_that_gives_them(home):
     load(home, BUILDS + PATHS)
-    proj = project.load(home / "lab" / "familiar.toml", {"logs": "/media/card"}, {"builds": "b"}, cwd=home / "work")
+    proj = loading.load(home / "lab" / "familiar.toml", {"logs": "/media/card"}, {"builds": "b"}, cwd=home / "work")
     assert proj.paths == {"builds": home / "work" / "b", "logs": Path("/media/card")}  # --path: from the current folder
     assert proj.paths_from == {"builds": "--path", "logs": "profile"}
-    proj = project.load(home / "lab" / "familiar.toml", {"logs": "copy"})
+    proj = loading.load(home / "lab" / "familiar.toml", {"logs": "copy"})
     assert proj.paths["logs"] == home / "copy"  # the profile: from workdir, like the project
-    proj = project.load(home / "lab" / "familiar.toml")
+    proj = loading.load(home / "lab" / "familiar.toml")
     assert (proj.paths["logs"], proj.paths_from["logs"]) == (home / "lab" / "card", "project")
 
 
 def test_a_path_is_a_value_of_the_commands(home):
     text = BUILDS + PATHS + '\n[[commands]]\nname = "read"\nrun = ["cat", "{logs}/a.log"]\n'
     proj = load(home, text)
-    assert project.resolve(proj, proj.commands["read"]) == [["cat", f"{home / 'lab' / 'card'}/a.log"]]
+    assert fill.resolve(proj, proj.commands["read"]) == [["cat", f"{home / 'lab' / 'card'}/a.log"]]
     assert "unknown value {logs}" in error_of(home, text.replace(PATHS, ""))
 
 
@@ -243,9 +243,9 @@ def test_paths_are_checked(home, paths, message):
 def test_a_bad_path_of_the_profile_or_of_the_command_line_says_where_it_is(home):
     load(home, HEAD)
     with pytest.raises(ConfigError, match=r"\[paths\] in the profile: invalid path name 'cpus'"):
-        project.load(home / "lab" / "familiar.toml", {"cpus": "x"})
+        loading.load(home / "lab" / "familiar.toml", {"cpus": "x"})
     with pytest.raises(ConfigError, match="--path: invalid path name 'role'"):
-        project.load(home / "lab" / "familiar.toml", flag_paths={"role": "x"})
+        loading.load(home / "lab" / "familiar.toml", flag_paths={"role": "x"})
 
 
 # --- arguments after -- -----------------------------------------------------------------------------------------
@@ -268,14 +268,14 @@ run = "check-card"
 def test_arguments_replace_the_default_ones(home):
     proj = load(home, ARGS)
     card = proj.commands["card"]
-    assert project.resolve(proj, card) == [["check-card", f"{home / 'lab' / 'card'}", "--all"]]
-    assert project.resolve(proj, card, extra=["/media/x"]) == [["check-card", "/media/x"]]
-    assert project.resolve(proj, card, extra=[]) == [["check-card"]]  # -- with nothing after it: no arguments
+    assert fill.resolve(proj, card) == [["check-card", f"{home / 'lab' / 'card'}", "--all"]]
+    assert fill.resolve(proj, card, extra=["/media/x"]) == [["check-card", "/media/x"]]
+    assert fill.resolve(proj, card, extra=[]) == [["check-card"]]  # -- with nothing after it: no arguments
 
 
 def test_arguments_of_a_shell_command_are_quoted(home):
     proj = load(home, ARGS)
-    steps = project.resolve(proj, proj.commands["card-sh"], extra=["my card", "$x"])
+    steps = fill.resolve(proj, proj.commands["card-sh"], extra=["my card", "$x"])
     assert steps == ["check-card 'my card' '$x'"]
 
 
@@ -307,11 +307,34 @@ def test_an_output_with_a_variant_is_checked_for_every_variant(home):
 def test_ready_variants_are_the_ones_with_their_needs_file(home):
     proj = load(home, BUILDS)
     flash = proj.commands["flash"]
-    assert project.ready(proj, flash) == []
+    assert fill.ready(proj, flash) == []
     (home / "build" / "big").mkdir(parents=True)
     (home / "build" / "big" / "image.bin").write_text("x")
-    assert [v.name for v, made in project.ready(proj, flash)] == ["big"]
-    assert project.needs_path(proj, flash, proj.variants["app"]["small"]) == home / "build" / "small" / "image.bin"
+    assert [v.name for v, made in fill.ready(proj, flash)] == ["big"]
+    assert fill.needs_path(proj, flash, proj.variants["app"]["small"]) == home / "build" / "small" / "image.bin"
+
+
+def test_file_is_the_file_of_needs_or_the_one_given(home):
+    proj = load(home, BUILDS.replace('run = ["flasher", "{builds}/{app.name}/image.bin"]',
+                                     'run = ["flasher", "--image={file}"]'))
+    flash, big = proj.commands["flash"], proj.variants["app"]["big"]
+    assert fill.resolve(proj, flash, big) == [["flasher", f"--image={home / 'build' / 'big' / 'image.bin'}"]]
+    copy = home / "archive" / "files" / "image.bin"
+    assert fill.resolve(proj, flash, big, file=copy) == [["flasher", f"--image={copy}"]]
+
+
+@pytest.mark.parametrize("change, message", [
+    (('needs = "{builds}/{app.name}/image.bin"\n', ""), "command 'flash': uses {file} but has no needs"),
+    (('needs = "{builds}/{app.name}/image.bin"', 'needs = "{file}"'), "{file} is for the steps"),
+    (('output = "{builds}/{app.name}"', 'output = "{file}"'), "{file} is for the steps"),
+])
+def test_file_needs_needs_and_is_only_for_the_steps(home, change, message):
+    text = BUILDS.replace('run = ["flasher", "{builds}/{app.name}/image.bin"]', 'run = ["flasher", "{file}"]')
+    assert message in error_of(home, text.replace(*change))
+
+
+def test_file_is_not_a_name_of_a_path(home):
+    assert "invalid path name 'file'" in error_of(home, HEAD + '\n[paths]\nfile = "x"\n')
 
 
 def test_unknown_value_in_output_or_needs(home):
@@ -329,4 +352,4 @@ def test_a_group_is_a_name(home):
 def test_the_paths_a_command_uses_in_the_order_they_come(home):
     text = BUILDS + PATHS + '\n[[commands]]\nname = "read"\nrun = ["cat", "{logs}/a.log", "{builds}", "{logs}"]\n'
     proj = load(home, text)
-    assert project.paths_used(proj, proj.commands["read"]) == ["logs", "builds"]
+    assert fill.paths_used(proj, proj.commands["read"]) == ["logs", "builds"]
